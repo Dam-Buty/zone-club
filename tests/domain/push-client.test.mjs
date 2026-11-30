@@ -79,3 +79,16 @@ test("PUSH: un échec d'envoi au serveur défait l'abonnement du navigateur", ()
   const rend = corps.indexOf("return 'desactivees'", defait);
   assert.ok(envoi > 0 && catchEnvoi > envoi && defait > catchEnvoi && rend > defait);
 });
+
+test("PUSH: enablePush attend le service worker (ready) derrière une garde !reg.active, avec un délai", () => {
+  const src = readFileSync('src/utils/push-client.ts', 'utf8');
+  const debut = src.indexOf('export async function enablePush');
+  const corps = src.slice(debut, src.indexOf('export async function', debut + 1));
+  const garde = corps.indexOf('!reg.active');
+  const ready = corps.indexOf('serviceWorker.ready');
+  const subscribe = corps.indexOf('pushManager.subscribe(');
+  assert.ok(garde > 0 && ready > garde && subscribe > ready, 'ready derrière la garde, avant subscribe');
+  assert.equal(corps.split('serviceWorker.ready').length - 1, 1);
+  assert.match(corps, /Promise\.race\(/);
+  assert.match(corps, /15_?000/);
+});

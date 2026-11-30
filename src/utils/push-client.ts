@@ -1,7 +1,8 @@
 // Abonnement du navigateur aux notifications (Web Push). Toutes les fonctions sont sûres dans un navigateur sans
 // Notification, service worker ou PushManager : elles rendent un état, elles ne lèvent pas.
 // ⚠️ `navigator.serviceWorker.ready` ne se résout jamais quand aucun worker n'est enregistré (développement) :
-// on lit toujours getRegistration(), qui rend undefined dans ce cas.
+// on lit toujours getRegistration(), qui rend undefined dans ce cas (enablePush n'attend `ready` que si une
+// inscription existe déjà sans worker actif, et avec un délai).
 import { pushSubscribe } from '../api';
 import { pushState, type PushState } from './push-state';
 
@@ -66,10 +67,20 @@ export async function enablePush(): Promise<PushState> {
   try {
     const avant = await readPushState();
     if (avant === 'indisponible' || avant === 'ecran-accueil' || avant === 'non-pris-en-charge') return avant;
-    const reg = await navigator.serviceWorker.getRegistration();
+    let reg = await navigator.serviceWorker.getRegistration();
     if (!reg || !VAPID_KEY) return 'non-pris-en-charge';
     const result = await Notification.requestPermission();
     if (result !== 'granted') return readPushState();
+    // Première visite : le service worker est enregistré mais s'installe encore ; subscribe() exige un worker actif.
+    // On attend `ready`, au plus 15 s (il ne se résout jamais si le worker échoue) ; au-delà, on rend l'état relu.
+    if (!reg.active) {
+      const prete = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 15_000)),
+      ]);
+      if (!prete) return readPushState();
+      reg = prete;
+    }
     const subscription = (await reg.pushManager.getSubscription())
       ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(VAPID_KEY) }));
     try {
