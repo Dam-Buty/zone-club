@@ -127,3 +127,34 @@ test('REMBOBINER: soixante secondes, et seulement un film vu à 80 % pas encore 
   assert.equal(K.canRewind({ watchProgress: 100, rewindClaimed: true }), false);
   assert.equal(K.canRewind(undefined), false);
 });
+
+// ----- La ligne « Notifications » de « Mon compte » (spec 2026-11-30, § 4) -----
+test('NOTIFICATIONS: une ligne par état', () => {
+  assert.deepEqual(K.notificationsLine('activees'), { text: 'Notifications : activées sur cet appareil.', action: 'desactiver', test: true });
+  assert.deepEqual(K.notificationsLine('desactivees'), {
+    text: 'Notifications : désactivées. Activez-les pour être prévenu sur cet appareil quand un film commandé arrive ou quand un film réservé revient.',
+    action: 'activer',
+    test: false,
+  });
+  assert.deepEqual(K.notificationsLine('refusees'), {
+    text: 'Notifications : refusées par le navigateur. Pour les recevoir, autorisez-les pour ce site dans les réglages du navigateur.',
+    action: null,
+    test: false,
+  });
+  assert.deepEqual(K.notificationsLine('ecran-accueil'), {
+    text: "Notifications : sur iPhone et iPad, il faut d'abord ajouter Zone Club à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »).",
+    action: null,
+    test: false,
+  });
+  assert.deepEqual(K.notificationsLine('non-pris-en-charge'), { text: 'Notifications : ce navigateur ne les reçoit pas.', action: null, test: false });
+  assert.deepEqual(K.notificationsLine('indisponible'), { text: 'Notifications : pas encore disponibles sur Zone Club.', action: null, test: false });
+});
+
+test('NOTIFICATIONS: les boutons et les messages de retour', () => {
+  assert.equal(K.NOTIF_LABELS.activer, 'Activer');
+  assert.equal(K.NOTIF_LABELS.desactiver, 'Désactiver');
+  assert.equal(K.NOTIF_LABELS.essai, 'Envoyer un essai');
+  assert.equal(K.NOTIF_MESSAGES.testSent, 'Essai envoyé : la notification arrive dans quelques secondes.');
+  assert.equal(K.NOTIF_MESSAGES.testLimited, 'Un essai par minute.');
+  assert.equal(K.NOTIF_MESSAGES.enableFailed, "L'activation n'a pas abouti. Réessayez.");
+});

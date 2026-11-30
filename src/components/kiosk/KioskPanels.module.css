@@ -593,6 +593,12 @@ span.kSearchPoster {
   font-size: 4.2cqw;
 }
 
+.kNoticeBtn.kNotifBtn {
+  flex: none;
+  align-self: flex-start;
+  margin: 2cqw 2cqw 0 0;
+  min-height: max(48px, 11cqw);
+}
 .kNoticeBtn.kAccountLogout {
   display: block;
   width: 100%;

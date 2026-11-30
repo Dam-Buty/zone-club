@@ -1,6 +1,7 @@
 // Logique pure du compte dans la borne : le bonus de la semaine et la fin d'une location. Sans import de React ni du
 // magasin ; seul import de valeur : une règle partagée, avec son extension `.ts` (Node la charge telle quelle dans les tests).
 import type { KioskReviewState } from './kiosk-logic.ts';
+import type { PushState } from '../../utils/push-state';
 import { isEarlyReturn } from '../../utils/rental-rules.ts';
 
 /** « 1 crédit », « 3 crédits » — même écriture que `creditsLabel` de kiosk-logic. */
@@ -166,3 +167,40 @@ export function canRewind(r: { watchProgress: number; rewindClaimed: boolean } |
 export function rewindBusyText(title: string): { title: string; body: string } {
   return { title: 'Un rembobinage est déjà en cours', body: `« ${title} » se rembobine. Attendez qu'il se termine.` };
 }
+
+// ===== Notifications (spec 2026-11-30, § 4) =====
+
+/** La ligne « Notifications » de « Mon compte » : ce qu'elle dit, et les boutons qu'elle propose selon l'état. */
+export function notificationsLine(state: PushState): { text: string; action: 'activer' | 'desactiver' | null; test: boolean } {
+  switch (state) {
+    case 'activees':
+      return { text: 'Notifications : activées sur cet appareil.', action: 'desactiver', test: true };
+    case 'desactivees':
+      return {
+        text: 'Notifications : désactivées. Activez-les pour être prévenu sur cet appareil quand un film commandé arrive ou quand un film réservé revient.',
+        action: 'activer',
+        test: false,
+      };
+    case 'refusees':
+      return { text: 'Notifications : refusées par le navigateur. Pour les recevoir, autorisez-les pour ce site dans les réglages du navigateur.', action: null, test: false };
+    case 'ecran-accueil':
+      return {
+        text: "Notifications : sur iPhone et iPad, il faut d'abord ajouter Zone Club à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »).",
+        action: null,
+        test: false,
+      };
+    case 'non-pris-en-charge':
+      return { text: 'Notifications : ce navigateur ne les reçoit pas.', action: null, test: false };
+    default:
+      return { text: 'Notifications : pas encore disponibles sur Zone Club.', action: null, test: false };
+  }
+}
+
+export const NOTIF_LABELS = { activer: 'Activer', desactiver: 'Désactiver', essai: 'Envoyer un essai' } as const;
+
+export const NOTIF_MESSAGES = {
+  testSent: 'Essai envoyé : la notification arrive dans quelques secondes.',
+  testLimited: 'Un essai par minute.',
+  // Un appui sur « Activer » qui laisse les notifications désactivées : autorisation fermée du doigt, ou serveur qui refuse.
+  enableFailed: "L'activation n'a pas abouti. Réessayez.",
+} as const;
