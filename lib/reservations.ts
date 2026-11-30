@@ -69,6 +69,8 @@ const readyText = (heure: string) =>
 
 /** Une tenue encore valable. */
 const HOLD_ALIVE = "state = 'tenue' AND held_until > datetime('now')";
+/** Une réservation en cours : en file, ou tenue encore valable. */
+const OPEN = `state = 'en-file' OR (${HOLD_ALIVE})`;
 /** Une location en cours (même définition que lib/rentals.ts). */
 const RENTAL_ACTIVE = "is_active = 1 AND expires_at > datetime('now')";
 
@@ -162,8 +164,10 @@ function rankOf(filmId: number, reservation: { id: number; created_at: string })
  * réservé, un exemplaire libre pour soi, 3 réservations en cours (sauf administrateur).
  */
 export function reserve(userId: number, filmId: number, isAdmin: boolean): { rank: number } {
+    // La file avance d'abord, dans sa propre transaction : un refus ne la défait pas (le premier de la file qui
+    // réserve de nouveau au moment où un exemplaire revient reçoit sa tenue et son avis, puis « déjà »).
+    advanceQueue(filmId);
     return db.transaction(() => {
-        advanceQueue(filmId);
         const film = db.prepare('SELECT is_available FROM films WHERE id = ?').get(filmId) as
             { is_available: number | null } | undefined;
         if (!film) throw new ReservationError('not-found');
@@ -187,12 +191,15 @@ export function reserve(userId: number, filmId: number, isAdmin: boolean): { ran
     }).immediate();
 }
 
-/** Quitte la file, ou rend l'exemplaire tenu, qui passe au suivant. `false` s'il n'y avait rien (idempotent). */
+/**
+ * Quitte la file, ou rend l'exemplaire tenu, qui passe au suivant. `false` s'il n'y avait rien (idempotent) — une
+ * tenue échue est déjà tombée : rien à annuler.
+ */
 export function cancelReservation(userId: number, filmId: number): boolean {
     return db.transaction(() => {
         const changes = db.prepare(
             `UPDATE reservations SET state = 'annulee'
-             WHERE user_id = ? AND film_id = ? AND state IN ('en-file', 'tenue')`,
+             WHERE user_id = ? AND film_id = ? AND (${OPEN})`,
         ).run(userId, filmId).changes;
         if (changes === 0) return false;
         advanceQueue(filmId);
@@ -200,11 +207,11 @@ export function cancelReservation(userId: number, filmId: number): boolean {
     }).immediate();
 }
 
-/** Le compte loue le film : sa réservation (tenue, ou encore en file) est utilisée. */
+/** Le compte loue le film : sa réservation en cours (tenue valable, ou encore en file) est utilisée. */
 export function markUsed(userId: number, filmId: number): void {
     db.prepare(
         `UPDATE reservations SET state = 'utilisee'
-         WHERE user_id = ? AND film_id = ? AND state IN ('en-file', 'tenue')`,
+         WHERE user_id = ? AND film_id = ? AND (${OPEN})`,
     ).run(userId, filmId);
 }
 

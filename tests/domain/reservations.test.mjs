@@ -326,3 +326,33 @@ test('RÉSA: un film rendu invisible ne sert pas la file', () => {
   db.prepare('UPDATE films SET is_available = 1 WHERE id = ?').run(f);
   assert.deepEqual(R.advanceQueue(f), [a]);
 });
+
+test('RÉSA: le 1er qui réserve de nouveau au moment du retour → « déjà », et il tient l\'exemplaire, avis compris', () => {
+  const { f, rentals } = fullyRented();
+  const a = user();
+  R.reserve(a, f, false);
+  giveBack(rentals[0]); // rendu, file pas encore avancée
+  // Le refus ne défait pas l'avancement de la file : il tourne dans sa propre transaction, avant celle de reserve.
+  assert.equal(codeOf(() => R.reserve(a, f, false)).code, 'already');
+  const r = row(a, f);
+  assert.equal(r.state, 'tenue');
+  assert.ok(Math.abs(hoursLeft(r.held_until) - 6) < 1 / 60);
+  const [notice] = N.listUnseenNotices(a);
+  assert.equal(notice?.kind, 'reservation-prete');
+  assert.equal(notice.body, avis(R.heldUntilText(r.held_until)));
+});
+
+test('RÉSA: une tenue échue ne s\'annule plus et ne s\'utilise plus (déjà tombée)', () => {
+  const { f, rentals } = fullyRented();
+  const a = user();
+  R.reserve(a, f, false);
+  giveBack(rentals[0]);
+  assert.deepEqual(R.advanceQueue(f), [a]);
+  db.prepare("UPDATE reservations SET held_until = datetime('now', '-1 minute') WHERE user_id = ? AND film_id = ?").run(a, f);
+  assert.equal(R.cancelReservation(a, f), false, 'rien à annuler');
+  assert.equal(row(a, f).state, 'tenue', 'laissée à l\'avancement suivant, qui la fera tomber');
+  R.markUsed(a, f);
+  assert.equal(row(a, f).state, 'tenue', 'markUsed ne l\'attrape pas non plus');
+  assert.deepEqual(R.advanceQueue(f), []);
+  assert.equal(row(a, f).state, 'tombee');
+});

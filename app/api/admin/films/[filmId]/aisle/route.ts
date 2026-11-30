@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { setFilmAisle, setFilmNouveaute, setFilmStock } from '@/lib/films';
+import { advanceQueue } from '@/lib/reservations';
 import { getUserFromSession } from '@/lib/session';
 
 export async function PATCH(
@@ -26,6 +27,15 @@ export async function PATCH(
     }
     if ('stock' in body) {
         setFilmStock(filmId, body.stock);
+    }
+    // Le stock a changé (à la main, ou par la nouveauté qui le règle) : un exemplaire ajouté sert la file ; un stock
+    // baissé ne retire aucune tenue (lib/reservations.ts). Le changement est fait : un échec est journalisé.
+    if ('stock' in body || 'is_nouveaute' in body) {
+        try {
+            advanceQueue(filmId);
+        } catch (err) {
+            console.warn('[réservations] file non avancée', (err as Error).message);
+        }
     }
 
     return NextResponse.json({ success: true });

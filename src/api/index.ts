@@ -384,9 +384,14 @@ export interface FilmWithRentalStatus extends ApiFilm {
     rental?: ApiRentalWithFilm;
     stock: number;
     active_rentals: number;
+    /** Exemplaires que CE visiteur peut louer : la tenue d'un autre membre en retire un, la sienne non. */
     available_copies: number;
     earliest_return?: string;
     active_returns: { expires_at: string; mine: boolean }[];
+    /** Exemplaires tenus pour une réservation, la plus proche échéance d'abord (UTC « AAAA-MM-JJ HH:MM:SS »). */
+    holds: { held_until: string; mine: boolean }[];
+    /** Sa réservation en cours : sa place dans la file, ou l'échéance de l'exemplaire qu'il tient. */
+    my_reservation: { state: 'en-file'; rank: number } | { state: 'tenue'; held_until: string } | null;
   };
 }
 
@@ -569,6 +574,40 @@ export const watchlist = {
 
   async remove(filmId: number): Promise<{ ok: boolean }> {
     return request(`/api/me/watchlist/${filmId}`, { method: 'DELETE' });
+  },
+};
+
+// Réservations d'un film loué (lib/reservations.ts). `filmId` = `films.id` interne. `posterUrl` : URL TMDB complète,
+// comme WatchItem. `heldUntil` : UTC « AAAA-MM-JJ HH:MM:SS ».
+export interface ReservationItem {
+  filmId: number;
+  tmdbId: number;
+  title: string;
+  posterUrl: string | null;
+  state: 'en-file' | 'tenue';
+  /** Place dans la file (1 = le prochain servi) ; nul pour une `tenue`. */
+  rank: number | null;
+  /** Échéance de l'exemplaire tenu ; nulle pour une `en-file`. */
+  heldUntil: string | null;
+}
+
+export const reservations = {
+  /**
+   * Entre en fin de file. Refus (`ApiError`, `code` et `message` du serveur) : 404 `not-found`, 400 `unavailable`,
+   * `own-rental`, `already`, `not-needed`, `limit`.
+   */
+  async reserve(filmId: number): Promise<{ rank: number }> {
+    return request(`/api/reservations/${filmId}`, { method: 'POST' });
+  },
+
+  /** Quitte la file ou rend l'exemplaire tenu ; idempotent. */
+  async cancel(filmId: number): Promise<{ ok: boolean }> {
+    return request(`/api/reservations/${filmId}`, { method: 'DELETE' });
+  },
+
+  async list(): Promise<ReservationItem[]> {
+    const r = await request<{ items: ReservationItem[] }>('/api/me/reservations');
+    return r.items;
   },
 };
 
