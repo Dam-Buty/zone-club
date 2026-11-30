@@ -545,6 +545,33 @@ export interface ApiNotice {
   createdAt: string;
 }
 
+// Liste « À voir plus tard » (côté serveur). `posterUrl` est une URL TMDB complète : la borne la convertit vers
+// notre proxy /api/poster (extractTmdbPath), jamais affichée telle quelle.
+export interface WatchItem {
+  filmId: number;
+  tmdbId: number;
+  title: string;
+  posterUrl: string | null;
+  releaseYear: number | null;
+  available: boolean;
+  addedAt: string;
+}
+
+export const watchlist = {
+  async list(): Promise<WatchItem[]> {
+    const r = await request<{ items: WatchItem[] }>('/api/me/watchlist');
+    return r.items;
+  },
+
+  async add(filmId: number): Promise<{ ok: boolean }> {
+    return request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ filmId }) });
+  },
+
+  async remove(filmId: number): Promise<{ ok: boolean }> {
+    return request(`/api/me/watchlist/${filmId}`, { method: 'DELETE' });
+  },
+};
+
 export const me = {
   async get(): Promise<MeResponse> {
     return request('/api/me');

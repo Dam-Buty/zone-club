@@ -354,4 +354,19 @@ try {
   );
 } catch { /* idempotent: column/index already exists */ }
 
+// Liste « À voir plus tard » de la borne : un film par compte, du plus récent au plus ancien
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS watchlist (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      film_id INTEGER NOT NULL,
+      added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (film_id) REFERENCES films(id) ON DELETE CASCADE,
+      UNIQUE(user_id, film_id)
+    )
+  `);
+} catch { /* idempotent: column/index already exists */ }
+
 export default db;
