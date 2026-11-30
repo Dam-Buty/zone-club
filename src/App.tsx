@@ -488,6 +488,7 @@ function App() {
   const fetchMe = useStore(state => state.fetchMe);
   const fetchBoardNotes = useStore(state => state.fetchBoardNotes);
   const openPlayer = useStore(state => state.openPlayer);
+  const setKioskOpenFilmId = useStore(state => state.setKioskOpenFilmId);
   useEffect(() => {
     fetchMe();
     fetchBoardNotes();
@@ -501,6 +502,7 @@ function App() {
     const scene = sceneAtLoad({
       persisted,
       castEnded: new URLSearchParams(window.location.search).has('castEnded'),
+      film: new URLSearchParams(window.location.search).has('film'),
       wasDiscarded: (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true,
     });
     if (scene !== persisted) setScene(scene);
@@ -534,6 +536,22 @@ function App() {
       openPlayer(filmId);
     }, 500);
   }, [setScene, openPlayer, webgpuSupported]);
+
+  // ===== Lien profond : /?film=<id> (notification de la borne) — ouvre la fiche du film =====
+  // `id` est l'identifiant interne (films.id), celui de la borne. Un numéro invalide : l'adresse est
+  // seulement nettoyée, la borne ne s'ouvre pas sur un film (sceneAtLoad l'a pourtant menée à la borne).
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get('film');
+    if (raw === null) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('film');
+    window.history.replaceState({}, '', url.pathname + url.search);
+
+    const id = parseInt(raw, 10);
+    if (isNaN(id)) return;
+    setScene('kiosk');
+    setKioskOpenFilmId(id);
+  }, [setScene, setKioskOpenFilmId]);
 
   // Block native browser zoom (Ctrl+scroll on desktop, pinch on mobile fallback)
   useEffect(() => {

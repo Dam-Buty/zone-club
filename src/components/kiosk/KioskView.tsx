@@ -52,6 +52,7 @@ import {
 import { followView, viewingAngle, type EyeDirection } from './viewing-angle';
 import states from './KioskStates.module.css';
 import { useFilmTap, useLiftHold, useRentalEnd, useWaitingBonus } from './kiosk-hooks';
+import { useOpenFilmFromLink } from './useOpenFilmFromLink';
 import styles from './KioskView.module.css';
 
 // La vidéo de distribution, écrite par tools/devanture-borne/distribution_sorties.py, et ce qui l'accompagne
@@ -618,6 +619,13 @@ export function KioskView() {
     setLoadFailed(false);
     requestCatalog();
   }, [requestCatalog]);
+
+  // Lien de notification /?film=<id> : la fiche s'ouvre quand le catalogue est là et l'accueil passé.
+  useOpenFilmFromLink(catalogue, !welcome && total > 0, (film) => {
+    setSelectedId(film.id);
+    setMode('browse');
+    openDetail();
+  });
 
   // Film affiché : celui qu'on a choisi, sinon le premier de Nouveautés (ou du premier rayon garni).
   const displayed = useMemo<Film | null>(() => {

@@ -2,7 +2,8 @@ import type { SceneType } from '../types';
 
 /**
  * La scène où reprend un chargement de la page : la devanture, toujours — c'est là que sont la borne
- * et la porte. Deux exceptions seulement :
+ * et la porte. Trois exceptions seulement :
+ *  - le lien d'une notification de la borne (`film=<id>`), qui ouvre la borne sur la fiche du film (il prime) ;
  *  - le lien d'une notification « film terminé sur la TV » (`castEnded`), qui mène lui-même au lecteur ;
  *  - un onglet que le navigateur avait déchargé pour libérer de la mémoire et qu'il recharge au retour
  *    du visiteur (`document.wasDiscarded`) : celui-ci n'a rien demandé, il retrouve la scène qu'il
@@ -16,7 +17,8 @@ import type { SceneType } from '../types';
  * Lifecycle API », lu le 25/11/2026 : le suivi d'Android est une demande ouverte). Ailleurs, un onglet
  * déchargé repart aussi de la devanture.
  */
-export function sceneAtLoad(i: { persisted: SceneType; castEnded: boolean; wasDiscarded: boolean }): SceneType {
+export function sceneAtLoad(i: { persisted: SceneType; castEnded: boolean; film: boolean; wasDiscarded: boolean }): SceneType {
+  if (i.film) return 'kiosk';
   if (i.castEnded || i.wasDiscarded) return i.persisted;
   return 'exterior';
 }
