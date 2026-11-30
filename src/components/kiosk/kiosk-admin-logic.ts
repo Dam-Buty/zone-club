@@ -27,6 +27,8 @@ export const ADMIN_TEXTS = {
   annuler: 'Annuler',
   raisonVide: 'Écrivez la raison : elle est envoyée aux demandeurs.',
   accepte: 'Ajouté au catalogue, téléchargement lancé.',
+  /** « Accepter » sur un film que rien ne restait à télécharger (déjà demandé à Radarr, déjà transcodé, déjà visible). */
+  accepteDejaPrepare: 'Ajouté au catalogue : le film était déjà en préparation ou prêt.',
   accepteSansTelechargement: 'Ajouté au catalogue, mais le téléchargement n\'est pas parti : {erreur}',
   relancer: 'Relancer le téléchargement',
   relancerEnCours: 'Relance…',
@@ -104,10 +106,13 @@ export function firstRequestLabel(firstAt: string, timeZone?: string): string | 
 
 /**
  * Ce que dit l'écran après « Accepter » ou une relance. `ok` : vert (role="status") ; un téléchargement pas parti est un
- * échec (orange, role="alert") et offre sa relance.
+ * échec (orange, role="alert") et offre sa relance. Sans erreur ni téléchargement lancé (`downloadStarted` faux : le
+ * film était déjà en préparation ou prêt), l'écran ne parle pas de téléchargement.
  */
-export function acceptOutcome(res: { filmId: number; downloadError: string | null }): { text: string; ok: boolean; retryFilmId: number | null } {
-  if (res.downloadError === null) return { text: ADMIN_TEXTS.accepte, ok: true, retryFilmId: null };
+export function acceptOutcome(res: { filmId: number; downloadError: string | null; downloadStarted: boolean }): { text: string; ok: boolean; retryFilmId: number | null } {
+  if (res.downloadError === null) {
+    return { text: res.downloadStarted ? ADMIN_TEXTS.accepte : ADMIN_TEXTS.accepteDejaPrepare, ok: true, retryFilmId: null };
+  }
   return {
     text: ADMIN_TEXTS.accepteSansTelechargement.replace('{erreur}', () => res.downloadError as string),
     ok: false,

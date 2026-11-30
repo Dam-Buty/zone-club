@@ -153,10 +153,15 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
   const [orders, setOrders] = useState<ApiMyRequest[] | null>(null);
   const [ordersFailed, setOrdersFailed] = useState(false);
   useEffect(() => {
+    // Relues aussi au retour de la page « Administration » (adminOpen repasse à faux) : une commande acceptée ou
+    // refusée là-bas doit s'y voir. Rien pendant que la page est ouverte : « Mes commandes » n'est pas affiché.
+    if (adminOpen) return;
     let alive = true;
     api.filmRequests.mine().then(
       (list) => {
-        if (alive) setOrders(list);
+        if (!alive) return;
+        setOrders(list);
+        setOrdersFailed(false);
       },
       () => {
         if (alive) setOrdersFailed(true);
@@ -165,7 +170,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
     return () => {
       alive = false;
     };
-  }, []);
+  }, [adminOpen]);
 
   // Le temps restant des locations en cours se recalcule une fois par minute.
   const [now, setNow] = useState(() => Date.now());

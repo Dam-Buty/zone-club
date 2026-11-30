@@ -73,10 +73,17 @@ test('ADMIN BORNE: nombre de demandeurs et date de la première demande', () => 
   assert.equal(A.firstRequestLabel('pas une date'), null, 'date illisible : la ligne ne s\'affiche pas');
 });
 
-test('ADMIN BORNE: accepter — téléchargement lancé, ou parti en échec avec la relance', () => {
-  assert.deepEqual(A.acceptOutcome({ filmId: 4, downloadError: null }), { text: 'Ajouté au catalogue, téléchargement lancé.', ok: true, retryFilmId: null });
+test('ADMIN BORNE: accepter — téléchargement lancé, rien à lancer, ou parti en échec avec la relance', () => {
+  assert.deepEqual(A.acceptOutcome({ filmId: 4, downloadError: null, downloadStarted: true }), { text: 'Ajouté au catalogue, téléchargement lancé.', ok: true, retryFilmId: null });
+  // Rien de lancé (film déjà en préparation ou prêt) : l'écran ne parle pas d'un téléchargement.
+  assert.equal(A.ADMIN_TEXTS.accepteDejaPrepare, 'Ajouté au catalogue : le film était déjà en préparation ou prêt.');
+  assert.deepEqual(A.acceptOutcome({ filmId: 4, downloadError: null, downloadStarted: false }), {
+    text: 'Ajouté au catalogue : le film était déjà en préparation ou prêt.',
+    ok: true,
+    retryFilmId: null,
+  });
   // Téléchargement pas parti : un échec (orange, role="alert"), avec la relance.
-  assert.deepEqual(A.acceptOutcome({ filmId: 4, downloadError: 'Radarr injoignable' }), {
+  assert.deepEqual(A.acceptOutcome({ filmId: 4, downloadError: 'Radarr injoignable', downloadStarted: false }), {
     text: 'Ajouté au catalogue, mais le téléchargement n\'est pas parti : Radarr injoignable',
     ok: false,
     retryFilmId: 4,

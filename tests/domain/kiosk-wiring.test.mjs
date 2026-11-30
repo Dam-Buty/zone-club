@@ -1341,6 +1341,28 @@ test('ADMIN BORNE: la page — onglets, tableau de bord par /api/admin/stats, de
   assert.ok(!KIOSK('KioskPanels.module.css').includes('kAdmin'), 'les classes de l\'administration vivent dans leur propre feuille');
 });
 
+test('ADMIN BORNE: « Accepter » dit ce que le serveur a lancé (downloadStarted), la relance dit « téléchargement lancé »', () => {
+  const req = KIOSK('KioskAdminRequests.tsx');
+  const accept = req.slice(req.indexOf('const accept = '), req.indexOf('const retry = '));
+  assert.match(accept, /const res = await api\.admin\.acceptRequest\(row\.id\);[\s\S]*return acceptOutcome\(res\);/, 'la réponse du serveur, telle quelle');
+  const retry = req.slice(req.indexOf('const retry = '), req.indexOf('const openRefuse = '));
+  assert.match(retry, /acceptOutcome\(\{ filmId, downloadError: null, downloadStarted: true \}\)/);
+  assert.match(retry, /acceptOutcome\(\{ filmId, downloadError: text, downloadStarted: false \}\)/);
+  const client = readText(path.join(ROOT, 'src/api/index.ts'));
+  assert.match(client, /async acceptRequest\(requestId: number\): Promise<\{ filmId: number; downloadError: string \| null; downloadStarted: boolean \}>/);
+});
+
+test('MON COMPTE: « Mes commandes » relues au retour de l\'Administration, garde de démontage conservée', () => {
+  const src = KIOSK('KioskAccount.tsx');
+  const at = src.indexOf('api.filmRequests.mine()');
+  const start = src.lastIndexOf('useEffect(', at);
+  const effect = src.slice(start, src.indexOf('}, [', at) + 20);
+  assert.match(effect, /^useEffect\(\(\) => \{\s*\/\/[^\n]*\n(\s*\/\/[^\n]*\n)*\s*if \(adminOpen\) return;/, 'rien pendant que la page est ouverte');
+  assert.match(effect, /\}, \[adminOpen\]\);/, 'relu quand la page se ferme (adminOpen repasse à faux)');
+  assert.match(effect, /let alive = true;[\s\S]*if \(!alive\) return;\s*setOrders\(list\);[\s\S]*if \(alive\) setOrdersFailed\(true\);[\s\S]*return \(\) => \{\s*alive = false;\s*\};/, 'une réponse arrivée après le démontage est ignorée');
+  assert.match(effect, /setOrdersFailed\(false\)/, 'une relecture réussie efface l\'échec précédent');
+});
+
 // ===== Livraison 2, tâche 7 : l'onglet « Films » de la page « Administration » =====
 test('ADMIN FILMS: l\'onglet est construit, la liste et la fiche suivent la logique testée', () => {
   const page = KIOSK('KioskAdmin.tsx');
@@ -1405,8 +1427,8 @@ test('ADMIN AJOUTER: le mode admin ajoute puis télécharge, mêmes messages qu\
   const iAdd = add.indexOf('api.admin.addFilm(r.id)');
   const iDl = add.indexOf('api.admin.downloadFilm(filmId)');
   assert.ok(iAdd >= 0 && iDl > iAdd, 'addFilm puis downloadFilm');
-  assert.match(add, /return acceptOutcome\(\{ filmId, downloadError: null \}\)/, 'même message de réussite');
-  assert.match(add, /acceptOutcome\(\{ filmId, downloadError: failure\.text \}\)/, 'même message si le téléchargement ne part pas');
+  assert.match(add, /return acceptOutcome\(\{ filmId, downloadError: null, downloadStarted: true \}\)/, 'même message de réussite');
+  assert.match(add, /acceptOutcome\(\{ filmId, downloadError: failure\.text, downloadStarted: false \}\)/, 'même message si le téléchargement ne part pas');
   assert.match(add, /failure\.kind === 'deja'/, 'film déjà au catalogue : la ligne le dit');
   assert.match(src, /if \(busyRef\.current\) return;\s*busyRef\.current = true;/, 'un seul ajout à la fois');
   assert.match(src, /role=\{message\.ok \? 'status' : 'alert'\}/);

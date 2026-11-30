@@ -111,9 +111,9 @@ export function KioskAdminRequests() {
       'retry',
       async () => {
         await api.admin.downloadFilm(filmId);
-        return acceptOutcome({ filmId, downloadError: null });
+        return acceptOutcome({ filmId, downloadError: null, downloadStarted: true });
       },
-      (text) => acceptOutcome({ filmId, downloadError: text }),
+      (text) => acceptOutcome({ filmId, downloadError: text, downloadStarted: false }),
     );
 
   const openRefuse = (id: number) => {

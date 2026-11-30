@@ -215,7 +215,9 @@ export function KioskOrder({
     }
   };
 
-  // Le film entre au catalogue, puis son téléchargement part ; mêmes messages que « Accepter » (onglet Demandes).
+  // Le film entre au catalogue, puis son téléchargement part ; mêmes messages que « Accepter » (onglet Demandes). Le film
+  // vient d'être créé (la route refuse un film déjà au catalogue) : rien ne le préparait, un succès est donc toujours
+  // un téléchargement lancé.
   const addAndDownload = (r: TMDBSearchResult) =>
     void runAdd(r.id, 'add', async () => {
       let filmId: number;
@@ -233,11 +235,11 @@ export function KioskOrder({
       if (alive.current) setAddedHere((current) => new Set(current).add(r.id));
       try {
         await api.admin.downloadFilm(filmId);
-        return acceptOutcome({ filmId, downloadError: null });
+        return acceptOutcome({ filmId, downloadError: null, downloadStarted: true });
       } catch (error) {
         const failure = adminFailure(error);
         if (failure.recheck) void fetchMe();
-        return acceptOutcome({ filmId, downloadError: failure.text });
+        return acceptOutcome({ filmId, downloadError: failure.text, downloadStarted: false });
       }
     });
 
@@ -245,11 +247,11 @@ export function KioskOrder({
     void runAdd(id, 'retry', async () => {
       try {
         await api.admin.downloadFilm(filmId);
-        return acceptOutcome({ filmId, downloadError: null });
+        return acceptOutcome({ filmId, downloadError: null, downloadStarted: true });
       } catch (error) {
         const failure = adminFailure(error);
         if (failure.recheck) void fetchMe();
-        return acceptOutcome({ filmId, downloadError: failure.text });
+        return acceptOutcome({ filmId, downloadError: failure.text, downloadStarted: false });
       }
     });
 

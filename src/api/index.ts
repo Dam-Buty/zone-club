@@ -728,8 +728,11 @@ export const admin = {
     });
   },
 
-  /** Accepter : ajoute le film et lance son téléchargement. 409 `not-pending` si déjà traitée, 502 si TMDB ne répond pas. */
-  async acceptRequest(requestId: number): Promise<{ filmId: number; downloadError: string | null }> {
+  /**
+   * Accepter : ajoute le film et lance son téléchargement (`downloadStarted` faux si rien n'était à lancer : film déjà en
+   * préparation ou prêt). 409 `not-pending` si déjà traitée, 502 si TMDB ne répond pas.
+   */
+  async acceptRequest(requestId: number): Promise<{ filmId: number; downloadError: string | null; downloadStarted: boolean }> {
     return request(`/api/admin/requests/${requestId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status: 'added' }),
