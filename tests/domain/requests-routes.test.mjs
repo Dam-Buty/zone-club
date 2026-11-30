@@ -67,6 +67,14 @@ test('ROUTES COMMANDES: PATCH admin — added, rejected (300 caractères), appro
   assert.match(src, /TMDB ne répond pas : le film n'a pas été ajouté\. Réessayez\./);
 });
 
+test('ROUTES COMMANDES: PATCH admin — un refus en échec imprévu rend un 500 JSON avec son message, jamais un 500 nu', () => {
+  const src = read('app/api/admin/requests/[id]/route.ts');
+  const rejected = src.slice(src.indexOf("if (status === 'rejected')"), src.indexOf('`approved`'));
+  assert.ok(rejected.length > 0, 'branche « rejected » introuvable');
+  assert.doesNotMatch(rejected, /throw err/, 'plus de nouvelle levée : la borne recevrait un 500 sans message');
+  assert.match(rejected, /NextResponse\.json\(\s*\{ error: "Le refus n'a pas pu être enregistré\." \},\s*\{ status: 500 \}/);
+});
+
 test('ROUTES COMMANDES: la disponibilité ne prévient les demandeurs que pour available === true', () => {
   const src = read('app/api/admin/films/[filmId]/availability/route.ts');
   assert.match(src, /available === true/);

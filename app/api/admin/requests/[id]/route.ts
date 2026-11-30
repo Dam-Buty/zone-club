@@ -61,7 +61,9 @@ export async function PATCH(
             if (err instanceof RequestError && err.code === 'not-found') {
                 return NextResponse.json(NOT_FOUND, { status: 404 });
             }
-            throw err;
+            // Erreur imprévue (base verrouillée…) : un message à dire à l'écran plutôt qu'un 500 sans corps.
+            console.error('[commandes] refus non enregistré', err);
+            return NextResponse.json({ error: "Le refus n'a pas pu être enregistré." }, { status: 500 });
         }
     }
 

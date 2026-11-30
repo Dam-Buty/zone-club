@@ -381,3 +381,20 @@ test('COMMANDES: une affiche hors de notre proxy n\'est jamais enregistrée', ()
   const mine = Q.getMyRequests(u.id);
   for (const { id, want } of ids) assert.equal(mine.find((r) => r.id === id).posterUrl, want);
 });
+
+test('COMMANDES: une ancienne ligne dont l\'affiche sort de notre proxy est lue sans affiche', () => {
+  // Lignes d'avant le filtre à l'écriture : l'affiche TMDB directe est restée dans la base.
+  const u = visitor();
+  const old = movie();
+  const good = movie();
+  const rOld = Q.requestFilm(u, old).requestId;
+  const rGood = Q.requestFilm(u, good).requestId;
+  db.prepare('UPDATE film_requests SET poster_url = ? WHERE id = ?').run('https://image.tmdb.org/t/p/w342/x.jpg', rOld);
+  const mine = Q.getMyRequests(u.id);
+  assert.equal(mine.find((r) => r.id === rOld).posterUrl, null, 'Mes commandes : pas d\'image hors de notre serveur');
+  assert.equal(mine.find((r) => r.id === rGood).posterUrl, '/api/poster/w342/p.jpg');
+  const all = Q.getFilmRequests();
+  assert.equal(all.find((r) => r.id === rOld).poster_url, null, 'file d\'administration : pas d\'image hors de notre serveur');
+  assert.equal(all.find((r) => r.id === rGood).poster_url, '/api/poster/w342/p.jpg');
+  assert.equal(Q.getFilmRequests('pending').find((r) => r.id === rOld).poster_url, null, 'filtre par statut aussi');
+});

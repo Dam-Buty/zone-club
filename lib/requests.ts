@@ -84,6 +84,13 @@ const STATE_SQL = `
         ELSE 'en-preparation'
     END`;
 
+/**
+ * Une affiche n'est gardée que si elle passe par notre proxy : la borne ne charge jamais d'image hors de ce serveur.
+ * Appliqué à l'écriture (requestFilm) et à la lecture (les lignes d'avant ce filtre portent encore des adresses TMDB).
+ */
+const proxiedPoster = (url: unknown): string | null =>
+    typeof url === 'string' && url.startsWith('/api/poster/') ? url : null;
+
 const filmByTmdb = (tmdbId: number) =>
     db.prepare('SELECT id, is_available, radarr_id FROM films WHERE tmdb_id = ?').get(tmdbId) as
         { id: number; is_available: number; radarr_id: number | null } | undefined;
@@ -108,8 +115,7 @@ export function requestFilm(
     user: { id: number; is_admin: boolean },
     f: { tmdbId: number; title: string; posterUrl: string | null },
 ): { requestId: number; joined: boolean } {
-    // Une affiche n'est gardée que si elle passe par notre proxy : la borne ne charge jamais d'image hors de ce serveur.
-    const posterUrl = typeof f.posterUrl === 'string' && f.posterUrl.startsWith('/api/poster/') ? f.posterUrl : null;
+    const posterUrl = proxiedPoster(f.posterUrl);
     return db.transaction(() => {
         const film = filmByTmdb(f.tmdbId);
         if (film?.is_available) throw new RequestError('in-catalogue', film.id);
@@ -173,7 +179,7 @@ export function getMyRequests(userId: number): MyRequest[] {
         ORDER BY requestedAt DESC, rowId DESC
     `).all(userId) as (MyRequest & { notifiedAt: string | null; rowId: number })[];
     return rows.map(({ id, tmdbId, title, posterUrl, state, filmId, reason, requestedAt }) =>
-        ({ id, tmdbId, title, posterUrl, state, filmId, reason, requestedAt }));
+        ({ id, tmdbId, title, posterUrl: proxiedPoster(posterUrl), state, filmId, reason, requestedAt }));
 }
 
 export interface RequestLookup {
@@ -313,14 +319,10 @@ export function getFilmRequests(status?: string): FilmRequestWithUser[] {
         JOIN users u ON r.user_id = u.id
     `;
 
-    if (status) {
-        query += ` WHERE r.status = ?`;
-        query += ` ORDER BY r.created_at DESC`;
-        return db.prepare(query).all(status) as FilmRequestWithUser[];
-    }
-
+    if (status) query += ` WHERE r.status = ?`;
     query += ` ORDER BY r.created_at DESC`;
-    return db.prepare(query).all() as FilmRequestWithUser[];
+    const rows = (status ? db.prepare(query).all(status) : db.prepare(query).all()) as FilmRequestWithUser[];
+    return rows.map((row) => ({ ...row, poster_url: proxiedPoster(row.poster_url) }));
 }
 
 export function updateRequestStatus(
