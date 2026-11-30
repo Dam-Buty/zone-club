@@ -1204,3 +1204,12 @@ test('BORNE: un message peut porter une liste, et le focus initial la suit', () 
   assert.ok(src.includes('styles.kNoticeList'), 'la liste a son style');
   assert.match(src, /\[title, body, linesKey\]/, 'le focus dépend aussi de la liste');
 });
+
+test('AVIS BORNE: câblage — après la proposition, catalogue chargé, rien d\'ouvert, file propre au compte', () => {
+  const view = readText('src/components/kiosk/KioskView.tsx');
+  const call = view.slice(view.indexOf('useArrivalNotices({'), view.indexOf('useArrivalNotices({') + 400);
+  for (const garde of ['returnSettled', 'notice === null', 'total > 0', '!detailOpen', '!accountOpen']) assert.ok(call.includes(garde), `l'appel exige ${garde}`);
+  const hook = readText('src/components/kiosk/useArrivalNotices.ts');
+  assert.match(hook, /authUser\?\.id/, "la file suit l'identifiant du compte");
+  assert.match(hook, /owner\.current === forAccount/, "la réponse d'un autre compte est ignorée");
+});

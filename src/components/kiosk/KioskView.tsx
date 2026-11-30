@@ -779,7 +779,7 @@ export function KioskView() {
   });
   // Les avis de l'arrivée (commande arrivée, film réservé revenu) : après la proposition, quand aucun message n'est ouvert.
   useArrivalNotices({
-    active: atRest && returnSettled && notice === null,
+    active: atRest && returnSettled && notice === null && total > 0 && !detailOpen && !accountOpen,
     onNotice: setNotice,
     onOpenFilm: (film) => { setSelectedId(film.id); setMode('browse'); openDetail(); },
     films: catalogue,
