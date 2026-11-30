@@ -68,3 +68,14 @@ test('PUSH: réabonnement à chaque compte connecté', () => {
   assert.match(src, /void resyncPush\(\)/);
   assert.match(src, /\[authUserId\]/);
 });
+
+test("PUSH: un échec d'envoi au serveur défait l'abonnement du navigateur", () => {
+  const src = readFileSync('src/utils/push-client.ts', 'utf8');
+  const debut = src.indexOf('export async function enablePush');
+  const corps = src.slice(debut, src.indexOf('export async function', debut + 1));
+  const envoi = corps.indexOf('await pushSubscribe.subscribe(');
+  const catchEnvoi = corps.indexOf('catch', envoi);
+  const defait = corps.indexOf('subscription.unsubscribe()', catchEnvoi);
+  const rend = corps.indexOf("return 'desactivees'", defait);
+  assert.ok(envoi > 0 && catchEnvoi > envoi && defait > catchEnvoi && rend > defait);
+});

@@ -72,9 +72,16 @@ export async function enablePush(): Promise<PushState> {
     if (result !== 'granted') return readPushState();
     const subscription = (await reg.pushManager.getSubscription())
       ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decodeKey(VAPID_KEY) }));
-    await pushSubscribe.subscribe(subscription.toJSON() as PushSubscriptionJSON);
+    try {
+      await pushSubscribe.subscribe(subscription.toJSON() as PushSubscriptionJSON);
+    } catch {
+      // Le serveur n'a rien reçu : on ne laisse pas un abonnement du navigateur que lui seul connaît,
+      // sinon l'état rendrait « activées » sans qu'aucune notification n'arrive.
+      try { await subscription.unsubscribe(); } catch { /* rien de plus à défaire */ }
+      return 'desactivees';
+    }
   } catch {
-    // Permission refusée, réseau coupé : l'état relu ci-dessous dit où l'on en est.
+    // Permission refusée, navigateur sans push : l'état relu ci-dessous dit où l'on en est.
   }
   return readPushState();
 }
