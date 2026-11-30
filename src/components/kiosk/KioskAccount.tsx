@@ -161,7 +161,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
           await me.sendTestNotice();
           setNotifMsg(NOTIF_MESSAGES.testSent);
         } catch (e) {
-          if (e instanceof ApiError && e.status === 429) setNotifMsg(NOTIF_MESSAGES.testLimited);
+          setNotifMsg(e instanceof ApiError && e.status === 429 ? NOTIF_MESSAGES.testLimited : NOTIF_MESSAGES.testFailed);
         }
         setPushState(await readPushState());
         return;

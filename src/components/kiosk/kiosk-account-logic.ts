@@ -201,6 +201,8 @@ export const NOTIF_LABELS = { activer: 'Activer', desactiver: 'Désactiver', ess
 export const NOTIF_MESSAGES = {
   testSent: 'Essai envoyé : la notification arrive dans quelques secondes.',
   testLimited: 'Un essai par minute.',
+  // Tout autre échec de l'essai (réseau, serveur, session) : jamais un appui sans réponse.
+  testFailed: "L'essai n'est pas parti. Réessayez dans un instant.",
   // Un appui sur « Activer » qui laisse les notifications désactivées : autorisation fermée du doigt, ou serveur qui refuse.
   enableFailed: "L'activation n'a pas abouti. Réessayez.",
 } as const;

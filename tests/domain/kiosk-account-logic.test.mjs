@@ -156,5 +156,6 @@ test('NOTIFICATIONS: les boutons et les messages de retour', () => {
   assert.equal(K.NOTIF_LABELS.essai, 'Envoyer un essai');
   assert.equal(K.NOTIF_MESSAGES.testSent, 'Essai envoyé : la notification arrive dans quelques secondes.');
   assert.equal(K.NOTIF_MESSAGES.testLimited, 'Un essai par minute.');
+  assert.equal(K.NOTIF_MESSAGES.testFailed, "L'essai n'est pas parti. Réessayez dans un instant.");
   assert.equal(K.NOTIF_MESSAGES.enableFailed, "L'activation n'a pas abouti. Réessayez.");
 });
