@@ -299,4 +299,25 @@ try {
   );
 } catch { /* idempotent: column/index already exists */ }
 
+// Avis de la borne (commande disponible, refusée, réservation prête…) : montrés une fois, vus sur tous les appareils
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS notices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      film_id INTEGER,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      seen_at DATETIME,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (film_id) REFERENCES films(id) ON DELETE SET NULL
+    )
+  `);
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_notices_user_seen ON notices(user_id, seen_at)",
+  );
+} catch { /* idempotent: column/index already exists */ }
+
 export default db;

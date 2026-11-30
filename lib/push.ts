@@ -45,6 +45,18 @@ export function getUserPushSubscriptions(
     .all(userId) as PushSubscriptionRecord[];
 }
 
+/** Retire l'abonnement d'un appareil, à condition qu'il soit à ce compte. `false` si rien n'a été retiré. */
+export function removePushSubscription(
+  userId: number,
+  endpoint: string,
+): boolean {
+  return (
+    db
+      .prepare("DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?")
+      .run(userId, endpoint).changes > 0
+  );
+}
+
 export async function sendPushNotification(
   userId: number,
   payload: { title: string; body: string; data?: Record<string, unknown> },
