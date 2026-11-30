@@ -1,76 +1,75 @@
 // Bout en bout — l'avis à l'arrivée dans la borne (spec 2026-11-30, § 4), une fois par événement.
 //   E2E_URL=http://localhost:3004/ node tests/e2e/borne-avis.e2e.cjs     (vrai Chrome, base locale du worktree)
-// Ce que ce test prouve : un essai créé côté serveur s'affiche à l'ouverture de la borne ; fermé, il ne revient pas à
-// l'ouverture suivante ; le lien /?film=<id> ouvre la fiche du film et quitte l'adresse ; aucune erreur de page.
+// Ce que ce test prouve : un avis rangé sur notre serveur (table notices, écrit ici directement en base) s'affiche à
+// l'ouverture de la borne ; « Voir la fiche » ouvre la fiche de ce film ; l'avis est marqué vu et ne revient pas à
+// l'ouverture suivante ; un avis dont le film n'est pas au catalogue n'a que « Fermer » ; aucune erreur de page.
+// Aucune notification ne passe par un service tiers (décision du 30/11/2026) : il n'y a rien d'autre à tester.
 const { lance, visiteur, entre, sql } = require('./outils.cjs');
 
 let ok = 0, ko = 0;
 const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon ? 'OK   ' : 'ÉCHEC'} ${texte}`); };
+const q = (texte) => `'${String(texte).replace(/'/g, "''")}'`; // littéral SQL
+// Les libellés des boutons sont lus par textContent : la borne les affiche en capitales (CSS), innerText les rendrait ainsi.
 
 (async () => {
   const browser = await lance();
   try {
-    const { page } = await visiteur(browser);
-    // La borne ouverte par `visiteur` lit ses avis une fois, un peu après son ouverture : on attend qu'elle l'ait fait,
-    // sinon elle consommerait l'essai créé ci-dessous avant le rechargement.
-    await page.waitForTimeout(5000);
-    const essai = () => page.evaluate(async () => (await fetch('/api/me/notices/test', { method: 'POST', credentials: 'include' })).status);
-    let statut = await essai();
-    // Un essai par minute et par compte : une passe précédente vient peut-être d'en créer un.
-    if (statut === 429) { await page.waitForTimeout(61000); statut = await essai(); }
-    dit(statut === 200, `essai créé côté serveur (réponse ${statut})`);
+    const { page, compte } = await visiteur(browser);
+    const user = `(select id from users where username = ${q(compte)})`;
+    // Les avis des passes précédentes ne doivent pas s'intercaler.
+    sql(`update notices set seen_at = CURRENT_TIMESTAMP where user_id = ${user} and seen_at is null`);
+
+    // ----- Un film au catalogue : « Voir la fiche » / « Plus tard », puis la fiche de ce film -----
+    const [filmId, titreFilm] = sql('select id, title from films where is_available = 1 order by id limit 1').trim().split('|');
+    const titre = `${titreFilm} est arrivé`;
+    const corps = 'Le film que vous avez commandé vous attend à la borne.';
+    sql(`insert into notices (user_id, kind, film_id, title, body) values (${user}, 'commande-dispo', ${filmId}, ${q(titre)}, ${q(corps)})`);
+    const idAvis = sql(`select max(id) from notices where user_id = ${user}`).trim();
 
     await entre(page);
-    const titre = page.getByText("Notification d'essai");
-    await titre.first().waitFor({ timeout: 15000 }).catch(() => {});
-    dit((await titre.count()) > 0, "l'avis « Notification d'essai » est visible à l'ouverture");
-    dit(await page.getByText("Cet avis ne s'affiche qu'une fois.", { exact: false }).count() > 0, "le texte de l'essai est celui de la brève");
-    dit((await page.locator('[class*="kNotice"] button').count()) === 1, "l'essai n'a qu'un bouton");
-
-    await page.locator('[class*="kNotice"] button', { hasText: /^Fermer$/ }).first().tap();
+    const avis = page.getByRole('dialog', { name: titre });
+    await avis.waitFor({ timeout: 20000 }).catch(() => {});
+    dit((await avis.count()) === 1, `l'avis « ${titre} » est visible à l'ouverture de la borne`);
+    dit((await avis.getByText(corps).count()) === 1, 'son texte est celui du serveur');
+    const boutons = (await avis.locator('button').allTextContents()).map((t) => t.trim());
+    dit(boutons.includes('Voir la fiche') && boutons.includes('Plus tard') && boutons.length === 2, `boutons « Voir la fiche » et « Plus tard » (${boutons.join(', ')})`);
     await page.waitForTimeout(500);
-    dit((await titre.count()) === 0, "« Fermer » ferme l'avis");
+    dit(sql(`select seen_at is not null from notices where id = ${idAvis}`).trim() === '1', "l'avis est marqué vu dès l'affichage");
 
-    await entre(page);
-    await page.waitForTimeout(3000);
-    dit((await titre.count()) === 0, "à l'ouverture suivante, aucun avis (vu une fois)");
-
-    const film = sql('select id from films where is_available = 1 limit 1').trim();
-    // Lien profond : la borne doit être montée SANS appui sur « Ouvrir la borne de location » (passer l'accueil reste permis).
-    const borneMontee = () => page.waitForSelector('[class*="KioskView_ks__"]', { state: 'attached', timeout: 20000 }).then(() => true, () => false);
-    await page.goto(new URL(`/?film=${film}`, page.url()).toString(), { waitUntil: 'load' });
-    dit(await borneMontee(), "/?film=<id> : la borne est montée sans appui sur « Ouvrir la borne de location »");
-    // L'accueil est passé pour ce lien (décision du 30/11) : on le surveille dès le montage, sans jamais appuyer dessus.
-    let accueilVu = false;
-    const guette = setInterval(() => { page.locator('[data-testid="borne-accueil"]').count().then((n) => { if (n) accueilVu = true; }, () => {}); }, 100);
-    await page.waitForTimeout(1500);
-    await page.waitForSelector('[data-testid="borne-fiche"]', { timeout: 15000 }).catch(() => {});
-    clearInterval(guette);
-    dit(!accueilVu, "/?film=<id> : l'écran d'accueil n'apparaît jamais, la fiche s'ouvre sans appui");
-    dit(!page.url().includes('film='), "l'adresse ne contient plus film=");
-    const titreFilm = sql(`select title from films where id = ${film}`).trim();
+    await avis.locator('button', { hasText: /^Voir la fiche$/ }).first().tap().catch(() => {});
     const fiche = page.locator('[data-testid="borne-fiche"]');
-    dit((await fiche.count()) === 1, 'la fiche de la borne (borne-fiche) est ouverte');
+    await fiche.first().waitFor({ timeout: 15000 }).catch(() => {});
+    dit((await avis.count()) === 0, "« Voir la fiche » ferme l'avis");
+    dit((await fiche.count()) === 1, 'la fiche de la borne est ouverte');
     const texteFiche = (await fiche.count()) ? await fiche.first().innerText() : '';
-    dit(texteFiche.toLowerCase().includes(titreFilm.toLowerCase()), `la fiche du film ${film} contient son titre (« ${titreFilm} »)`);
+    dit(texteFiche.toLowerCase().includes(titreFilm.toLowerCase()), `c'est la fiche du film ${filmId} (« ${titreFilm} »)`);
 
-    // Lien /?borne (notification sans film, l'essai) : la borne, sans appui, sans fiche, et l'adresse nettoyée.
-    await page.goto(new URL('/?borne', page.url()).toString(), { waitUntil: 'load' });
-    dit(await borneMontee(), "/?borne : la borne est montée sans appui sur « Ouvrir la borne de location »");
-    let accueilBorne = false;
-    const guetteBorne = setInterval(() => { page.locator('[data-testid="borne-accueil"]').count().then((n) => { if (n) accueilBorne = true; }, () => {}); }, 100);
-    await page.waitForTimeout(2500);
-    clearInterval(guetteBorne);
-    dit(!accueilBorne, "/?borne : l'écran d'accueil n'apparaît jamais");
-    dit(!page.url().includes('borne'), "l'adresse ne contient plus borne");
-    dit((await page.locator('[data-testid="borne-fiche"]').count()) === 0, "/?borne n'ouvre aucune fiche");
-    // Une ouverture normale garde l'accueil (entre() le passe d'un appui) : la borne rechargée sans lien le montre.
-    await page.goto(new URL('/', page.url()).toString(), { waitUntil: 'load' });
-    await page.waitForSelector('button[aria-label="Ouvrir la borne de location"], [class*="KioskView_ks__"]', { state: 'attached' });
-    await page.waitForTimeout(1500);
-    if (!(await page.locator('[class*="KioskView_ks__"]').count())) await page.locator('button[aria-label="Ouvrir la borne de location"]').first().tap();
-    await page.waitForSelector('[data-testid="borne-accueil"]', { timeout: 15000 }).catch(() => {});
-    dit((await page.locator('[data-testid="borne-accueil"]').count()) === 1, "ouverture normale : l'écran d'accueil est affiché");
+    // ----- Ouverture suivante : plus rien -----
+    await entre(page);
+    await page.waitForTimeout(5000);
+    dit((await page.getByRole('dialog', { name: titre }).count()) === 0, "à l'ouverture suivante, l'avis ne revient pas (vu une fois)");
+
+    // ----- Un film hors catalogue : « Fermer » seulement -----
+    const absent = sql('select id from films where is_available = 0 order by id limit 1').trim();
+    const catalogue = await page.evaluate(async () => {
+      const r = await fetch('/api/films', { credentials: 'include' });
+      const j = await r.json();
+      return (Array.isArray(j) ? j : j.films || []).map((f) => f.id);
+    });
+    dit(absent !== '' && catalogue.length > 0 && !catalogue.includes(Number(absent)), `le film ${absent} n'est pas au catalogue (précondition)`);
+    const titre2 = 'Votre commande a été refusée';
+    sql(`insert into notices (user_id, kind, film_id, title, body) values (${user}, 'commande-refusee', ${absent || 'NULL'}, ${q(titre2)}, ${q('Ce film ne sera pas au catalogue.')})`);
+    await entre(page);
+    const avis2 = page.getByRole('dialog', { name: titre2 });
+    await avis2.waitFor({ timeout: 20000 }).catch(() => {});
+    dit((await avis2.count()) === 1, `l'avis « ${titre2} » est visible`);
+    const boutons2 = (await avis2.locator('button').allTextContents()).map((t) => t.trim());
+    dit(boutons2.length === 1 && boutons2[0] === 'Fermer', `un seul bouton, « Fermer » (${boutons2.join(', ')})`);
+    await avis2.locator('button', { hasText: /^Fermer$/ }).first().tap().catch(() => {});
+    await page.waitForTimeout(500);
+    dit((await avis2.count()) === 0, "« Fermer » ferme l'avis");
+    dit((await page.locator('[data-testid="borne-fiche"]').count()) === 0, "aucune fiche n'est ouverte");
+
     dit(page.erreurs.length === 0, `aucune erreur de page${page.erreurs.length ? ' : ' + page.erreurs.join(' | ') : ''}`);
   } finally {
     await browser.close();
