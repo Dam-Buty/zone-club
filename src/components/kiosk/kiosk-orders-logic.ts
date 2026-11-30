@@ -1,6 +1,8 @@
 // Commander un film absent depuis la recherche de la borne (spec 2026-11-30-borne-commandes-reservations, § 5) : la
 // logique pure de l'écran KioskOrder — textes, bouton de chaque résultat, suite de chaque refus du serveur.
 
+import type { ApiMyRequest, ApiRequestState } from '../../api';
+
 /** Les textes de l'écran de commande, mot pour mot. `{q}` : le texte cherché ; `{titre}` : le titre du film. */
 export const ORDER_TEXTS = {
   titre: 'Commander un film',
@@ -107,4 +109,30 @@ export function orderFailure(error: unknown): OrderFailure {
   if (e.code === 'limit') return { kind: 'limit' };
   if (e.status === 401) return { kind: 'auth' };
   return { kind: 'echec' };
+}
+
+/** Les textes de « Mes commandes » (« Mon compte »), mot pour mot. */
+export const MY_ORDERS_TEXTS = {
+  titre: 'Mes commandes',
+  vide: 'Aucune commande en cours. Un film manque ? Cherchez-le, puis « Le commander ».',
+  erreur: 'Vos commandes ne se chargent pas. Réessayez plus tard.',
+} as const;
+
+const MY_ORDER_STATES: Record<ApiRequestState, string> = {
+  'en-attente': 'En attente',
+  'en-preparation': 'Acceptée, en préparation',
+  disponible: 'Disponible',
+  refusee: 'Refusée',
+};
+
+/**
+ * Une ligne de « Mes commandes » : l'état en toutes lettres, la raison d'un refus, et si « Voir la fiche » s'offre
+ * (disponible ET film retrouvé : sans lui il n'y a pas de fiche à ouvrir, jamais celle d'un autre film).
+ */
+export function myOrderLine(r: ApiMyRequest): { state: string; detail: string | null; voir: boolean } {
+  return {
+    state: MY_ORDER_STATES[r.state],
+    detail: r.state === 'refusee' ? r.reason : null,
+    voir: r.state === 'disponible' && r.filmId !== null,
+  };
 }

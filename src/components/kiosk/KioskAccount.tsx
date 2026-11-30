@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import api, { type ApiMyRequest } from '../../api';
 import { useCredits, useStore } from '../../store';
 import type { Film } from '../../types';
 import { FULL_OFFER, versionName, versionRows, type VersionChoice } from '../../utils/version-choice';
 import { VersionList } from '../version/VersionList';
 import { KioskPoster } from './KioskBrowse';
 import { bonusButtonLabel, bonusLine, bonusLineText, canRewind, rewindBusyText } from './kiosk-account-logic';
+import { MY_ORDERS_TEXTS, myOrderLine } from './kiosk-orders-logic';
 import { accountHistoryRows, creditsLabel, dayLabel, rentalRows, reviewStateFor, type KioskReviewState } from './kiosk-logic';
 import type { KioskNoticeSpec } from './KioskNotice';
 import styles from './KioskPanels.module.css';
@@ -32,6 +34,8 @@ interface KioskAccountProps {
   onRewind: (filmId: number) => void;
   /** Pour expliquer un appui qui ne ferait rien (un autre rembobinage tourne). */
   onNotice: (notice: KioskNoticeSpec | null) => void;
+  /** « Voir la fiche » d'une commande arrivée : ferme le compte et ouvre la fiche de ce film (`films.id`). */
+  onOpenFilm: (filmId: number) => void;
   onLogout: () => void;
   onBack: () => void;
 }
@@ -72,7 +76,7 @@ function ReviewLine({ state, onWrite }: { state: KioskReviewState; onWrite: () =
   return <span className={styles.kAccountReason}>{state.reason}</span>;
 }
 
-export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onLogout, onBack }: KioskAccountProps) {
+export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
   const authUser = useStore((state) => state.authUser);
   const rentals = useStore((state) => state.rentals);
   const history = useStore((state) => state.rentalHistory);
@@ -134,6 +138,24 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
   useEffect(() => {
     void fetchMe();
   }, [fetchMe]);
+
+  // « Mes commandes » : lues à l'ouverture. null = pas encore là ; une lecture en échec le dit, elle ne passe pas pour « aucune ».
+  const [orders, setOrders] = useState<ApiMyRequest[] | null>(null);
+  const [ordersFailed, setOrdersFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api.filmRequests.mine().then(
+      (list) => {
+        if (alive) setOrders(list);
+      },
+      () => {
+        if (alive) setOrdersFailed(true);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Le temps restant des locations en cours se recalcule une fois par minute.
   const [now, setNow] = useState(() => Date.now());
@@ -288,6 +310,32 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
                   </span>
                   <ReviewLine state={row.review} onWrite={() => onReview(row.filmId)} />
                 </span>
+              </div>
+            );
+          })}
+        </div>
+
+        <h3 className={styles.kAccountSection}>{MY_ORDERS_TEXTS.titre}</h3>
+        {ordersFailed && <p className={styles.kSearchHint} role="alert">{MY_ORDERS_TEXTS.erreur}</p>}
+        {!ordersFailed && orders !== null && orders.length === 0 && <p className={styles.kSearchHint}>{MY_ORDERS_TEXTS.vide}</p>}
+        <div role="list">
+          {(orders ?? []).map((order) => {
+            const line = myOrderLine(order);
+            return (
+              <div key={order.id} role="listitem" className={`${styles.kSearchRow} ${styles.kAccountRow}`}>
+                {order.posterUrl && <img src={order.posterUrl} alt="" className={styles.kSearchPoster} />}
+                <span className={styles.kSearchText}>
+                  <span className={styles.kSearchTitle}>{order.title}</span>
+                  <span className={styles.kSearchMeta}>{line.state}</span>
+                  {line.detail && <span className={styles.kAccountReason}>{line.detail}</span>}
+                </span>
+                {line.voir && order.filmId !== null && (
+                  <span className={styles.kRentalActions}>
+                    <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${styles.kRentalWatch}`} onClick={() => onOpenFilm(order.filmId as number)}>
+                      Voir la fiche
+                    </button>
+                  </span>
+                )}
               </div>
             );
           })}

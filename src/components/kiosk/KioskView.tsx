@@ -1063,6 +1063,10 @@ export function KioskView() {
                       rewindingId={rewind.rewindingId}
                       onRewind={rewind.start}
                       onNotice={setNotice}
+                      onOpenFilm={(filmId) => {
+                        setAccountOpen(false);
+                        openFilmById(filmId);
+                      }}
                       onLogout={() => {
                         setAccountOpen(false);
                         void logout().then((ok) => {

@@ -78,3 +78,26 @@ test('COMMANDE BORNE: la recherche TMDB attend 400 ms et garde 6 résultats', ()
   assert.equal(O.ORDER_SEARCH_DEBOUNCE_MS, 400);
   assert.equal(O.ORDER_MAX_RESULTS, 6);
 });
+
+// Livraison 2, tâche 5 : « Mes commandes » dans « Mon compte ».
+
+const mine = (o = {}) => ({ id: 1, tmdbId: 5, title: 'Film', posterUrl: null, state: 'en-attente', filmId: null, reason: null, requestedAt: '2026-11-30', ...o });
+
+test('MES COMMANDES: les quatre états, mot pour mot', () => {
+  assert.deepEqual(O.myOrderLine(mine()), { state: 'En attente', detail: null, voir: false });
+  assert.deepEqual(O.myOrderLine(mine({ state: 'en-preparation' })), { state: 'Acceptée, en préparation', detail: null, voir: false });
+  assert.deepEqual(O.myOrderLine(mine({ state: 'disponible', filmId: 12 })), { state: 'Disponible', detail: null, voir: true });
+  assert.deepEqual(O.myOrderLine(mine({ state: 'refusee', reason: 'Introuvable' })), { state: 'Refusée', detail: 'Introuvable', voir: false });
+});
+
+test('MES COMMANDES: disponible sans film retrouvé ne propose pas de fiche', () => {
+  assert.equal(O.myOrderLine(mine({ state: 'disponible', filmId: null })).voir, false);
+});
+
+test('MES COMMANDES: titre, texte vide et erreur de chargement, mot pour mot', () => {
+  assert.deepEqual(O.MY_ORDERS_TEXTS, {
+    titre: 'Mes commandes',
+    vide: 'Aucune commande en cours. Un film manque ? Cherchez-le, puis « Le commander ».',
+    erreur: 'Vos commandes ne se chargent pas. Réessayez plus tard.',
+  });
+});
