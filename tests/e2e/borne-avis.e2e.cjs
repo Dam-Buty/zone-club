@@ -40,10 +40,13 @@ const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon
     const borneMontee = () => page.waitForSelector('[class*="KioskView_ks__"]', { state: 'attached', timeout: 20000 }).then(() => true, () => false);
     await page.goto(new URL(`/?film=${film}`, page.url()).toString(), { waitUntil: 'load' });
     dit(await borneMontee(), "/?film=<id> : la borne est montée sans appui sur « Ouvrir la borne de location »");
+    // L'accueil est passé pour ce lien (décision du 30/11) : on le surveille dès le montage, sans jamais appuyer dessus.
+    let accueilVu = false;
+    const guette = setInterval(() => { page.locator('[data-testid="borne-accueil"]').count().then((n) => { if (n) accueilVu = true; }, () => {}); }, 100);
     await page.waitForTimeout(1500);
-    const accueil = page.locator('[data-testid="borne-accueil"] button').first();
-    if (await accueil.count()) await accueil.tap();
     await page.waitForSelector('[data-testid="borne-fiche"]', { timeout: 15000 }).catch(() => {});
+    clearInterval(guette);
+    dit(!accueilVu, "/?film=<id> : l'écran d'accueil n'apparaît jamais, la fiche s'ouvre sans appui");
     dit(!page.url().includes('film='), "l'adresse ne contient plus film=");
     const titreFilm = sql(`select title from films where id = ${film}`).trim();
     const fiche = page.locator('[data-testid="borne-fiche"]');
@@ -54,9 +57,20 @@ const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon
     // Lien /?borne (notification sans film, l'essai) : la borne, sans appui, sans fiche, et l'adresse nettoyée.
     await page.goto(new URL('/?borne', page.url()).toString(), { waitUntil: 'load' });
     dit(await borneMontee(), "/?borne : la borne est montée sans appui sur « Ouvrir la borne de location »");
-    await page.waitForTimeout(1500);
+    let accueilBorne = false;
+    const guetteBorne = setInterval(() => { page.locator('[data-testid="borne-accueil"]').count().then((n) => { if (n) accueilBorne = true; }, () => {}); }, 100);
+    await page.waitForTimeout(2500);
+    clearInterval(guetteBorne);
+    dit(!accueilBorne, "/?borne : l'écran d'accueil n'apparaît jamais");
     dit(!page.url().includes('borne'), "l'adresse ne contient plus borne");
     dit((await page.locator('[data-testid="borne-fiche"]').count()) === 0, "/?borne n'ouvre aucune fiche");
+    // Une ouverture normale garde l'accueil (entre() le passe d'un appui) : la borne rechargée sans lien le montre.
+    await page.goto(new URL('/', page.url()).toString(), { waitUntil: 'load' });
+    await page.waitForSelector('button[aria-label="Ouvrir la borne de location"], [class*="KioskView_ks__"]', { state: 'attached' });
+    await page.waitForTimeout(1500);
+    if (!(await page.locator('[class*="KioskView_ks__"]').count())) await page.locator('button[aria-label="Ouvrir la borne de location"]').first().tap();
+    await page.waitForSelector('[data-testid="borne-accueil"]', { timeout: 15000 }).catch(() => {});
+    dit((await page.locator('[data-testid="borne-accueil"]').count()) === 1, "ouverture normale : l'écran d'accueil est affiché");
     dit(page.erreurs.length === 0, `aucune erreur de page${page.erreurs.length ? ' : ' + page.erreurs.join(' | ') : ''}`);
   } finally {
     await browser.close();

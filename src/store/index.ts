@@ -152,6 +152,9 @@ export interface VideoClubState extends CastSlice, VersionSlice {
   /** Film dont la borne doit ouvrir la fiche (lien `/?film=<id>`) ; remis à null une fois ouverte. Non persisté. */
   kioskOpenFilmId: number | null;
   setKioskOpenFilmId: (id: number | null) => void;
+  /** Arrivée par un lien de notification (`/?film=<id>` ou `/?borne`) : la borne passe son écran d'accueil, cette fois seulement. Non persisté. */
+  kioskSkipWelcome: boolean;
+  setKioskSkipWelcome: (skip: boolean) => void;
   /** Le visiteur sort du vidéoclub par la porte : vrai le temps du fondu au noir, puis la devanture (App). */
   leavingStore: boolean;
   leaveStore: () => void;
@@ -758,6 +761,9 @@ export const useStore = create<VideoClubState>()(
       selectedFilmId: null,
       kioskOpenFilmId: null,
       setKioskOpenFilmId: (id) => set({ kioskOpenFilmId: id }),
+      // Posé à la création du magasin, avant tout rendu : la borne lit l'adresse d'arrivée AVANT que les effets d'App la nettoient.
+      kioskSkipWelcome: typeof window !== 'undefined' && /[?&](film|borne)(=|&|$)/.test(window.location.search),
+      setKioskSkipWelcome: (skip) => set({ kioskSkipWelcome: skip }),
       setScene: (scene) => set((s) => ({ currentScene: scene, isSceneReady: scene !== 'interior' || s.interiorWarm, leavingStore: false })),
       leavingStore: false,
       leaveStore: () => set((s) => (s.currentScene === 'interior' ? { leavingStore: true } : {})),

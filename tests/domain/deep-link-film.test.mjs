@@ -57,3 +57,24 @@ test('LIEN BORNE: /?borne mène à la borne, sans film, et App nettoie l\'adress
   assert.match(app, /borne: loadParams\.current\?\.has\('borne'\)/);
   assert.match(app, /searchParams\.delete\('borne'\)/);
 });
+
+test("LIEN NOTIFICATION: l'accueil de la borne est passé pour `film` et `borne`, cette ouverture seulement", () => {
+  const s = lire('src/store/index.ts');
+  assert.match(s, /kioskSkipWelcome: boolean;/);
+  assert.match(s, /setKioskSkipWelcome: \(skip: boolean\) => void;/);
+  // Posé à la création du magasin depuis l'adresse d'arrivée (avant tout rendu et avant le nettoyage de l'adresse par App).
+  assert.match(s, /kioskSkipWelcome: typeof window !== 'undefined' && \/\[\?&\]\(film\|borne\)/);
+  const p = s.slice(s.indexOf('partialize:'), s.indexOf('partialize:') + 2000);
+  assert.doesNotMatch(p, /kioskSkipWelcome/);
+  const k = lire('src/components/kiosk/KioskView.tsx');
+  assert.match(k, /useState\(\(\) => !useStore\.getState\(\)\.kioskSkipWelcome\)/);
+  assert.match(k, /setKioskSkipWelcome\(false\)/);
+});
+
+test("LIEN NOTIFICATION: le motif d'adresse du magasin reconnaît film et borne, rien d'autre", () => {
+  const s = lire('src/store/index.ts');
+  const m = s.match(/kioskSkipWelcome: typeof window !== 'undefined' && (\/.*\/)\.test/);
+  const re = new RegExp(m[1].slice(1, -1));
+  for (const q of ['?film=12', '?borne', '?borne&x=1', '?x=1&film=3', '?film']) assert.ok(re.test(q), q);
+  for (const q of ['', '?castEnded=3', '?filmx=1', '?bornes', '?a=borne']) assert.ok(!re.test(q), q);
+});

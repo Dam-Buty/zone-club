@@ -310,7 +310,11 @@ export function KioskView() {
 
   // L'écran d'accueil (validé par Rusmir le 23/11/2026) : la borne s'ouvre dessus, comme une borne que personne n'a
   // encore touchée ; un appui ouvre le catalogue. Il ne revient pas tant que la borne reste montée.
-  const [welcome, setWelcome] = useState(true);
+  // Sauf arrivée par un lien de notification (kioskSkipWelcome) : l'accueil est passé pour cette ouverture seulement.
+  const [welcome, setWelcome] = useState(() => !useStore.getState().kioskSkipWelcome);
+  useEffect(() => {
+    useStore.getState().setKioskSkipWelcome(false);
+  }, []);
 
   const [mode, setMode] = useState<'browse' | 'search'>('browse');
   const [selectedId, setSelectedId] = useState<number | null>(null);

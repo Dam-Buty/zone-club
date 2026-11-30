@@ -990,7 +990,7 @@ test('DISTRIBUTION FILMÉE: l\'écran filmé est le vrai écran de la borne, rem
 });
 test('ACCUEIL: la borne s\'ouvre sur son écran d\'accueil, et un appui ouvre le catalogue', () => {
   const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
-  assert.ok(/const \[welcome, setWelcome\] = useState\(true\)/.test(view), 'à l\'ouverture, personne n\'a encore touché la borne');
+  assert.ok(/const \[welcome, setWelcome\] = useState\(\(\) => !useStore\.getState\(\)\.kioskSkipWelcome\)/.test(view), 'à l\'ouverture, personne n\'a encore touché la borne (sauf lien de notification)');
   assert.ok(!view.includes("has('accueil')"), 'plus de paramètre d\'adresse de maquette');
   assert.ok(view.includes('<KioskWelcome') && view.includes('onEnter={() => setWelcome(false)}'), 'un appui ouvre le catalogue');
   assert.ok(/className=\{styles\.kTop\} inert=\{welcome \|\|/.test(view) && /inert=\{welcome \|\| overlay !== null \|\| busy \|\| authVisible \|\| mode === 'search'/.test(view), 'sous l\'accueil, la barre et le parcours ne reçoivent ni appui ni clavier');
