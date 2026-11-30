@@ -313,6 +313,31 @@ test('COMMANDES: accepter un film absent dont le téléchargement part → downl
   assert.equal(film.radarr_id, 4242);
 });
 
+test('COMMANDES: accepter un film visible sans fichier ni radarr_id lance le téléchargement', async () => {
+  const m = movie();
+  const r = Q.requestFilm(visitor(), m).requestId;
+  const filmId = addFilm(m.tmdbId, true, false); // visible, mais rien de louable ni de préparé
+  globalThis.radarrOk = true;
+  let res;
+  try {
+    res = await Q.acceptRequest(r);
+  } finally {
+    globalThis.radarrOk = false;
+  }
+  assert.deepEqual(res, { filmId, downloadError: null, downloadStarted: true });
+  assert.equal(db.prepare('SELECT radarr_id FROM films WHERE id = ?').get(filmId).radarr_id, 4242, 'Radarr appelé');
+});
+
+test('COMMANDES: refuser un film visible sans fichier fonctionne et prévient', () => {
+  const a = visitor();
+  const m = movie();
+  const r = Q.requestFilm(a, m).requestId;
+  addFilm(m.tmdbId, true, false);
+  assert.equal(Q.rejectRequest(r, 'Hors catalogue'), 1);
+  assert.equal(statusOf(r), 'rejected');
+  assert.equal(noticesOf(a.id).length, 1);
+});
+
 test('COMMANDES: refuser une demande déjà ajoutée ou inconnue est refusé et ne prévient personne', () => {
   const a = visitor();
   const r = Q.requestFilm(a, movie()).requestId;
@@ -331,7 +356,7 @@ test('COMMANDES: refuser une demande dont le film est déjà visible est refusé
   const a = visitor();
   const m = movie();
   const r = Q.requestFilm(a, m).requestId;
-  addFilm(m.tmdbId, true, false); // rendu visible pendant sa préparation : la demande est encore « en attente »
+  addFilm(m.tmdbId, true, true); // louable : la demande est encore « en attente »
   assert.equal(statusOf(r), 'pending');
   rejectsWith(() => Q.rejectRequest(r, 'Hors catalogue'), 'not-pending');
   assert.equal(statusOf(r), 'pending');
@@ -422,7 +447,9 @@ test('COMMANDES: migration — demandes existantes inscrites, refusées et dispo
   const rejected = req(u2, 2, 'rejected');
   const available = req(u3, 3, 'added');
   const preparing = req(u4, 4, 'added');
-  old.prepare("INSERT INTO films (tmdb_id, title, is_available) VALUES (3, 'T', 1), (4, 'T', 0)").run();
+  const u5 = u('e');
+  const visibleNoFile = req(u5, 5, 'added');
+  old.prepare("INSERT INTO films (tmdb_id, title, is_available, file_path_vo_transcoded) VALUES (3, 'T', 1, 'T/vo.mp4'), (4, 'T', 0, NULL), (5, 'T', 1, NULL)").run();
 
   migrateFilmRequestUsers(old);
   migrateFilmRequestUsers(old); // une seule fois, même rejouée
@@ -432,6 +459,8 @@ test('COMMANDES: migration — demandes existantes inscrites, refusées et dispo
     { request_id: rejected, user_id: u2, created_at: '2026-11-01 10:00:00', notified_at: '2026-11-01 10:00:00' },
     { request_id: available, user_id: u3, created_at: '2026-11-01 10:00:00', notified_at: '2026-11-01 10:00:00' },
     { request_id: preparing, user_id: u4, created_at: '2026-11-01 10:00:00', notified_at: null },
+    // Visible mais sans fichier : pas prévenu d'office, il le sera quand le fichier arrivera.
+    { request_id: visibleNoFile, user_id: u5, created_at: '2026-11-01 10:00:00', notified_at: null },
   ]);
   assert.equal(old.pragma('user_version', { simple: true }), 2);
 

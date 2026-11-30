@@ -222,7 +222,8 @@ export function migrateFilmRequestUsers(database: Database.Database): void {
           INSERT OR IGNORE INTO film_request_users (request_id, user_id, created_at, notified_at)
           SELECT r.id, r.user_id, r.created_at,
                  CASE WHEN r.status = 'rejected'
-                        OR EXISTS (SELECT 1 FROM films f WHERE f.tmdb_id = r.tmdb_id AND f.is_available = 1)
+                        OR EXISTS (SELECT 1 FROM films f WHERE f.tmdb_id = r.tmdb_id AND f.is_available = 1
+                                   AND (COALESCE(f.file_path_vo_transcoded, '') != '' OR COALESCE(f.file_path_vf_transcoded, '') != ''))
                       THEN r.created_at END
           FROM film_requests r
         `).run();

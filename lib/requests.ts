@@ -265,9 +265,9 @@ export async function acceptRequest(
     const filmId = existing?.id ?? (await addFilmFromTmdb(request.tmdb_id)).id;
     db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(requestId);
 
-    // Un film déjà visible n'a rien à télécharger, ni un film dont le téléchargement est déjà lancé (`radarr_id`), ni un
-    // film qui a déjà une version transcodée.
-    if (existing?.is_available || isPrepared(existing)) return { filmId, downloadError: null, downloadStarted: false };
+    // Un film déjà louable n'a rien à télécharger, ni un film dont le téléchargement est déjà lancé (`radarr_id`), ni un
+    // film qui a déjà une version transcodée. Un film visible SANS fichier ni `radarr_id` en a besoin.
+    if (isRentable(existing) || isPrepared(existing)) return { filmId, downloadError: null, downloadStarted: false };
 
     try {
         await triggerDownload(filmId);
@@ -280,7 +280,7 @@ export async function acceptRequest(
 /**
  * Refuser, pour tous les demandeurs : même raison pour tous (par défaut si absente), un avis à chacun de ceux qui n'ont
  * pas encore été prévenus. Seule une demande en attente ou acceptée se refuse (`not-pending` sinon : un film déjà
- * ajouté ou déjà refusé ne se refuse plus par un second appui). Un film déjà visible dans les rayons ne se refuse pas
+ * ajouté ou déjà refusé ne se refuse plus par un second appui). Un film déjà louable (visible ET transcodé) ne se refuse pas
  * non plus (`not-pending`) : ses demandeurs le verraient arriver après avoir lu qu'il ne viendrait pas. Rend le nombre
  * de demandeurs prévenus.
  */
@@ -292,7 +292,7 @@ export function rejectRequest(requestId: number, reason: string | null): number 
         if (!request) throw new RequestError('not-found');
         if (request.status !== 'pending' && request.status !== 'approved') throw new RequestError('not-pending');
         const film = filmByTmdb(request.tmdb_id);
-        if (film?.is_available) throw new RequestError('not-pending');
+        if (isRentable(film)) throw new RequestError('not-pending');
         db.prepare("UPDATE film_requests SET status = 'rejected', admin_note = ? WHERE id = ?").run(note, requestId);
 
         const filmId = film?.id ?? null;
