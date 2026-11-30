@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, me } from '../../api';
 import { useCredits, useStore } from '../../store';
 import { disablePush, enablePush, readPushState, type PushState } from '../../utils/push-client';
@@ -138,8 +138,11 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
   }, [fetchMe]);
 
   // ----- « Notifications » : l'état se relit à l'ouverture et après chaque bouton ; aucun bouton grisé, les appuis pendant une action sont ignorés -----
-  const [pushState, setPushState] = useState<PushState>('indisponible');
+  // null tant que la première lecture n'est pas faite : la section ne montre alors rien (pas de « pas disponibles » d'un instant).
+  const [pushState, setPushState] = useState<PushState | null>(null);
   const [notifBusy, setNotifBusy] = useState(false);
+  // Garde atomique : deux appuis dans le même rendu lisent le même `notifBusy` ; la ref, elle, change tout de suite.
+  const notifRunning = useRef(false);
   const [notifMsg, setNotifMsg] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -150,9 +153,10 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
       alive = false;
     };
   }, []);
-  const notif = notificationsLine(pushState);
+  const notif = pushState === null ? null : notificationsLine(pushState);
   const runNotif = async (what: 'activer' | 'desactiver' | 'essai') => {
-    if (notifBusy) return;
+    if (notifRunning.current) return;
+    notifRunning.current = true;
     setNotifBusy(true);
     setNotifMsg(null);
     try {
@@ -170,6 +174,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
       setPushState(next);
       if (what === 'activer' && next === 'desactivees') setNotifMsg(NOTIF_MESSAGES.enableFailed);
     } finally {
+      notifRunning.current = false;
       setNotifBusy(false);
     }
   };
@@ -332,19 +337,23 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
           })}
         </div>
 
-        <h3 className={styles.kAccountSection}>Notifications</h3>
-        <p className={styles.kSearchHint} data-testid="borne-notifications">{notif.text}</p>
-        {notif.action && (
-          <button type="button" className={`${styles.kNoticeBtn} ${styles.kNotifBtn}`} aria-busy={notifBusy} onClick={() => void runNotif(notif.action!)}>
-            {NOTIF_LABELS[notif.action]}
-          </button>
+        {notif && (
+          <>
+            <h3 className={styles.kAccountSection}>Notifications</h3>
+            <p className={styles.kSearchHint} data-testid="borne-notifications">{notif.text}</p>
+            {notif.action && (
+              <button type="button" className={`${styles.kNoticeBtn} ${styles.kNotifBtn}`} aria-busy={notifBusy} onClick={() => void runNotif(notif.action!)}>
+                {NOTIF_LABELS[notif.action]}
+              </button>
+            )}
+            {notif.test && (
+              <button type="button" className={`${styles.kNoticeBtn} ${styles.kNotifBtn}`} aria-busy={notifBusy} onClick={() => void runNotif('essai')}>
+                {NOTIF_LABELS.essai}
+              </button>
+            )}
+            {notifMsg && <p className={styles.kSearchHint} role="status">{notifMsg}</p>}
+          </>
         )}
-        {notif.test && (
-          <button type="button" className={`${styles.kNoticeBtn} ${styles.kNotifBtn}`} aria-busy={notifBusy} onClick={() => void runNotif('essai')}>
-            {NOTIF_LABELS.essai}
-          </button>
-        )}
-        {notifMsg && <p className={styles.kSearchHint} role="status">{notifMsg}</p>}
 
         <button type="button" className={`${styles.kNoticeBtn} ${styles.kAccountLogout}`} onClick={onLogout}>
           Se déconnecter

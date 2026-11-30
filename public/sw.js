@@ -171,8 +171,8 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of clientList) {
         if (client.url.includes(self.location.origin) && 'focus' in client) {
           client.focus()
-          client.navigate(targetUrl)
-          return
+          // navigate() est rejeté sur un onglet que ce worker ne contrôle pas : on ouvre alors une fenêtre.
+          return client.navigate(targetUrl).catch(() => self.clients.openWindow(targetUrl))
         }
       }
       // No existing tab — open new window

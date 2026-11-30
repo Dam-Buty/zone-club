@@ -291,7 +291,7 @@ export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, o
   }, []);
 
   return (
-    <div className={styles.kDetail}>
+    <div className={styles.kDetail} data-testid="borne-fiche">
       {/* Les rubriques du film, à la place des rayons : six onglets dans la même colonne. */}
       <div className={`${styles.kSide} ${styles.kSideDetail}`} role="tablist" aria-label="Rubriques de la fiche">
         {DETAIL_TABS.map(({ id, label }) => (

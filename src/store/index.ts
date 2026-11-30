@@ -6,7 +6,7 @@ import { preloadPosterImage } from '../utils/CassetteTextureArray';
 import { fetchVHSCoverData } from '../utils/VHSCoverGenerator';
 import { parseServerDate } from '../utils/server-date';
 import { rentalsRefreshOutcome } from '../utils/rentals-refresh';
-import { detachPushForLogout } from '../utils/push-client';
+import { detachPushForLogout, resyncPush } from '../utils/push-client';
 import { COPIES_AUTRE } from '../utils/rental-rules';
 import { keepsVersionPref, parseVersionChoice } from '../utils/version-choice';
 import { createCastSlice, type CastSlice } from './slices/cast';
@@ -479,7 +479,11 @@ export const useStore = create<VideoClubState>()(
           // Un 401 : le serveur ne nous connaît déjà plus, on finit le ménage. Toute autre erreur (réseau coupé, panne) :
           // le cookie de session est toujours dans le navigateur — annoncer « déconnecté » serait faux, et le visiteur
           // suivant sur le même appareil se retrouverait connecté à ce compte au rechargement.
-          if (!(error instanceof ApiError && error.status === 401)) return false;
+          if (!(error instanceof ApiError && error.status === 401)) {
+            // Le compte reste connecté : son appareil doit retrouver son abonnement côté serveur (détaché plus haut).
+            void resyncPush();
+            return false;
+          }
         }
         set({
           isAuthenticated: false,

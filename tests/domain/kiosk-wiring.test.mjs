@@ -1213,3 +1213,10 @@ test('AVIS BORNE: câblage — après la proposition, catalogue chargé, rien d\
   assert.match(hook, /authUser\?\.id/, "la file suit l'identifiant du compte");
   assert.match(hook, /owner\.current === forAccount/, "la réponse d'un autre compte est ignorée");
 });
+
+test("BORNE: l'avis à l'arrivée ne s'ouvre pas par-dessus la recherche", () => {
+  const src = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
+  const i = src.indexOf('useArrivalNotices({');
+  assert.ok(i > 0);
+  assert.match(src.slice(i, i + 300), /mode !== 'search'/);
+});

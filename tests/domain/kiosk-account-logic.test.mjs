@@ -191,3 +191,16 @@ test("ESSAI: l'avis d'essai et le message « aucun appareil »", () => {
   assert.equal(v.body, "Si la notification est arrivée sur votre téléphone, tout fonctionne. Cet avis ne s'affiche qu'une fois.");
   assert.equal(v.primary, 'fermer');
 });
+
+test("COMPTE: la section Notifications attend la première lecture ; l'essai ne part pas deux fois", async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../src/components/kiosk/KioskAccount.tsx', import.meta.url), 'utf8');
+  assert.match(src, /useState<PushState \| null>\(null\)/);
+  assert.match(src, /pushState === null \? null : notificationsLine\(pushState\)/);
+  assert.match(src, /\{notif && \(/);
+  assert.match(src, /useRef\(false\)/);
+  const i = src.indexOf('const runNotif');
+  const corps = src.slice(i, i + 700);
+  assert.match(corps, /if \(notifRunning\.current\) return;\s*notifRunning\.current = true;/);
+  assert.match(src, /notifRunning\.current = false;\s*setNotifBusy\(false\)/);
+});

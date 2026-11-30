@@ -92,3 +92,12 @@ test("PUSH: enablePush attend le service worker (ready) derrière une garde !reg
   assert.match(corps, /Promise\.race\(/);
   assert.match(corps, /15_?000/);
 });
+
+test("PUSH: une déconnexion qui échoue (réseau) réabonne l'appareil avant de rendre false", () => {
+  const src = readFileSync('src/store/index.ts', 'utf8');
+  assert.match(src, /import \{ detachPushForLogout, resyncPush \} from '..\/utils\/push-client'/);
+  const a = src.indexOf('await api.auth.logout()');
+  const b = src.indexOf('void resyncPush()', a);
+  const c = src.indexOf('return false', b);
+  assert.ok(a > 0 && b > a && c > b && c - b < 80);
+});

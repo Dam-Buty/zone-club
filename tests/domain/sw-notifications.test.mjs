@@ -40,3 +40,14 @@ test("l'icône et le badge pointent un fichier existant", () => {
   assert.ok(source.includes("badge: '/icons/icon-192.png'"))
   assert.ok(!source.includes("'/icon-192.png'"))
 })
+
+test('notificationclick : cible par notificationTarget, repli openWindow si navigate est rejeté', () => {
+  const debut = source.indexOf("self.addEventListener('notificationclick'")
+  assert.ok(debut >= 0)
+  const corps = source.slice(debut)
+  assert.ok(corps.includes('notificationTarget('))
+  const nav = corps.indexOf('.navigate(')
+  const repli = corps.indexOf('openWindow(', nav)
+  assert.ok(nav > 0 && repli > nav, 'openWindow après navigate')
+  assert.match(corps.slice(nav, repli), /catch/)
+})

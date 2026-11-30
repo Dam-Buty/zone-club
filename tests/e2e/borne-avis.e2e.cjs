@@ -36,19 +36,27 @@ const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon
     dit((await titre.count()) === 0, "à l'ouverture suivante, aucun avis (vu une fois)");
 
     const film = sql('select id from films where is_available = 1 limit 1').trim();
+    // Lien profond : la borne doit être montée SANS appui sur « Ouvrir la borne de location » (passer l'accueil reste permis).
+    const borneMontee = () => page.waitForSelector('[class*="KioskView_ks__"]', { state: 'attached', timeout: 20000 }).then(() => true, () => false);
     await page.goto(new URL(`/?film=${film}`, page.url()).toString(), { waitUntil: 'load' });
-    await page.waitForSelector('[class*="KioskView_ks__"], button[aria-label="Ouvrir la borne de location"]', { state: 'attached' });
-    await page.waitForTimeout(1500);
-    if (!(await page.locator('[class*="KioskView_ks__"]').count())) await page.locator('button[aria-label="Ouvrir la borne de location"]').first().tap();
-    await page.waitForSelector('[class*="KioskView_ks__"]');
+    dit(await borneMontee(), "/?film=<id> : la borne est montée sans appui sur « Ouvrir la borne de location »");
     await page.waitForTimeout(1500);
     const accueil = page.locator('[data-testid="borne-accueil"] button').first();
     if (await accueil.count()) await accueil.tap();
-    await page.waitForTimeout(3000);
+    await page.waitForSelector('[data-testid="borne-fiche"]', { timeout: 15000 }).catch(() => {});
     dit(!page.url().includes('film='), "l'adresse ne contient plus film=");
     const titreFilm = sql(`select title from films where id = ${film}`).trim();
-    const affiche = await page.evaluate(() => document.querySelector('[class*="KioskView_ks__"]').innerText);
-    dit(affiche.includes(titreFilm), `la fiche du film ${film} (« ${titreFilm} ») est ouverte`);
+    const fiche = page.locator('[data-testid="borne-fiche"]');
+    dit((await fiche.count()) === 1, 'la fiche de la borne (borne-fiche) est ouverte');
+    const texteFiche = (await fiche.count()) ? await fiche.first().innerText() : '';
+    dit(texteFiche.toLowerCase().includes(titreFilm.toLowerCase()), `la fiche du film ${film} contient son titre (« ${titreFilm} »)`);
+
+    // Lien /?borne (notification sans film, l'essai) : la borne, sans appui, sans fiche, et l'adresse nettoyée.
+    await page.goto(new URL('/?borne', page.url()).toString(), { waitUntil: 'load' });
+    dit(await borneMontee(), "/?borne : la borne est montée sans appui sur « Ouvrir la borne de location »");
+    await page.waitForTimeout(1500);
+    dit(!page.url().includes('borne'), "l'adresse ne contient plus borne");
+    dit((await page.locator('[data-testid="borne-fiche"]').count()) === 0, "/?borne n'ouvre aucune fiche");
     dit(page.erreurs.length === 0, `aucune erreur de page${page.erreurs.length ? ' : ' + page.erreurs.join(' | ') : ''}`);
   } finally {
     await browser.close();
