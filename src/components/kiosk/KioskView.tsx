@@ -26,6 +26,8 @@ import { KioskReview } from './KioskReview';
 import { KioskNotice, type KioskNoticeSpec } from './KioskNotice';
 import { KioskOrder } from './KioskOrder';
 import { useOpenFilmById } from './useOpenFilmById';
+import { useWatchlist } from './useWatchlist';
+import { KioskWatchStar } from './KioskWatchStar';
 import { KioskSearch } from './KioskSearch';
 import { KioskWelcome } from './KioskWelcome';
 import {
@@ -748,6 +750,9 @@ export function KioskView() {
     setAuthOpen(false);
     then?.();
   }, [pendingAction]);
+  // « MA LISTE ☆ » sur l'ardoise du parcours et de la fiche (livraison 3) : la liste « À voir plus tard » du compte.
+  const watchlist = useWatchlist({ isAuthenticated, userId: authUser?.id ?? null });
+  const watchStar = (film: Film) => <KioskWatchStar film={film} watchlist={watchlist} isAuthenticated={isAuthenticated} onRequestAuth={requestAuth} onNotice={setNotice} />;
   const openAccount = () => {
     if (authVisible) return;
     // Le compte se pose au même niveau que la recherche : on la ferme d'abord, sinon il s'ouvrirait dessous.
@@ -1040,6 +1045,7 @@ export function KioskView() {
                       actionSlot={(film) => (
                         <KioskAction film={film} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} />
                       )}
+                      watchSlot={watchStar}
                     />
                   )}
                   {castBarFilm !== null && (
@@ -1062,6 +1068,7 @@ export function KioskView() {
                         setDetailTab('resume');
                       }}
                       action={<KioskAction film={displayed} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} />}
+                      watch={watchStar(displayed)}
                     />
                   </div>
                 )}

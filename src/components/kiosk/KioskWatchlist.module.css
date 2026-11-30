@@ -1,0 +1,132 @@
+/* Liste « À voir plus tard » de la borne (spec 2026-11-30, § 6).
+
+   ----- « MA LISTE ☆ » dans l'ardoise -----
+   Décision de Rusmir du 30/11/2026 : une ligne dans le style des étiquettes de l'ardoise (« ANNÉE », « DURÉE »…),
+   entre la valeur de « VERSION » et l'étiquette « TITRE ». La colonne de gauche de l'ardoise devient une pile : la
+   liste des valeurs en haut, la ligne centrée dans le vide qui reste jusqu'à la zone du titre. Ce vide est garanti
+   sur téléphone par phoneLayout (WATCH_ROW_ROOM : les étiquettes se resserrent sur une fiche basse) ; sur PC, la
+   mise en page fixe le laisse déjà. */
+
+.kSlateLeft {
+  position: absolute;
+  left: 2.6cqw;
+  top: 1.4cqw;
+  /* La colonne s'arrête 8 px avant la jaquette (2cqw du bord droit de l'ardoise) : sur le parcours, son appui ouvre
+     la fiche, et la zone d'appui de la ligne ne doit pas s'en approcher. */
+  right: calc(2cqw + var(--k-poster-w) + 8px);
+  /* … et au haut de la zone du titre (1,4cqw du bas de l'ardoise). */
+  bottom: calc(1.4cqw + var(--k-title-h));
+  /* Au-dessus de la zone du titre : la zone d'appui de la ligne déborde sur l'étiquette « TITRE », qui ne réagit à rien. */
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  /* Seul le bouton capte les appuis. */
+  pointer-events: none;
+}
+
+/* La liste des valeurs (kMeta) reprend sa place dans la pile : sa largeur et ses marges ne changent pas. */
+.kSlateLeft > dl {
+  position: static;
+  flex: none;
+}
+
+.kWatchRow {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+/* Mêmes police, corps, graisse, interlettrage et gris que les étiquettes de l'ardoise (.kMeta dt), sans leur filet. */
+.kWatch {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.62em;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: var(--k-font-label);
+  font-size: 2.8cqw;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+  text-align: left;
+  white-space: nowrap;
+  color: #5a6068;
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Dans la liste : l'orange des valeurs de l'ardoise. */
+.kWatchOn {
+  color: #f0641e;
+}
+
+/* Zone d'appui : 48 px de haut au moins, centrée sur la ligne ; elle déborde sur le vide au-dessus et au-dessous
+   (la valeur « VF · VO » et l'étiquette « TITRE », qui ne réagissent à rien), toute la largeur de la colonne. */
+.kWatch::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: max(48px, 100%);
+  transform: translateY(-50%);
+}
+
+.kWatch:focus-visible {
+  outline: 0.4cqw solid #f0641e;
+  outline-offset: 0.5cqw;
+  border-radius: 0.6cqw;
+}
+
+/* L'étoile : 10 % plus haute que le texte de l'étiquette (1,36 em, comme sur le rendu validé : 15 px sur le
+   Pixel 9a), en contour hors de la liste, pleine dedans. */
+.kStar {
+  flex: none;
+  height: 1.36em;
+  width: auto;
+  aspect-ratio: 23.2 / 21.9;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.kWatchOn .kStar {
+  fill: currentColor;
+}
+
+/* Pendant l'appel au serveur, l'étoile pulse doucement. */
+.kWatch[aria-busy="true"] .kStar {
+  animation: kWatchPulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes kWatchPulse {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.4;
+    transform: scale(0.86);
+  }
+}
+
+/* Moins de mouvement demandé : l'étoile ne change plus de taille, elle s'estompe lentement. */
+@keyframes kWatchFade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kWatch[aria-busy="true"] .kStar {
+    animation: kWatchFade 1.6s ease-in-out infinite alternate;
+  }
+}

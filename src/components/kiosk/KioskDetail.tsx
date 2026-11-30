@@ -250,9 +250,11 @@ interface KioskDetailProps {
   onOpenFilm: (film: Film) => void;
   /** Le bouton « LOUER » du film, le même que sur le parcours. */
   action: ReactNode;
+  /** La ligne « MA LISTE ☆ » de l'ardoise, la même que sur le parcours. */
+  watch?: ReactNode;
 }
 
-export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, onBack, onOpenFilm, action }: KioskDetailProps) {
+export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, onBack, onOpenFilm, action, watch }: KioskDetailProps) {
   const tmdbId = film.tmdb_id ?? null;
   const extras = useFilmLoad(tmdbId, loadExtras);
   const related = useFilmLoad(tab === 'voir-aussi' ? tmdbId : null, loadRelated);
@@ -318,6 +320,7 @@ export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, o
             <KioskPoster film={film} size="w342" className={styles.kPosterFill} eager />
           </div>
         }
+        watch={watch}
       />
 
       {/* La rubrique choisie, dans tout le cadre du dessous ; la disponibilité y reste affichée. */}

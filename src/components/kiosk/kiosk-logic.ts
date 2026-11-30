@@ -788,6 +788,22 @@ const STRIP_MIN = 30; // en dessous, les jaquettes de la bande deviennent trop p
 const STRIP_PREF = 34; // bande confortable : des jaquettes d'environ 30cqw de haut
 /** Boutons de la colonne des rayons : une page d'onglets et « Suite ». */
 const COLUMN_BUTTONS = KIOSK_TAB_PAGE_SIZE + 1;
+/**
+ * La ligne « MA LISTE ☆ » de l'ardoise (décision de Rusmir du 30/11/2026), entre la valeur de « VERSION » et
+ * l'étiquette « TITRE » : sa hauteur (l'étoile, 1,36 fois le corps de 2,8cqw des étiquettes) et un peu de vide
+ * au-dessus et au-dessous, en cqw.
+ */
+export const WATCH_ROW_ROOM = 5.4;
+/**
+ * Le vide entre la valeur de « VERSION » et l'étiquette « TITRE » de l'ardoise d'un téléphone, en cqw. Hauteurs de
+ * KioskBrowse.module.css : l'ardoise commence 6,6cqw sous le haut de la fiche ; la liste des valeurs 1,4cqw plus
+ * bas, quatre étiquettes (2,8 × 1,1 + 0,5 + 0,25 = 3,83cqw, chacune précédée de `metaGap`) et quatre valeurs
+ * (0,6cqw de marge ; 7,6cqw pour l'année, 4,8 pour les autres) ; la zone du titre (14,4cqw) à 1,4cqw du bas.
+ */
+export function slateWatchGap(cardH: number, metaGap: number): number {
+  const metaBottom = 1.4 + 4 * (metaGap + 3.83) + 4 * 0.6 + 7.6 + 3 * 4.8;
+  return cardH - 6.6 - 1.4 - 14.4 - metaBottom;
+}
 
 /**
  * Répartition de la hauteur de l'écran de la borne sur un téléphone, en cqw, pour un écran de
@@ -831,6 +847,10 @@ export function phoneLayout(pxPerCqw: number, castBar = false): KioskLayout {
   const castTop = btnTop + btnH + 1.8;
   const stripTop = castTop + castSpace;
   const stripH = SCREEN_H - 2.4 - stripTop;
+  // Les étiquettes de l'ardoise s'écartent quand la fiche est haute ; quand elle est basse (grand téléphone,
+  // tablette), elles se resserrent juste assez pour laisser sa place à la ligne « MA LISTE ».
+  const metaGapRoomy = 1.7 + Math.max(0, cardH - 80) / 6;
+  const metaGap = Math.max(0, Math.min(metaGapRoomy, metaGapRoomy - (WATCH_ROW_ROOM - slateWatchGap(cardH, metaGapRoomy)) / 4));
   return {
     navH,
     cardTop,
@@ -840,7 +860,7 @@ export function phoneLayout(pxPerCqw: number, castBar = false): KioskLayout {
     // le haut de la fiche), 1,5cqw au-dessus de la zone du titre (14,4cqw, à 1,4cqw du bas).
     // Maintenant à 1,4cqw du haut, et jusqu'à 1cqw au-dessus de la ligne du titre (14,4 − 3,83cqw).
     posterW: Math.min(POSTER_MAX_W, Math.min(38, (cardH - 26.7) / 1.5) * POSTER_GROWTH, (cardH - 6.6 - 1.4 - (14.4 - 3.83) - 1 - 1.4) / 1.5),
-    metaGap: 1.7 + Math.max(0, cardH - 80) / 6,
+    metaGap,
     underTop,
     underH,
     showUnder,

@@ -1439,3 +1439,51 @@ test('ADMIN AJOUTER: le mode admin ajoute puis télécharge, mêmes messages qu\
   assert.match(tab, /BUILT_TABS: readonly AdminTab\[\] = \['tableau', 'demandes', 'films', 'ajouter'\]/);
   assert.match(tab, /<KioskOrder mode="admin"/, 'l\'onglet rend la recherche en mode admin');
 });
+
+// ===== Livraison 3, tâche 2 : « MA LISTE ☆ » dans l'ardoise de la vignette (décision de Rusmir du 30/11/2026) =====
+test('MA LISTE: la ligne est rendue par l\'ardoise, entre les valeurs et la zone du titre, sur le parcours ET la fiche', () => {
+  const browse = KIOSK('KioskBrowse.tsx');
+  const slate = browse.slice(browse.indexOf('export function KioskSlate('), browse.indexOf('interface KioskBrowseProps'));
+  assert.match(slate, /watch\?: ReactNode;/, 'prop optionnelle de l\'ardoise');
+  const iDl = slate.indexOf('</dl>');
+  const iWatch = slate.indexOf('{watch}');
+  const iTitle = slate.indexOf('styles.kTitleZone');
+  assert.ok(iDl > 0 && iWatch > iDl && iTitle > iWatch, 'après la liste des valeurs, avant la zone du titre');
+  assert.match(browse, /watchSlot\?: \(film: Film\) => ReactNode;/, 'le parcours reçoit l\'élément comme le bouton d\'action');
+  assert.match(browse, /<KioskSlate[\s\S]*?watch=\{watchSlot\?\.\(film\)\}/, 'le parcours le passe à l\'ardoise');
+  const detail = KIOSK('KioskDetail.tsx');
+  assert.match(detail, /watch\?: ReactNode;/);
+  assert.match(detail, /<KioskSlate[\s\S]*?watch=\{watch\}/, 'la fiche le passe à l\'ardoise');
+  const view = KIOSK('KioskView.tsx');
+  assert.equal((view.match(/useWatchlist\(/g) || []).length, 1, 'un seul appel du hook, dans la borne');
+  assert.match(view, /<KioskBrowse[\s\S]*?watchSlot=\{watchStar\}/, 'parcours branché');
+  assert.match(view, /<KioskDetail[\s\S]*?watch=\{watchStar\(displayed\)\}/, 'fiche branchée');
+});
+
+test('MA LISTE: le texte puis l\'étoile dessinée ; connexion demandée ; l\'appui n\'ouvre jamais la fiche ; jamais disabled', () => {
+  const star = KIOSK('KioskWatchStar.tsx');
+  const iText = star.indexOf('WATCH_TEXTS.maListe');
+  const iSvg = star.indexOf('<svg');
+  assert.ok(iText > 0 && iSvg > iText, 'le texte, puis l\'étoile');
+  assert.ok(!star.includes('☆') && !star.includes('★'), 'une étoile dessinée, pas un caractère d\'une police');
+  assert.match(star, /event\.stopPropagation\(\)/, 'l\'appui s\'arrête à la ligne');
+  assert.match(star, /if \(!isAuthenticated\) \{\s*onRequestAuth\(run\);\s*return;\s*\}/, 'non connecté : la connexion, puis la bascule');
+  assert.match(star, /const run = async \(\) => \{\s*const outcome = await watchlist\.toggle\(film\.id\);/, 'la bascule, une fois connecté');
+  assert.match(star, /if \(busy\) return;/, 'un appui pendant l\'appel est ignoré');
+  assert.match(star, /aria-busy=\{busy\}/, 'et se voit');
+  assert.match(star, /aria-label=\{watchLabel\(inList\)\}/, 'nom accessible');
+  assert.match(star, /title: WATCH_TEXTS\.erreurBascule, primary: \{ label: 'Fermer'/, 'échec : le message de la borne');
+  assert.ok(!/\bdisabled[={]/.test(star), 'jamais d\'attribut disabled');
+  const css = KIOSK('KioskWatchlist.module.css');
+  assert.match(css, /\.kWatch::after \{[^}]*height: max\(48px, 100%\)/, 'zone d\'appui de 48 px au moins');
+  assert.match(css, /right: calc\(2cqw \+ var\(--k-poster-w\) \+ 8px\)/, 'elle s\'arrête 8 px avant la jaquette');
+});
+
+test('MA LISTE: le hook lit la liste à chaque changement de compte, la vide à la déconnexion, un appel à la fois par film', () => {
+  const hook = KIOSK('useWatchlist.ts');
+  assert.match(hook, /export function useWatchlist\(\{ isAuthenticated, userId \}/);
+  assert.match(hook, /\}, \[isAuthenticated, userId\]\);/, 'relu à chaque changement de compte');
+  assert.match(hook, /setIds\(new Set\(\)\)/, 'vidé');
+  assert.match(hook, /const pending = inflight\.current\.get\(filmId\);\s*if \(pending\) return pending;/, 'un seul appel à la fois par film');
+  assert.match(hook, /mergeWatchIds\(/, 'la lecture garde les bascules arrivées après son départ');
+});

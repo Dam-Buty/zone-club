@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as W from '../../src/components/kiosk/kiosk-watchlist-logic.ts';
+import * as K from '../../src/components/kiosk/kiosk-logic.ts';
+
+// Livraison 3, tâche 2 : « MA LISTE ☆ » dans l'ardoise de la vignette (décision de Rusmir du 30/11/2026).
+
+test('MA LISTE: les textes de la liste, mot pour mot', () => {
+  assert.equal(W.WATCH_TEXTS.maListe, 'MA LISTE');
+  assert.equal(W.WATCH_TEXTS.titre, 'À voir plus tard');
+  assert.equal(W.WATCH_TEXTS.vide, 'Votre liste est vide. Touchez « MA LISTE » sur un film pour l\'y ranger.');
+  assert.equal(W.WATCH_TEXTS.plusDispo, 'Plus disponible');
+  assert.equal(W.WATCH_TEXTS.retirer, 'Retirer');
+  assert.equal(W.WATCH_TEXTS.erreurListe, 'Votre liste ne se charge pas. Réessayez plus tard.');
+  assert.equal(W.WATCH_TEXTS.erreurBascule, 'La liste n\'a pas pu être mise à jour. Réessayez dans un instant.');
+});
+
+test('MA LISTE: le nom accessible dit ce que fera l\'appui', () => {
+  assert.equal(W.watchLabel(false), 'Ajouter à ma liste « À voir plus tard »');
+  assert.equal(W.watchLabel(true), 'Retirer de ma liste « À voir plus tard »');
+});
+
+test('MA LISTE: ranger ou retirer un film rend un nouvel ensemble, sans toucher l\'ancien', () => {
+  const before = new Set([1, 2]);
+  const added = W.withWatch(before, 3, true);
+  assert.deepEqual([...added].sort(), [1, 2, 3]);
+  assert.deepEqual([...before].sort(), [1, 2], 'l\'ancien ensemble est intact (état React)');
+  assert.deepEqual([...W.withWatch(before, 2, false)], [1]);
+  assert.equal(W.withWatch(before, 2, true), before, 'déjà rangé : le même ensemble, pas de rendu inutile');
+  assert.equal(W.withWatch(before, 9, false), before, 'déjà absent : le même ensemble');
+});
+
+test('MA LISTE: la lecture du serveur garde les bascules arrivées après son départ, pour ce compte seulement', () => {
+  const overrides = [
+    { account: 7, filmId: 10, inList: true, seq: 3 }, // rangé après le départ de la lecture : gardé
+    { account: 7, filmId: 11, inList: false, seq: 4 }, // retiré après : retiré
+    { account: 7, filmId: 12, inList: false, seq: 1 }, // avant le départ : la lecture le dit déjà
+    { account: 8, filmId: 13, inList: true, seq: 5 }, // un autre compte : ignoré
+  ];
+  const ids = W.mergeWatchIds([11, 12, 20], overrides, 7, 2);
+  assert.deepEqual([...ids].sort((a, b) => a - b), [10, 12, 20]);
+});
+
+test('MA LISTE: la ligne a sa place entre « VF · VO » et « TITRE » sur tous les téléphones, sans chevauchement', () => {
+  const PHONES = { petitAndroid: 3.48, iPhoneSE: 3.56, iPhone16: 3.81, pixel9a: 3.99, pixel9a412: 4, grand: 4.28, tablette: 6 };
+  for (const [name, q] of Object.entries(PHONES)) {
+    const L = K.phoneLayout(q);
+    assert.ok(L.metaGap >= 0, `${name} : écart des étiquettes jamais négatif`);
+    assert.ok(K.slateWatchGap(L.cardH, L.metaGap) >= K.WATCH_ROW_ROOM - 1e-9, `${name} : place de la ligne « MA LISTE »`);
+  }
+  // Mesuré sur le Pixel 9a (412 × 915, 4 px par cqw) le 30/11 : 34 px entre « VF · VO » et « TITRE ».
+  const pixel = K.phoneLayout(4);
+  assert.ok(Math.abs(K.slateWatchGap(pixel.cardH, pixel.metaGap) * 4 - 34) < 1, 'le calcul suit la mesure');
+});
+
+test('MA LISTE: là où la place suffisait, l\'ardoise ne bouge pas', () => {
+  for (const q of [3.48, 3.56, 3.81, 3.99, 4]) {
+    const L = K.phoneLayout(q);
+    assert.ok(Math.abs(L.metaGap - (1.7 + Math.max(0, L.cardH - 80) / 6)) < 1e-9, `${q} px par cqw : écart d'avant`);
+  }
+});

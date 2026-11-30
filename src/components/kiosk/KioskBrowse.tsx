@@ -21,6 +21,7 @@ import {
   type KioskTab,
 } from './kiosk-logic';
 import styles from './KioskBrowse.module.css';
+import watchStyles from './KioskWatchlist.module.css';
 
 // Parcours des films : la colonne des rayons, la fiche du film affiché, les deux boutons et la
 // bande de jaquettes. Chaque bloc est posé en coordonnées de l'écran de la borne (cqw).
@@ -65,6 +66,7 @@ export function KioskPoster({
  * L'ardoise du clap : année, durée, une troisième ligne (le rayon, ou le public conseillé sur la
  * fiche détaillée), versions, la jaquette et le titre. Commune au parcours et à la fiche détaillée.
  * `titleAction` : un bouton posé à droite du titre (« Fiche film » sur le parcours).
+ * `watch` : la ligne « MA LISTE ☆ » (KioskWatchStar), sous la valeur de « VERSION », au-dessus de « TITRE ».
  */
 export function KioskSlate({
   film,
@@ -72,28 +74,42 @@ export function KioskSlate({
   third,
   poster,
   titleAction,
+  watch,
 }: {
   film: Film;
   versions: { vf: boolean; vo: boolean } | null;
   third: { label: string; value: string };
   poster: ReactNode;
   titleAction?: ReactNode;
+  watch?: ReactNode;
 }) {
   const scale = titleScale(film.title, titleAction ? TITLE_W_WITH_INFO : TITLE_W);
+  const meta = (
+    <dl className={`${styles.kMeta} ${styles.kRise}`}>
+      <dt>ANNÉE</dt>
+      <dd>{releaseYear(film)}</dd>
+      <dt>DURÉE</dt>
+      <dd className={styles.kMetaSm}>{formatRuntime(film.runtime)}</dd>
+      <dt>{third.label}</dt>
+      <dd className={styles.kMetaSm}>{third.value}</dd>
+      <dt>VERSION</dt>
+      <dd className={styles.kMetaSm}>{versionLabel(versions)}</dd>
+    </dl>
+  );
   return (
     <div className={styles.kCard}>
       <div className={styles.kClap} />
       <div className={styles.kSlate}>
-        <dl className={`${styles.kMeta} ${styles.kRise}`}>
-          <dt>ANNÉE</dt>
-          <dd>{releaseYear(film)}</dd>
-          <dt>DURÉE</dt>
-          <dd className={styles.kMetaSm}>{formatRuntime(film.runtime)}</dd>
-          <dt>{third.label}</dt>
-          <dd className={styles.kMetaSm}>{third.value}</dd>
-          <dt>VERSION</dt>
-          <dd className={styles.kMetaSm}>{versionLabel(versions)}</dd>
-        </dl>
+        {/* Avec la ligne « MA LISTE », la colonne de gauche devient une pile : les valeurs, puis la ligne centrée
+            dans le vide qui reste jusqu'au titre (KioskWatchlist.module.css). */}
+        {watch ? (
+          <div className={watchStyles.kSlateLeft}>
+            {meta}
+            {watch}
+          </div>
+        ) : (
+          meta
+        )}
         {poster}
         <div className={styles.kTitleZone}>
           <span className={styles.kTitleLabel}>TITRE</span>
@@ -122,11 +138,13 @@ interface KioskBrowseProps {
   onOpenDetail: () => void;
   /** Rend le bouton d'action de la fiche pour le film affiché. */
   actionSlot: (film: Film) => ReactNode;
+  /** Rend la ligne « MA LISTE ☆ » de l'ardoise pour le film affiché. */
+  watchSlot?: (film: Film) => ReactNode;
   /** Onglet à l'arrivée (retour de la recherche) ; par défaut le premier rayon garni. */
   initialTab?: KioskTab;
 }
 
-export function KioskBrowse({ selectedId, versions, credits, onSelect, onSearch, onOpenDetail, actionSlot, initialTab }: KioskBrowseProps) {
+export function KioskBrowse({ selectedId, versions, credits, onSelect, onSearch, onOpenDetail, actionSlot, watchSlot, initialTab }: KioskBrowseProps) {
   const films = useStore((state) => state.films);
   const failedAisles = useStore((state) => state.failedAisles);
   const reloadFilms = useStore((state) => state.loadFilmsFromApi);
@@ -253,6 +271,7 @@ export function KioskBrowse({ selectedId, versions, credits, onSelect, onSearch,
             Fiche
           </button>
         }
+        watch={watchSlot?.(film)}
       />
 
       {/* L'essentiel du film : synopsis, puis générique (réalisation, interprètes) */}

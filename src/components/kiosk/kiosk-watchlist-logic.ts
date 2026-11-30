@@ -1,0 +1,48 @@
+// Liste « À voir plus tard » de la borne (spec 2026-11-30-borne-commandes-reservations, § 6) : la logique pure de la
+// ligne « MA LISTE ☆ » de l'ardoise (décision de Rusmir du 30/11/2026) et de la section de « Mon compte ».
+
+/** Les textes de la liste, mot pour mot. */
+export const WATCH_TEXTS = {
+  maListe: 'MA LISTE',
+  titre: 'À voir plus tard',
+  vide: 'Votre liste est vide. Touchez « MA LISTE » sur un film pour l\'y ranger.',
+  plusDispo: 'Plus disponible',
+  retirer: 'Retirer',
+  erreurListe: 'Votre liste ne se charge pas. Réessayez plus tard.',
+  erreurBascule: 'La liste n\'a pas pu être mise à jour. Réessayez dans un instant.',
+} as const;
+
+/** Le nom accessible de la ligne : ce que fera l'appui. Le texte visible reste « MA LISTE ». */
+export function watchLabel(inList: boolean): string {
+  return inList ? 'Retirer de ma liste « À voir plus tard »' : 'Ajouter à ma liste « À voir plus tard »';
+}
+
+/** L'ensemble des films de la liste, ce film rangé (`inList`) ou retiré ; le même ensemble s'il n'y a rien à changer. */
+export function withWatch(ids: ReadonlySet<number>, filmId: number, inList: boolean): Set<number> {
+  if (ids.has(filmId) === inList) return ids as Set<number>;
+  const next = new Set(ids);
+  if (inList) next.add(filmId);
+  else next.delete(filmId);
+  return next;
+}
+
+/** Une bascule réussie : `seq` croît à chaque bascule, `account` est le compte pour lequel elle a été faite. */
+export interface WatchOverride {
+  account: number;
+  filmId: number;
+  inList: boolean;
+  seq: number;
+}
+
+/**
+ * Les films de la liste d'après la lecture du serveur, partie quand le compteur des bascules valait `since`. Une
+ * bascule finie après ce départ (`seq > since`) n'y est peut-être pas encore : elle l'emporte. Seules celles de ce
+ * compte comptent.
+ */
+export function mergeWatchIds(serverIds: readonly number[], overrides: Iterable<WatchOverride>, account: number, since: number): Set<number> {
+  let ids = new Set(serverIds);
+  for (const o of overrides) {
+    if (o.account === account && o.seq > since) ids = withWatch(ids, o.filmId, o.inList);
+  }
+  return ids;
+}
