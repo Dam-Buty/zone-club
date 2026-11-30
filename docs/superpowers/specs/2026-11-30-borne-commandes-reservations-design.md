@@ -92,8 +92,8 @@ Ce qui reste, sans aucun tiers :
 ## 5. Commander un film absent (livraison 2)
 
 ### 5.1 Côté visiteur
-- Dans la recherche de la borne, sous les résultats du catalogue (et à la place de « Aucun film ne correspond ») :
-  « Il n'y est pas ? Le commander ». **[C]** Ce lien ouvre une recherche dans TMDB (la base de films que le site
+- Dans la recherche de la borne, sous les résultats du catalogue (et, quand aucun ne correspond, sous la phrase
+  « Aucun film ne correspond… », qui est gardée — décision du 30/11) : le bouton `Il n'y est pas ? Le commander`. **[C]** Ce lien ouvre une recherche dans TMDB (la base de films que le site
   utilise déjà ; le Minitel fait de même), avec le texte déjà tapé. **[R pour le principe, C pour le lieu]**
 - Résultats : affiche, titre, année ; six au plus (comme le Minitel). Un film déjà au catalogue renvoie vers sa fiche ;
   un film déjà commandé (par n'importe qui) affiche « Déjà commandé — me prévenir aussi ». **[C]**

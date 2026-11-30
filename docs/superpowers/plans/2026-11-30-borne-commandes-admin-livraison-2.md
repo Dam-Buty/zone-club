@@ -26,7 +26,8 @@ avis dans la borne, pas de notification sur téléphone).
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` et
   `Claude-Session: https://claude.ai/code/session_01MRKuaMk34gPbPXnFZmX91f`.
 - **Aucun service extérieur nouveau** (décision de Rusmir du 30/11) : seuls TMDB (déjà utilisé) et Radarr (déjà utilisé).
-- Avis : uniquement par `notify(userId, { kind, filmId, title, body })` de `lib/notices.ts` ; sortes
+- Avis : par `notify(userId, { kind, filmId, title, body })` de `lib/notices.ts` ou, dans une transaction, par
+  `createNotice` (même ligne) ; sortes
   `commande-dispo` et `commande-refusee`.
 - Limite : **5 commandes en attente par compte, sauf pour les administrateurs** (`users.is_admin`). « En attente » =
   état *En attente* ou *Acceptée, en préparation*.
@@ -172,8 +173,8 @@ avis dans la borne, pas de notification sur téléphone).
 - Produces : `orderRowAction(r: { available: boolean; filmId: number | null; requested: boolean; mine: boolean }): 'voir' | 'commande' | 'rejoindre' | 'commander'`
   et les textes `ORDER_TEXTS` ci-dessous.
 
-Parcours : sous les résultats de la recherche du catalogue (et à la place de `Aucun film ne correspond à « … ».`), un
-bouton `Il n'y est pas ? Le commander`. Il ouvre `KioskOrder` avec le texte déjà tapé : recherche TMDB (attente de
+Parcours : sous les résultats de la recherche du catalogue (et, quand aucun ne correspond, sous la phrase
+`Aucun film ne correspond à « … ».`, gardée — décision du 30/11), un bouton `Il n'y est pas ? Le commander`. Il ouvre `KioskOrder` avec le texte déjà tapé : recherche TMDB (attente de
 400 ms après la frappe), 6 résultats au plus (affiche, titre, année), état de chaque résultat par `lookup`. Non connecté
 → la demande de connexion habituelle de la borne (`requestAuth`).
 
