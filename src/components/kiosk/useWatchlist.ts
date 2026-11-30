@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { watchlist as api } from '../../api';
 import { useStore } from '../../store';
-import { mergeWatchIds, withWatch, type WatchOverride } from './kiosk-watchlist-logic';
+import { isSessionExpired, mergeWatchIds, withWatch, type WatchOverride } from './kiosk-watchlist-logic';
 
-export type WatchOutcome = 'added' | 'removed' | 'error';
+/** `login` : la session avait expiré, la connexion est redemandée et la bascule repart une fois connecté. */
+export type WatchOutcome = 'added' | 'removed' | 'error' | 'login';
 
 export interface Watchlist {
   /** Les films de la liste (identifiants internes). */
@@ -28,7 +29,7 @@ const currentAccount = (): number | null => {
   return s.isAuthenticated ? s.authUser?.id ?? null : null;
 };
 
-export function useWatchlist({ isAuthenticated, userId }: { isAuthenticated: boolean; userId: number | null }): Watchlist {
+export function useWatchlist({ isAuthenticated, userId, onRequestAuth }: { isAuthenticated: boolean; userId: number | null; onRequestAuth?: (then?: () => void) => void }): Watchlist {
   const [ids, setIds] = useState<Set<number>>(() => new Set());
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -39,6 +40,9 @@ export function useWatchlist({ isAuthenticated, userId }: { isAuthenticated: boo
   const inflight = useRef(new Map<number, Promise<WatchOutcome>>());
   const idsRef = useRef(ids);
   idsRef.current = ids;
+  const requestAuthRef = useRef(onRequestAuth);
+  requestAuthRef.current = onRequestAuth;
+  const toggleRef = useRef<((filmId: number) => Promise<WatchOutcome>) | undefined>(undefined);
 
   const refresh = useCallback(async () => {
     const account = currentAccount();
@@ -80,7 +84,12 @@ export function useWatchlist({ isAuthenticated, userId }: { isAuthenticated: boo
           setIds((prev) => withWatch(prev, filmId, inList));
         }
         return inList ? 'added' : 'removed';
-      } catch {
+      } catch (error) {
+        // Session expirée : la connexion de la borne, puis la même bascule (le film est relu dans la liste à ce moment-là).
+        if (isSessionExpired(error) && requestAuthRef.current) {
+          requestAuthRef.current(() => void toggleRef.current?.(filmId));
+          return 'login';
+        }
         return 'error';
       } finally {
         inflight.current.delete(filmId);
@@ -91,6 +100,8 @@ export function useWatchlist({ isAuthenticated, userId }: { isAuthenticated: boo
     inflight.current.set(filmId, call);
     return call;
   }, []);
+
+  toggleRef.current = toggle;
 
   return { ids, loaded, failed, busyId, toggle, refresh };
 }
