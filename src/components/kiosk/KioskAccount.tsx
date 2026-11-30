@@ -256,7 +256,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
           ) : versionPref === null ? 'Automatique' : versionName(versionPref)}
         </span>
       </button>
-      {authUser?.is_admin && (
+      {!!authUser?.is_admin && (
         <button type="button" className={`${styles.kPrefLine} ${adminStyles.kAdminLine}`} onClick={() => onAdminOpen(true)}>
           <span>{ADMIN_TEXTS.ligne}</span>
         </button>
@@ -369,7 +369,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
           })}
         </div>
 
-        <KioskWatchlistSection watchlist={watchlist} onOpenFilm={onOpenFilm} onNotice={onNotice} />
+        <KioskWatchlistSection key={authUser?.id ?? 0} watchlist={watchlist} onOpenFilm={onOpenFilm} onNotice={onNotice} />
 
         <button type="button" className={`${styles.kNoticeBtn} ${styles.kAccountLogout}`} onClick={onLogout}>
           Se déconnecter

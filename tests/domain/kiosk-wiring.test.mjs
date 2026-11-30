@@ -1513,11 +1513,20 @@ test('À voir plus tard: la section suit « Mes commandes », relit à l\'ouvert
 test('À voir plus tard: un 401 sur la bascule redemande la connexion puis repart', () => {
   const hook = KIOSK('useWatchlist.ts');
   assert.match(hook, /isSessionExpired\(error\) && requestAuthRef\.current/);
-  assert.match(hook, /requestAuthRef\.current\(\(\) => void setInList\(filmId, inList, onSettled\)\);\s*return 'login';/, 'reprise sur la MÊME cible');
+  assert.match(hook, /requestAuthRef\.current\(\(\) => \{\s*if \(shouldResumeAfterLogin\(account, currentAccount\(\)\)\) void setInList\(filmId, inList, onSettled\);\s*\}\);\s*return 'login';/, 'reprise sur la MÊME cible');
   assert.match(KIOSK('KioskView.tsx'), /useWatchlist\(\{ isAuthenticated, userId: authUser\?\.id \?\? null, onRequestAuth: requestAuth \}\)/);
 });
 
 test('MA LISTE: les commentaires de l\'étoile citent le rendu validé, plus « 10 % plus haute »', () => {
   assert.ok(!KIOSK('KioskWatchStar.tsx').includes('10 %'));
   assert.ok(!KIOSK('KioskWatchlist.module.css').includes('10 %'));
+});
+
+test('Vague finale L3: la section se remonte par compte, aucun « 0 » parasite, « Retirer » grisé pendant l\'appel, hauteurs liées', () => {
+  const acc = KIOSK('KioskAccount.tsx');
+  assert.match(acc, /<KioskWatchlistSection key=\{authUser\?\.id \?\? 0\}/, 'remontée au changement de compte');
+  assert.ok(!acc.includes('{authUser?.is_admin &&'), 'is_admin arrive en entier : {!!authUser?.is_admin && (…)}');
+  assert.match(acc, /\{!!authUser\?\.is_admin && \(/);
+  assert.match(KIOSK('KioskWatchlist.module.css'), /\.kWatchRemove\[aria-busy="true"\] \{[^}]*opacity: 0\.6/);
+  assert.match(KIOSK('KioskBrowse.module.css'), /Hauteurs recopiées dans slateWatchGap \(kiosk-logic\.ts\) : les changer ensemble\./);
 });

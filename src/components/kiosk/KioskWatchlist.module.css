@@ -159,6 +159,10 @@
 }
 
 /* Classe doublée : elle l'emporte sur `.kNoticeBtn` d'un autre module quel que soit l'ordre des feuilles. */
+.kWatchRemove[aria-busy="true"] {
+  opacity: 0.6;
+}
+
 .kWatchRemove.kWatchRemove {
   flex: none;
   min-height: max(48px, 11cqw);

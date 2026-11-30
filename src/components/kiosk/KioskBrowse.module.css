@@ -167,6 +167,7 @@
   margin-top: var(--k-meta-gap);
 }
 
+/* Hauteurs recopiées dans slateWatchGap (kiosk-logic.ts) : les changer ensemble. */
 .kMeta dd {
   margin: 0.6cqw 0 0;
   font-family: var(--k-font-marker);
