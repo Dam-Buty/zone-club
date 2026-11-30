@@ -4,7 +4,7 @@
 // l'ouverture de la borne ; « Voir la fiche » ouvre la fiche de ce film ; l'avis est marqué vu et ne revient pas à
 // l'ouverture suivante ; un avis dont le film n'est pas au catalogue n'a que « Fermer » ; aucune erreur de page.
 // Aucune notification ne passe par un service tiers (décision du 30/11/2026) : il n'y a rien d'autre à tester.
-const { lance, visiteur, entre, sql } = require('./outils.cjs');
+const { lance, visiteur, entre, sql, URL0 } = require('./outils.cjs');
 
 let ok = 0, ko = 0;
 const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon ? 'OK   ' : 'ÉCHEC'} ${texte}`); };
@@ -18,6 +18,11 @@ const q = (texte) => `'${String(texte).replace(/'/g, "''")}'`; // littéral SQL
     const user = `(select id from users where username = ${q(compte)})`;
     // Les avis des passes précédentes ne doivent pas s'intercaler.
     sql(`update notices set seen_at = CURRENT_TIMESTAMP where user_id = ${user} and seen_at is null`);
+    // La borne ouverte par visiteur() lit ses avis quand elle se pose au repos, un instant plus tard qui varie : un avis
+    // rangé avant cette lecture était montré (et marqué vu) par cette page-là, que entre() recharge aussitôt — l'avis
+    // était perdu pour le test (vu le 30/11 : lu et marqué vu avant même le rechargement, deux passes de suite). On
+    // quitte donc le site avant de ranger l'avis : seule l'ouverture suivante le lit.
+    await page.goto('about:blank');
 
     // ----- Un film au catalogue : « Voir la fiche » / « Plus tard », puis la fiche de ce film -----
     const [filmId, titreFilm] = sql('select id, title from films where is_available = 1 order by id limit 1').trim().split('|');
@@ -26,6 +31,7 @@ const q = (texte) => `'${String(texte).replace(/'/g, "''")}'`; // littéral SQL
     sql(`insert into notices (user_id, kind, film_id, title, body) values (${user}, 'commande-dispo', ${filmId}, ${q(titre)}, ${q(corps)})`);
     const idAvis = sql(`select max(id) from notices where user_id = ${user}`).trim();
 
+    await page.goto(URL0, { waitUntil: 'load' });
     await entre(page);
     const avis = page.getByRole('dialog', { name: titre });
     await avis.waitFor({ timeout: 20000 }).catch(() => {});
