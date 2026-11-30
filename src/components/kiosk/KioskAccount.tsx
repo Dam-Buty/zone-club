@@ -331,7 +331,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
                 </span>
                 {line.voir && order.filmId !== null && (
                   <span className={styles.kRentalActions}>
-                    <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${styles.kRentalWatch}`} onClick={() => onOpenFilm(order.filmId as number)}>
+                    <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${styles.kOrderSee}`} onClick={() => onOpenFilm(order.filmId as number)}>
                       Voir la fiche
                     </button>
                   </span>

@@ -518,6 +518,13 @@ span.kSearchPoster {
   font-size: 4.4cqw;
 }
 
+/* « Voir la fiche » d'une commande : 48 px au moins (kRentalWatch, 44 px, reste celui de « Regarder »). */
+.kNoticeBtn.kOrderSee {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.4cqw;
+}
+
 /* ----- « Mon compte » (sur le panneau de la recherche) ----- */
 
 .kAccountWho {

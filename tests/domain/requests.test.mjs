@@ -45,7 +45,7 @@ const user = (admin = 0) => Number(db.prepare(
 ).run(`client-${++seq}`, admin).lastInsertRowid);
 const visitor = () => ({ id: user(), is_admin: false });
 let tmdbSeq = 5000;
-const movie = () => { const tmdbId = ++tmdbSeq; return { tmdbId, title: `Film ${tmdbId}`, posterUrl: '/p.jpg' }; };
+const movie = () => { const tmdbId = ++tmdbSeq; return { tmdbId, title: `Film ${tmdbId}`, posterUrl: '/api/poster/w342/p.jpg' }; };
 const addFilm = (tmdbId, available) => Number(db.prepare(
   'INSERT INTO films (tmdb_id, title, is_available) VALUES (?, ?, ?)',
 ).run(tmdbId, `Film ${tmdbId}`, available ? 1 : 0).lastInsertRowid);
@@ -140,7 +140,7 @@ test('COMMANDES: états déduits (en-attente, en-preparation, disponible, refuse
   assert.equal(refused.reason, 'Pas de copie en français');
   assert.equal(refused.tmdbId, m4.tmdbId);
   assert.equal(refused.title, m4.title);
-  assert.equal(refused.posterUrl, '/p.jpg');
+  assert.equal(refused.posterUrl, '/api/poster/w342/p.jpg');
   assert.equal(typeof refused.requestedAt, 'string');
   assert.equal(mine.find((r) => r.id === r3).filmId, f3);
   assert.equal(mine.find((r) => r.id === r1).reason, null);
@@ -367,4 +367,17 @@ test('COMMANDES: lookupRequests dit catalogue, disponible, commandé, à moi', (
   assert.deepEqual(res[ordered.tmdbId], { filmId: null, available: false, requested: true, mine: true });
   assert.deepEqual(res[inShop.tmdbId], { filmId, available: true, requested: false, mine: false });
   assert.deepEqual(res[none.tmdbId], { filmId: null, available: false, requested: false, mine: false });
+});
+
+test('COMMANDES: une affiche hors de notre proxy n\'est jamais enregistrée', () => {
+  const u = visitor();
+  const ids = [
+    ['https://image.tmdb.org/t/p/w342/x.jpg', null],
+    ['//evil.example/x.jpg', null],
+    ['/p.jpg', null],
+    [null, null],
+    ['/api/poster/w342/ok.jpg', '/api/poster/w342/ok.jpg'],
+  ].map(([posterUrl, want]) => ({ id: Q.requestFilm(u, { ...movie(), posterUrl }).requestId, want }));
+  const mine = Q.getMyRequests(u.id);
+  for (const { id, want } of ids) assert.equal(mine.find((r) => r.id === id).posterUrl, want);
 });

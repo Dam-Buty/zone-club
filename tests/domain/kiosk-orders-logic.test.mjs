@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as O from '../../src/components/kiosk/kiosk-orders-logic.ts';
 
 // Livraison 2, tâche 4 : commander un film absent depuis la recherche de la borne.
@@ -100,4 +101,13 @@ test('MES COMMANDES: titre, texte vide et erreur de chargement, mot pour mot', (
     vide: 'Aucune commande en cours. Un film manque ? Cherchez-le, puis « Le commander ».',
     erreur: 'Vos commandes ne se chargent pas. Réessayez plus tard.',
   });
+});
+
+test('MES COMMANDES: « Voir la fiche » a sa propre classe, 48 px au moins', () => {
+  const css = readFileSync(new URL('../../src/components/kiosk/KioskPanels.module.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.kNoticeBtn\.kOrderSee\s*\{([^}]*)\}/);
+  assert.ok(rule, 'règle .kNoticeBtn.kOrderSee');
+  assert.match(rule[1], /min-height:\s*max\(48px,/);
+  const tsx = readFileSync(new URL('../../src/components/kiosk/KioskAccount.tsx', import.meta.url), 'utf8');
+  assert.ok(tsx.includes('styles.kOrderSee'), 'le bouton utilise kOrderSee');
 });

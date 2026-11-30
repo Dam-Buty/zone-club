@@ -108,6 +108,8 @@ export function requestFilm(
     user: { id: number; is_admin: boolean },
     f: { tmdbId: number; title: string; posterUrl: string | null },
 ): { requestId: number; joined: boolean } {
+    // Une affiche n'est gardée que si elle passe par notre proxy : la borne ne charge jamais d'image hors de ce serveur.
+    const posterUrl = typeof f.posterUrl === 'string' && f.posterUrl.startsWith('/api/poster/') ? f.posterUrl : null;
     return db.transaction(() => {
         const film = filmByTmdb(f.tmdbId);
         if (film?.is_available) throw new RequestError('in-catalogue', film.id);
@@ -136,7 +138,7 @@ export function requestFilm(
         const requestId = Number(db.prepare(`
             INSERT INTO film_requests (user_id, tmdb_id, title, poster_url, status)
             VALUES (?, ?, ?, ?, ?)
-        `).run(user.id, f.tmdbId, f.title, f.posterUrl, film ? 'added' : 'pending').lastInsertRowid);
+        `).run(user.id, f.tmdbId, f.title, posterUrl, film ? 'added' : 'pending').lastInsertRowid);
         db.prepare('INSERT INTO film_request_users (request_id, user_id) VALUES (?, ?)').run(requestId, user.id);
         return { requestId, joined: !!film };
     })();
