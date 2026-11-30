@@ -1,5 +1,6 @@
 // L'avis à l'arrivée (spec 2026-11-30, § 4) : à l'ouverture de la borne, les avis non vus du compte (commande arrivée,
-// film réservé revenu, essai) s'affichent un par un, chacun une seule fois — le serveur le marque vu à l'affichage.
+// film réservé revenu…) s'affichent un par un, chacun une seule fois — le serveur le marque vu à l'affichage.
+// Ces avis restent sur notre serveur : aucune notification ne passe par un service tiers (décision du 30/11/2026).
 import { useEffect, useRef, useState } from 'react';
 import { me, type ApiNotice } from '../../api';
 import { useStore } from '../../store';

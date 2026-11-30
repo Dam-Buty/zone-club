@@ -1,12 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, me } from '../../api';
+import { useEffect, useMemo, useState } from 'react';
 import { useCredits, useStore } from '../../store';
-import { disablePush, enablePush, readPushState, type PushState } from '../../utils/push-client';
 import type { Film } from '../../types';
 import { FULL_OFFER, versionName, versionRows, type VersionChoice } from '../../utils/version-choice';
 import { VersionList } from '../version/VersionList';
 import { KioskPoster } from './KioskBrowse';
-import { NOTIF_LABELS, NOTIF_MESSAGES, bonusButtonLabel, bonusLine, bonusLineText, canRewind, notificationsLine, rewindBusyText } from './kiosk-account-logic';
+import { bonusButtonLabel, bonusLine, bonusLineText, canRewind, rewindBusyText } from './kiosk-account-logic';
 import { accountHistoryRows, creditsLabel, dayLabel, rentalRows, reviewStateFor, type KioskReviewState } from './kiosk-logic';
 import type { KioskNoticeSpec } from './KioskNotice';
 import styles from './KioskPanels.module.css';
@@ -136,48 +134,6 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
   useEffect(() => {
     void fetchMe();
   }, [fetchMe]);
-
-  // ----- « Notifications » : l'état se relit à l'ouverture et après chaque bouton ; aucun bouton grisé, les appuis pendant une action sont ignorés -----
-  // null tant que la première lecture n'est pas faite : la section ne montre alors rien (pas de « pas disponibles » d'un instant).
-  const [pushState, setPushState] = useState<PushState | null>(null);
-  const [notifBusy, setNotifBusy] = useState(false);
-  // Garde atomique : deux appuis dans le même rendu lisent le même `notifBusy` ; la ref, elle, change tout de suite.
-  const notifRunning = useRef(false);
-  const [notifMsg, setNotifMsg] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void readPushState().then((s) => {
-      if (alive) setPushState(s);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  const notif = pushState === null ? null : notificationsLine(pushState);
-  const runNotif = async (what: 'activer' | 'desactiver' | 'essai') => {
-    if (notifRunning.current) return;
-    notifRunning.current = true;
-    setNotifBusy(true);
-    setNotifMsg(null);
-    try {
-      if (what === 'essai') {
-        try {
-          const { sent } = await me.sendTestNotice();
-          setNotifMsg(sent > 0 ? NOTIF_MESSAGES.testSent : NOTIF_MESSAGES.testNone);
-        } catch (e) {
-          setNotifMsg(e instanceof ApiError && e.status === 429 ? NOTIF_MESSAGES.testLimited : NOTIF_MESSAGES.testFailed);
-        }
-        setPushState(await readPushState());
-        return;
-      }
-      const next = await (what === 'activer' ? enablePush() : disablePush());
-      setPushState(next);
-      if (what === 'activer' && next === 'desactivees') setNotifMsg(NOTIF_MESSAGES.enableFailed);
-    } finally {
-      notifRunning.current = false;
-      setNotifBusy(false);
-    }
-  };
 
   // Le temps restant des locations en cours se recalcule une fois par minute.
   const [now, setNow] = useState(() => Date.now());
@@ -336,24 +292,6 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
             );
           })}
         </div>
-
-        {notif && (
-          <>
-            <h3 className={styles.kAccountSection}>Notifications</h3>
-            <p className={styles.kSearchHint} data-testid="borne-notifications">{notif.text}</p>
-            {notif.action && (
-              <button type="button" className={`${styles.kNoticeBtn} ${styles.kNotifBtn}`} aria-busy={notifBusy} onClick={() => void runNotif(notif.action!)}>
-                {NOTIF_LABELS[notif.action]}
-              </button>
-            )}
-            {notif.test && (
-              <button type="button" className={`${styles.kNoticeBtn} ${styles.kNotifBtn}`} aria-busy={notifBusy} onClick={() => void runNotif('essai')}>
-                {NOTIF_LABELS.essai}
-              </button>
-            )}
-            {notifMsg && <p className={styles.kSearchHint} role="status">{notifMsg}</p>}
-          </>
-        )}
 
         <button type="button" className={`${styles.kNoticeBtn} ${styles.kAccountLogout}`} onClick={onLogout}>
           Se déconnecter

@@ -128,51 +128,8 @@ test('REMBOBINER: soixante secondes, et seulement un film vu à 80 % pas encore 
   assert.equal(K.canRewind(undefined), false);
 });
 
-// ----- La ligne « Notifications » de « Mon compte » (spec 2026-11-30, § 4) -----
-test('NOTIFICATIONS: une ligne par état', () => {
-  assert.deepEqual(K.notificationsLine('activees'), { text: 'Notifications : activées sur cet appareil.', action: 'desactiver', test: true });
-  assert.deepEqual(K.notificationsLine('desactivees'), {
-    text: 'Notifications : désactivées. Activez-les pour être prévenu sur cet appareil quand un film commandé arrive ou quand un film réservé revient.',
-    action: 'activer',
-    test: false,
-  });
-  assert.deepEqual(K.notificationsLine('refusees'), {
-    text: 'Notifications : refusées par le navigateur. Pour les recevoir, autorisez-les pour ce site dans les réglages du navigateur.',
-    action: null,
-    test: false,
-  });
-  assert.deepEqual(K.notificationsLine('ecran-accueil'), {
-    text: "Notifications : sur iPhone et iPad, il faut d'abord ajouter Zone Club à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »).",
-    action: null,
-    test: false,
-  });
-  assert.deepEqual(K.notificationsLine('non-pris-en-charge'), { text: 'Notifications : ce navigateur ne les reçoit pas.', action: null, test: false });
-  assert.deepEqual(K.notificationsLine('indisponible'), { text: 'Notifications : pas encore disponibles sur Zone Club.', action: null, test: false });
-});
-
-test('NOTIFICATIONS: les boutons et les messages de retour', () => {
-  assert.equal(K.NOTIF_LABELS.activer, 'Activer');
-  assert.equal(K.NOTIF_LABELS.desactiver, 'Désactiver');
-  assert.equal(K.NOTIF_LABELS.essai, 'Envoyer un essai');
-  assert.equal(K.NOTIF_MESSAGES.testSent, 'Essai envoyé : la notification arrive dans quelques secondes.');
-  assert.equal(K.NOTIF_MESSAGES.testLimited, 'Un essai par minute.');
-  assert.equal(K.NOTIF_MESSAGES.testFailed, "L'essai n'est pas parti. Réessayez dans un instant.");
-  assert.equal(K.NOTIF_MESSAGES.enableFailed, "L'activation n'a pas abouti. Réessayez.");
-});
-
 // ----- L'avis à l'arrivée (spec 2026-11-30, § 4) -----
-const avis = (o = {}) => ({ id: 1, kind: 'commande_disponible', filmId: 7, title: 'Alien est arrivé', body: 'Il est au catalogue.', createdAt: '2026-11-30 10:00:00', ...o });
-
-test('AVIS BORNE: essai', () => {
-  assert.deepEqual(K.noticeView(avis({ kind: 'essai', filmId: null }), false), {
-    title: "Notification d'essai",
-    body: "Si la notification est arrivée sur votre téléphone, tout fonctionne. Cet avis ne s'affiche qu'une fois.",
-    primary: 'fermer',
-    secondary: false,
-  });
-  // Même avec un film au catalogue, l'essai n'a qu'un bouton.
-  assert.equal(K.noticeView(avis({ kind: 'essai', filmId: 7 }), true).secondary, false);
-});
+const avis = (o = {}) => ({ id: 1, kind: 'commande-dispo', filmId: 7, title: 'Alien est arrivé', body: 'Il est au catalogue.', createdAt: '2026-11-30 10:00:00', ...o });
 
 test('AVIS BORNE: film au catalogue → Voir la fiche / Plus tard', () => {
   assert.deepEqual(K.noticeView(avis(), true), { title: 'Alien est arrivé', body: 'Il est au catalogue.', primary: 'voir', secondary: true });
@@ -184,23 +141,12 @@ test('AVIS BORNE: film absent → Fermer', () => {
   assert.equal(K.noticeView(avis({ filmId: null }), true).primary, 'fermer');
 });
 
-test("ESSAI: l'avis d'essai et le message « aucun appareil »", () => {
-  assert.equal(K.NOTIF_MESSAGES.testNone, "Aucun appareil n'a reçu l'essai. Désactivez puis réactivez les notifications, puis réessayez.");
-  const v = K.noticeView({ id: 1, kind: 'essai', filmId: null, title: 'Zone Club', body: 'x', createdAt: '2026-11-30 10:00:00' }, false);
-  assert.equal(v.title, "Notification d'essai");
-  assert.equal(v.body, "Si la notification est arrivée sur votre téléphone, tout fonctionne. Cet avis ne s'affiche qu'une fois.");
-  assert.equal(v.primary, 'fermer');
-});
-
-test("COMPTE: la section Notifications attend la première lecture ; l'essai ne part pas deux fois", async () => {
+// Décision du 30/11/2026 : plus de notification par un service tiers, donc plus de section « Notifications » ni d'essai.
+test("COMPTE: plus de section Notifications ni d'essai dans « Mon compte »", async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../../src/components/kiosk/KioskAccount.tsx', import.meta.url), 'utf8');
-  assert.match(src, /useState<PushState \| null>\(null\)/);
-  assert.match(src, /pushState === null \? null : notificationsLine\(pushState\)/);
-  assert.match(src, /\{notif && \(/);
-  assert.match(src, /useRef\(false\)/);
-  const i = src.indexOf('const runNotif');
-  const corps = src.slice(i, i + 700);
-  assert.match(corps, /if \(notifRunning\.current\) return;\s*notifRunning\.current = true;/);
-  assert.match(src, /notifRunning\.current = false;\s*setNotifBusy\(false\)/);
+  assert.doesNotMatch(src, /Notifications<\/h3>|push-client|sendTestNotice|notificationsLine/);
+  assert.equal(K.notificationsLine, undefined);
+  assert.equal(K.NOTIF_LABELS, undefined);
+  assert.equal(K.NOTIF_MESSAGES, undefined);
 });

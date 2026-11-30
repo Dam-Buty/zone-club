@@ -52,7 +52,6 @@ import {
 import { followView, viewingAngle, type EyeDirection } from './viewing-angle';
 import states from './KioskStates.module.css';
 import { useFilmTap, useLiftHold, useRentalEnd, useWaitingBonus } from './kiosk-hooks';
-import { useOpenFilmFromLink } from './useOpenFilmFromLink';
 import { useArrivalNotices } from './useArrivalNotices';
 import styles from './KioskView.module.css';
 
@@ -310,11 +309,7 @@ export function KioskView() {
 
   // L'écran d'accueil (validé par Rusmir le 23/11/2026) : la borne s'ouvre dessus, comme une borne que personne n'a
   // encore touchée ; un appui ouvre le catalogue. Il ne revient pas tant que la borne reste montée.
-  // Sauf arrivée par un lien de notification (kioskSkipWelcome) : l'accueil est passé pour cette ouverture seulement.
-  const [welcome, setWelcome] = useState(() => !useStore.getState().kioskSkipWelcome);
-  useEffect(() => {
-    useStore.getState().setKioskSkipWelcome(false);
-  }, []);
+  const [welcome, setWelcome] = useState(true);
 
   const [mode, setMode] = useState<'browse' | 'search'>('browse');
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -624,13 +619,6 @@ export function KioskView() {
     setLoadFailed(false);
     requestCatalog();
   }, [requestCatalog]);
-
-  // Lien de notification /?film=<id> : la fiche s'ouvre quand le catalogue est là et l'accueil passé.
-  useOpenFilmFromLink(catalogue, !welcome && total > 0, (film) => {
-    setSelectedId(film.id);
-    setMode('browse');
-    openDetail();
-  });
 
   // Film affiché : celui qu'on a choisi, sinon le premier de Nouveautés (ou du premier rayon garni).
   const displayed = useMemo<Film | null>(() => {

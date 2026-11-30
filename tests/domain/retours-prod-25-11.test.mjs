@@ -9,10 +9,10 @@ const src = (p) => readText(path.join(process.cwd(), p));
 
 test('SCÈNE: un rechargement repart de la devanture, même depuis le vidéoclub ou la borne', () => {
   for (const persisted of ['interior', 'kiosk', 'exterior']) {
-    assert.equal(sceneAtLoad({ persisted, castEnded: false, film: false, wasDiscarded: false }), 'exterior', persisted);
+    assert.equal(sceneAtLoad({ persisted, castEnded: false, wasDiscarded: false }), 'exterior', persisted);
   }
-  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: false, film: false, wasDiscarded: true }), 'interior', 'onglet déchargé par le navigateur : on retrouve sa scène');
-  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: true, film: false, wasDiscarded: false }), 'interior', 'lien de notification : il mène lui-même au lecteur');
+  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: false, wasDiscarded: true }), 'interior', 'onglet déchargé par le navigateur : on retrouve sa scène');
+  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: true, wasDiscarded: false }), 'interior', 'lien de notification : il mène lui-même au lecteur');
 });
 
 test('SCÈNE: App décide de la scène au chargement par sceneAtLoad, plus par un drapeau de sessionStorage', () => {

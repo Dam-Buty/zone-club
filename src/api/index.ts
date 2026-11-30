@@ -518,11 +518,6 @@ export const me = {
     return request(`/api/me/notices/${id}/seen`, { method: 'POST' });
   },
 
-  // Un avis d'essai (un par minute) : `sent` = nombre d'appareils atteints (0 : rien n'est parti).
-  async sendTestNotice(): Promise<{ ok: boolean; sent: number }> {
-    return request('/api/me/notices/test', { method: 'POST' });
-  },
-
   async getWeeklyBonus(): Promise<WeeklyBonusStatus> {
     return request('/api/me/weekly-bonus');
   },
@@ -627,24 +622,6 @@ export const playbackFailures = {
   },
 };
 
-// ============ PUSH SUBSCRIBE ============
-
-export const pushSubscribe = {
-  async subscribe(subscription: PushSubscriptionJSON): Promise<{ ok: boolean }> {
-    return request('/api/push-subscribe', {
-      method: 'POST',
-      body: JSON.stringify({ subscription }),
-    });
-  },
-
-  async unsubscribe(endpoint: string): Promise<{ ok: boolean }> {
-    return request('/api/push-subscribe', {
-      method: 'DELETE',
-      body: JSON.stringify({ endpoint }),
-    });
-  },
-};
-
 // ============ ADMIN ============
 
 export interface AdminStats {
@@ -744,7 +721,6 @@ export const api = {
   admin,
   castSessions,
   playbackFailures,
-  pushSubscribe,
 };
 
 export default api;

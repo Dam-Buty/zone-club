@@ -5,7 +5,6 @@ import './utils/asset-preload'; // Side-effect import: registers the HDR/KTX2/wa
 import { afterStorefront, hasWebGPU, isInteriorPreloadOpen, pauseInteriorPreload, releaseInteriorPreload, shouldMountInterior, whileStorefront } from './utils/interior-preload-gate';
 import api, { apiFilmToFilm } from './api';
 import { sceneAtLoad } from './utils/scene-at-load';
-import { resyncPush } from './utils/push-client';
 import type { AisleType, Film } from './types';
 import './utils/perf-beacon'; // Side-effect import: mesure de terrain de l'entrée dans la boutique (POST /api/perf)
 
@@ -383,12 +382,6 @@ function App() {
   const setShowInstallPrompt = useStore(state => state.setShowInstallPrompt);
   const dismissInstallPrompt = useStore(state => state.dismissInstallPrompt);
 
-  // Compte connecté : l'abonnement du navigateur, s'il existe, est renvoyé au serveur sous ce compte.
-  const authUserId = useStore(state => state.authUser?.id);
-  useEffect(() => {
-    if (authUserId !== undefined) void resyncPush();
-  }, [authUserId]);
-
   // Register service worker (production only) + capture install prompt
   useEffect(() => {
     if ('serviceWorker' in navigator) {
@@ -492,7 +485,6 @@ function App() {
   // StrictMode (dev) les rejoue — une relecture donnerait alors un autre résultat à la seconde passe.
   const loadParams = useRef<URLSearchParams | null>(null);
   if (loadParams.current === null && typeof window !== 'undefined') loadParams.current = new URLSearchParams(window.location.search);
-  const setKioskOpenFilmId = useStore(state => state.setKioskOpenFilmId);
   useEffect(() => {
     fetchMe();
     fetchBoardNotes();
@@ -506,8 +498,6 @@ function App() {
     const scene = sceneAtLoad({
       persisted,
       castEnded: loadParams.current?.has('castEnded') ?? false,
-      film: loadParams.current?.has('film') ?? false,
-      borne: loadParams.current?.has('borne') ?? false,
       wasDiscarded: (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true,
     });
     if (scene !== persisted) setScene(scene);
@@ -541,30 +531,6 @@ function App() {
       openPlayer(filmId);
     }, 500);
   }, [setScene, openPlayer, webgpuSupported]);
-
-  // ===== Lien profond : /?film=<id> (notification de la borne) — ouvre la fiche du film =====
-  // `id` est l'identifiant interne (films.id), celui de la borne. Un numéro invalide : l'adresse est
-  // seulement nettoyée, la borne ne s'ouvre pas sur un film (sceneAtLoad l'a pourtant menée à la borne).
-  useEffect(() => {
-    const raw = loadParams.current?.get('film') ?? null;
-    if (raw === null) return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete('film');
-    window.history.replaceState({}, '', url.pathname + url.search);
-
-    const id = parseInt(raw, 10);
-    if (isNaN(id)) return;
-    setScene('kiosk');
-    setKioskOpenFilmId(id);
-  }, [setScene, setKioskOpenFilmId]);
-
-  // ===== Lien profond : /?borne (notification sans film, ex. l'essai) — sceneAtLoad a mené à la borne ; on nettoie l'adresse =====
-  useEffect(() => {
-    if (!loadParams.current?.has('borne')) return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete('borne');
-    window.history.replaceState({}, '', url.pathname + url.search);
-  }, []);
 
   // Block native browser zoom (Ctrl+scroll on desktop, pinch on mobile fallback)
   useEffect(() => {

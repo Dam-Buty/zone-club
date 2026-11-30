@@ -6,7 +6,6 @@ import { preloadPosterImage } from '../utils/CassetteTextureArray';
 import { fetchVHSCoverData } from '../utils/VHSCoverGenerator';
 import { parseServerDate } from '../utils/server-date';
 import { rentalsRefreshOutcome } from '../utils/rentals-refresh';
-import { detachPushForLogout, resyncPush } from '../utils/push-client';
 import { COPIES_AUTRE } from '../utils/rental-rules';
 import { keepsVersionPref, parseVersionChoice } from '../utils/version-choice';
 import { createCastSlice, type CastSlice } from './slices/cast';
@@ -149,12 +148,6 @@ export interface VideoClubState extends CastSlice, VersionSlice {
   currentAisle: AisleType;
   selectedFilmId: number | null;
   setScene: (scene: SceneType) => void;
-  /** Film dont la borne doit ouvrir la fiche (lien `/?film=<id>`) ; remis à null une fois ouverte. Non persisté. */
-  kioskOpenFilmId: number | null;
-  setKioskOpenFilmId: (id: number | null) => void;
-  /** Arrivée par un lien de notification (`/?film=<id>` ou `/?borne`) : la borne passe son écran d'accueil, cette fois seulement. Non persisté. */
-  kioskSkipWelcome: boolean;
-  setKioskSkipWelcome: (skip: boolean) => void;
   /** Le visiteur sort du vidéoclub par la porte : vrai le temps du fondu au noir, puis la devanture (App). */
   leavingStore: boolean;
   leaveStore: () => void;
@@ -475,18 +468,13 @@ export const useStore = create<VideoClubState>()(
         // close tant que le cookie existe encore. AVANT la requête de déconnexion : après elle, le DELETE de la séance
         // reçoit 401 (la route de déconnexion clôt de toute façon les séances du visiteur côté serveur).
         get().castLoggedOut();
-        await detachPushForLogout(); // le serveur oublie cet appareil tant que la session existe
         try {
           await api.auth.logout();
         } catch (error) {
           // Un 401 : le serveur ne nous connaît déjà plus, on finit le ménage. Toute autre erreur (réseau coupé, panne) :
           // le cookie de session est toujours dans le navigateur — annoncer « déconnecté » serait faux, et le visiteur
           // suivant sur le même appareil se retrouverait connecté à ce compte au rechargement.
-          if (!(error instanceof ApiError && error.status === 401)) {
-            // Le compte reste connecté : son appareil doit retrouver son abonnement côté serveur (détaché plus haut).
-            void resyncPush();
-            return false;
-          }
+          if (!(error instanceof ApiError && error.status === 401)) return false;
         }
         set({
           isAuthenticated: false,
@@ -759,11 +747,6 @@ export const useStore = create<VideoClubState>()(
       currentScene: 'exterior',
       currentAisle: 'nouveautes',
       selectedFilmId: null,
-      kioskOpenFilmId: null,
-      setKioskOpenFilmId: (id) => set({ kioskOpenFilmId: id }),
-      // Posé à la création du magasin, avant tout rendu : la borne lit l'adresse d'arrivée AVANT que les effets d'App la nettoient.
-      kioskSkipWelcome: typeof window !== 'undefined' && /[?&](film|borne)(=|&|$)/.test(window.location.search),
-      setKioskSkipWelcome: (skip) => set({ kioskSkipWelcome: skip }),
       setScene: (scene) => set((s) => ({ currentScene: scene, isSceneReady: scene !== 'interior' || s.interiorWarm, leavingStore: false })),
       leavingStore: false,
       leaveStore: () => set((s) => (s.currentScene === 'interior' ? { leavingStore: true } : {})),

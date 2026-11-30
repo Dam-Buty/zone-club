@@ -1,7 +1,6 @@
 // Logique pure du compte dans la borne : le bonus de la semaine et la fin d'une location. Sans import de React ni du
 // magasin ; seul import de valeur : une règle partagée, avec son extension `.ts` (Node la charge telle quelle dans les tests).
 import type { KioskReviewState } from './kiosk-logic.ts';
-import type { PushState } from '../../utils/push-state';
 import type { ApiNotice } from '../../api';
 import { isEarlyReturn } from '../../utils/rental-rules.ts';
 
@@ -169,59 +168,15 @@ export function rewindBusyText(title: string): { title: string; body: string } {
   return { title: 'Un rembobinage est déjà en cours', body: `« ${title} » se rembobine. Attendez qu'il se termine.` };
 }
 
-// ===== Notifications (spec 2026-11-30, § 4) =====
-
-/** La ligne « Notifications » de « Mon compte » : ce qu'elle dit, et les boutons qu'elle propose selon l'état. */
-export function notificationsLine(state: PushState): { text: string; action: 'activer' | 'desactiver' | null; test: boolean } {
-  switch (state) {
-    case 'activees':
-      return { text: 'Notifications : activées sur cet appareil.', action: 'desactiver', test: true };
-    case 'desactivees':
-      return {
-        text: 'Notifications : désactivées. Activez-les pour être prévenu sur cet appareil quand un film commandé arrive ou quand un film réservé revient.',
-        action: 'activer',
-        test: false,
-      };
-    case 'refusees':
-      return { text: 'Notifications : refusées par le navigateur. Pour les recevoir, autorisez-les pour ce site dans les réglages du navigateur.', action: null, test: false };
-    case 'ecran-accueil':
-      return {
-        text: "Notifications : sur iPhone et iPad, il faut d'abord ajouter Zone Club à l'écran d'accueil (bouton Partager, puis « Sur l'écran d'accueil »).",
-        action: null,
-        test: false,
-      };
-    case 'non-pris-en-charge':
-      return { text: 'Notifications : ce navigateur ne les reçoit pas.', action: null, test: false };
-    default:
-      return { text: 'Notifications : pas encore disponibles sur Zone Club.', action: null, test: false };
-  }
-}
-
-export const NOTIF_LABELS = { activer: 'Activer', desactiver: 'Désactiver', essai: 'Envoyer un essai' } as const;
-
-export const NOTIF_MESSAGES = {
-  testSent: 'Essai envoyé : la notification arrive dans quelques secondes.',
-  // L'essai est parti du serveur mais aucun appareil ne l'a reçu (aucun abonnement, ou abonnement refusé).
-  testNone: "Aucun appareil n'a reçu l'essai. Désactivez puis réactivez les notifications, puis réessayez.",
-  testLimited: 'Un essai par minute.',
-  // Tout autre échec de l'essai (réseau, serveur, session) : jamais un appui sans réponse.
-  testFailed: "L'essai n'est pas parti. Réessayez dans un instant.",
-  // Un appui sur « Activer » qui laisse les notifications désactivées : autorisation fermée du doigt, ou serveur qui refuse.
-  enableFailed: "L'activation n'a pas abouti. Réessayez.",
-} as const;
-
 // ===== L'avis à l'arrivée (spec 2026-11-30, § 4) =====
 
 export const NOTICE_LABELS = { voir: 'Voir la fiche', later: 'Plus tard', fermer: 'Fermer' } as const;
 
 /**
- * Ce que la borne montre d'un avis : l'essai a son texte à lui et un seul bouton ; les autres reprennent le titre et
- * le texte du serveur, avec « Voir la fiche » seulement si le film est au catalogue.
+ * Ce que la borne montre d'un avis : le titre et le texte du serveur, avec « Voir la fiche » (et « Plus tard »)
+ * seulement si le film est au catalogue ; sinon un seul bouton, « Fermer ».
  */
 export function noticeView(n: ApiNotice, filmInCatalogue: boolean): { title: string; body: string; primary: 'voir' | 'fermer'; secondary: boolean } {
-  if (n.kind === 'essai') {
-    return { title: "Notification d'essai", body: "Si la notification est arrivée sur votre téléphone, tout fonctionne. Cet avis ne s'affiche qu'une fois.", primary: 'fermer', secondary: false };
-  }
   const voir = n.filmId !== null && filmInCatalogue;
   return { title: n.title, body: n.body, primary: voir ? 'voir' : 'fermer', secondary: voir };
 }
