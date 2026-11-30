@@ -33,7 +33,7 @@ film déjà loué. **[R]**
 
 **Objectifs**
 - Les quatre fonctions ci-dessus, sur la borne (téléphone et PC). **[R]**
-- Une notification sur le téléphone pour : film commandé disponible, film réservé revenu. **[R]**
+- ~~Une notification sur le téléphone~~ — abandonnée le 30/11 (§ 4) : le visiteur est prévenu par un avis dans la borne. **[R]**
 - Ce qui est prévenu par notification se voit **aussi** dans la borne à la visite suivante : la notification peut
   être refusée, et sur iPhone elle n'existe que pour le site ajouté à l'écran d'accueil. **[C]**
 
@@ -56,6 +56,7 @@ film déjà loué. **[R]**
 **Rusmir a validé l'ordre et le découpage le 30/11 (« ok go pour ce plan ») ; les choix techniques ci-dessous sont
 les miens. [C]**
 
+- *(Le choix « Web Push » ci-dessous a été abandonné le 30/11 : voir § 4.)*
 - **Notifications.** (a) *Web Push*, déjà présent : bibliothèque `web-push`, table `push_subscriptions`, clés VAPID,
   le service worker reçoit `push` et gère le clic. Il ne manque que l'abonnement (le code existe dans `VHSPlayer`
   mais n'a aucun appelant) et des cibles de clic. (b) Notifications seulement dans la page : ne prévient personne qui
@@ -70,44 +71,23 @@ les miens. [C]**
   le composant `TVTerminal` dans la borne : style et ergonomie de télé, 1 371 lignes, contraire à « adapter à la
   borne ». **Retenu : (a).**
 
-## 4. Les notifications (livraison 1)
+## 4. Prévenir le visiteur : l'avis dans la borne (livraison 1) — **révisé le 30/11 [R]**
 
-### 4.1 S'abonner **[C]**
-- La borne ne demande **jamais** la permission à l'arrivée. Elle la demande au moment où elle sert : juste après
-  « Commander » ou « Réserver », avec une phrase qui dit pourquoi (« Pour être prévenu sur ce téléphone quand le film
-  arrive »), puis la demande du navigateur. Refus : rien de plus, l'avis dans la borne suffit.
-- Sur iPhone/iPad hors écran d'accueil, la demande n'est pas possible : la borne dit à la place comment ajouter Zone
-  Club à l'écran d'accueil (une phrase, une fois), sans bloquer la commande ou la réservation.
-- « Mon compte » porte une ligne « Notifications : activées / désactivées » avec un bouton pour (ré)activer.
-- Un abonnement est lié au compte connecté (table existante). Tant que la permission est accordée, la borne
-  renvoie son abonnement au serveur à chaque connexion et à chaque ouverture avec un compte connecté : sur un
-  appareil partagé, il suit donc le compte en cours (le serveur le réattribue déjà par `endpoint`). À la
-  déconnexion, la borne envoie son `endpoint` à une route de désabonnement **avant** de fermer la session.
+**Décision de Rusmir, 30/11/2026, après la livraison 1 construite :** pas de notifications sur le téléphone. Le Web Push
+standard passe par le service imposé par le navigateur (Chrome/Android : serveurs de Google ; Safari : Apple ; Firefox :
+Mozilla) ; « on veut dépendre de personne ni passer par leurs serveurs ». Tout ce qui s'y rattachait (abonnement, clés
+VAPID, bibliothèque `web-push`, ligne « Notifications » de « Mon compte », essai, liens `/?film=` et `/?borne`, envoi de fin
+de Cast) est retiré de la branche. **Le courriel (adresse laissée volontairement) et de vraies notifications sont un
+chantier ultérieur, avec la refonte de l'authentification et du contrôle des utilisateurs. [R]**
 
-### 4.2 Envoyer et ouvrir **[C]**
-- Charge utile : `{ title, body, data: { kind, filmId } }`, `kind` ∈ `commande-dispo`, `commande-refusee`,
-  `reservation-prete`, `cast-fin` (l'existant).
-- Le clic ouvre la borne **sur la fiche du film** : nouvelle adresse profonde `/?film=<id>`, lue au chargement comme
-  `?castEnded=` dans `App.tsx`, qui mène à la borne (téléphone ou PC) même si le visiteur était dans le vidéoclub
-  3D, puis ouvre la fiche. Non connecté : la fiche s'ouvre quand même, ses boutons demandent la connexion comme
-  aujourd'hui. `cast-fin` garde son comportement.
-- Corriger au passage l'icône des notifications : le service worker vise `/icon-192.png`, le fichier est
-  `/icons/icon-192.png`.
-
-### 4.3 L'avis dans la borne **[C]**
-À l'arrivée sur la borne (comme la proposition de retour), un avis unique par événement non encore vu :
-« Votre film commandé est arrivé : *Titre* » → « Voir la fiche » ; « *Titre* est revenu, il vous est réservé jusqu'à
-21 h 40 » → « Louer » / « Plus tard ». Un événement vu dans la borne ne revient pas.
-
-Stockage **côté serveur** (le même compte ouvre la borne sur le téléphone et sur le PC) : une table des avis
-(utilisateur, sorte, film, créé le, vu le). Un avis est créé au même moment que la notification, qu'elle parte ou non
-(pas d'abonnement, pas de clés) ; il est marqué vu **dès qu'il s'affiche** dans la borne, quel que soit le bouton
-choisi. La notification et l'avis sont donc un seul événement, montré de deux façons.
-
-### 4.4 Préalable de production
-Les clés VAPID (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`) ne sont pas dans le `.env`
-du worktree ; leur présence en production est **à vérifier avec la personne qui déploie** (sans lire les valeurs).
-Sans elles, l'envoi ne fait rien (comportement actuel de `lib/push.ts`) et seul l'avis dans la borne fonctionne.
+Ce qui reste, sans aucun tiers :
+- **Les avis**, stockés sur notre serveur (table `notices` : utilisateur, sorte, film, titre, texte, créé le, vu le).
+  Une fonction serveur `notify()` les crée ; les livraisons 2 et 4 l'appellent (`commande-dispo`, `commande-refusee`,
+  `reservation-prete`).
+- **L'avis à la connexion** : à l'arrivée sur la borne, une fois la proposition de retour passée, le catalogue chargé et
+  rien d'autre d'ouvert, chaque avis non vu s'affiche, un à la fois ; il est marqué vu dès qu'il s'affiche et ne revient
+  sur aucun appareil. Film au catalogue : « Voir la fiche » / « Plus tard » ; sinon « Fermer ».
+- Conséquence assumée : on n'est prévenu qu'en revenant sur la borne.
 
 ## 5. Commander un film absent (livraison 2)
 
@@ -117,7 +97,7 @@ Sans elles, l'envoi ne fait rien (comportement actuel de `lib/push.ts`) et seul 
   utilise déjà ; le Minitel fait de même), avec le texte déjà tapé. **[R pour le principe, C pour le lieu]**
 - Résultats : affiche, titre, année ; six au plus (comme le Minitel). Un film déjà au catalogue renvoie vers sa fiche ;
   un film déjà commandé (par n'importe qui) affiche « Déjà commandé — me prévenir aussi ». **[C]**
-- « Commander » → confirmation → envoi → proposition de notification (§ 4.1). Il faut être connecté ; la commande ne
+- « Commander » → confirmation → envoi ; le visiteur sera prévenu par un avis dans la borne (§ 4). Il faut être connecté ; la commande ne
   coûte aucun crédit. **[C]**
 - Limite : 5 commandes en attente par compte, **sauf pour les administrateurs**, qui n'ont pas de limite. **[R, 30/11]**
 
@@ -147,7 +127,7 @@ demandeur(s) (§ 5.4). **[R, 30/11]**
   le chemin d'entrée du film (borne, télé, Minitel, `/admin`, film déjà au catalogue mais invisible), et ne prévient
   que ceux dont « prévenu le » est vide, puis le remplit : un retraitement du film ne renvoie rien. Pas au moment de
   l'acceptation : le film n'est alors pas louable.
-- **Refusée** : notification « *Titre* ne viendra pas », **avec la raison**. **[R, 30/11]** Le refus dans le menu
+- **Refusée** : avis « *Titre* ne viendra pas », **avec la raison**. **[R, 30/11]** Le refus dans le menu
   d'administration ouvre un champ « Raison du refus » à remplir avant de confirmer (obligatoire **[C]**) ; la raison
   est aussi montrée dans « Mes commandes ».
 - Accepter ou refuser vaut pour **tous** les demandeurs du film à la fois ; la note de refus est la même pour tous. **[C]**
@@ -247,8 +227,7 @@ aujourd'hui (`is_admin` vérifié par chaque route `/api/admin/*`). Un compte no
 
 ## 10. Livraisons
 
-1. **Notifications** : abonnement dans la borne, ligne dans « Mon compte », cibles de clic, icône, avis dans la borne
-   (mécanique générale, branchée sur un premier événement de test). Vérifiée sur le Pixel 9a.
+1. **Avis dans la borne** (révisé le 30/11, § 4) : avis stockés sur notre serveur, montrés une fois à la connexion.
 2. **Commander + menu d'administration** : recherche TMDB, plusieurs demandeurs, « Mes commandes », menu admin,
    « Accepter » qui ajoute et télécharge, notification à la fin de la préparation.
 3. **À voir plus tard.**
