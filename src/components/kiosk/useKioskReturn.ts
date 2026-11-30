@@ -41,6 +41,8 @@ async function copiesAfterReturn(tmdbId: number | undefined): Promise<string[] |
     const lines = copyLines({
       stock: film.rental_status.stock,
       returns: (film.rental_status.active_returns ?? []).map((r) => ({ atMs: parseServerDate(r.expires_at), mine: r.mine })),
+      // La K7 rendue a pu partir à la file : son exemplaire se dit « réservé », pas « disponible ».
+      holds: (film.rental_status.holds ?? []).map((h) => ({ atMs: parseServerDate(h.held_until), mine: h.mine })),
     });
     return lines?.map((c) => `n° ${c.n} · ${c.text}`);
   } catch {

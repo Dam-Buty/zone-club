@@ -1155,7 +1155,8 @@ test('FICHE (batterie du 25/11/2026): la bande-annonce se tait dès qu\'autre ch
 test('FICHE (batterie du 25/11/2026): un détail qui n\'arrive pas se dit, et se redemande', () => {
   const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
   assert.match(view, /setDetailFailed\(displayedId\)/, 'l\'échec est retenu, pour ce film');
-  assert.match(view, /\[displayedId, displayedTmdbId, detailRetry\]/, 'le détail est redemandé à la réouverture de la fiche');
+  // (01/12/2026 : `viewerId` s'y ajoute — les exemplaires et la réservation sont comptés pour ce visiteur.)
+  assert.match(view, /\[displayedId, displayedTmdbId, detailRetry, viewerId\]/, 'le détail est redemandé à la réouverture de la fiche');
   assert.match(view, /if \(!film\?\.rental_status\) throw/, 'une réponse sans contenu est un échec, pas une exception');
   const detail = readText(path.join(ROOT, 'src/components/kiosk/KioskDetail.tsx'));
   assert.match(detail, /if \(!detail\) return <Pending what=\{failed \? 'error' : 'loading'\} \/>;/, '« Chargement… » ne reste pas pour toujours');
@@ -1529,4 +1530,38 @@ test('Vague finale L3: la section se remonte par compte, aucun « 0 » parasite,
   assert.match(acc, /\{!!authUser\?\.is_admin && \(/);
   assert.match(KIOSK('KioskWatchlist.module.css'), /\.kWatchRemove\[aria-busy="true"\] \{[^}]*opacity: 0\.6/);
   assert.match(KIOSK('KioskBrowse.module.css'), /Hauteurs recopiées dans slateWatchGap \(kiosk-logic\.ts\) : les changer ensemble\./);
+});
+
+// ===== Réserver un film loué depuis la fiche (livraison 4, tâche 3) =====
+test('RÉSERVATION: « Réserver » en un appui, « Annuler ma réservation » après confirmation, puis la fiche se relit', () => {
+  const action = KIOSK('KioskAction.tsx');
+  const press = action.slice(action.indexOf('const press = async'), action.indexOf('return (', action.indexOf('const press = async')));
+  // Réserver est gratuit : un seul appui (règle du contrôleur), et le verrou ignore l'appui suivant.
+  assert.match(press, /if \(now === 'reserve'\) \{[\s\S]{0,200}void reserveNow\(\);/, 'réserver part en un appui');
+  // Annuler fait perdre la place : la confirmation d'abord, l'appel seulement dans son bouton principal.
+  const reserved = press.slice(press.indexOf("if (now === 'reserved')"));
+  assert.match(reserved, /title: RESERVATION_TEXTS\.annulerTitre,[\s\S]{0,80}body: RESERVATION_TEXTS\.annulerTexte,[\s\S]{0,80}label: RESERVATION_TEXTS\.annulerOui,[\s\S]{0,120}void cancelNow\(\);[\s\S]{0,120}label: RESERVATION_TEXTS\.annulerNon/, 'confirmation avant annulation');
+  assert.ok(!press.includes('reservations.cancel('), 'l\'appui n\'annule jamais lui-même');
+  const call = action.slice(action.indexOf('const reservationNow'), action.indexOf('const reserveNow'));
+  assert.ok(call.includes('reservationCall('), 'un seul appel à la fois (verrou testé)');
+  assert.ok(call.indexOf('onReservationChange()') !== -1 && call.indexOf('onReservationChange()') < call.indexOf("status === 'error'"), 'relecture du détail après l\'appel, réussi ou refusé');
+  assert.match(call, /title: result\.message/, 'le refus du serveur est montré tel quel');
+  assert.match(action, /RESERVATION_TEXTS\.okTitre, RESERVATION_TEXTS\.okTexte\(/, 'réservation enregistrée : le rang');
+  assert.match(action, /aria-busy=\{renting \|\| reserving\}/, 'appel en cours affiché');
+  assert.match(action, /action === 'reserved' && !renting \? resa\.kLongLabel/, '« Annuler ma réservation » un cran plus petit');
+  assert.match(KIOSK('KioskReservations.module.css'), /\.kLongLabel\.kLongLabel \{[^}]*font-size: calc\(var\(--k-btn-size\) \* 0\.85\);/, 'il garde ses marges dans le bouton');
+  assert.ok(!/\bdisabled\b/.test(action), 'aucun bouton grisé');
+  // Invité : la connexion, puis l'état se relit — pas de réservation partie toute seule sur un détail d'invité.
+  assert.match(press, /if \(afterLogin && \(now === 'reserve' \|\| now === 'reserved'\)\) return;/);
+  assert.match(press, /onRequestAuth\(\(\) => \{\s*void press\(true\);/);
+  const view = KIOSK('KioskView.tsx');
+  assert.equal((view.match(/<KioskAction [^>]*onReservationChange=\{refreshDetail\}/g) || []).length, 2, 'les deux boutons d\'action relisent le détail');
+  assert.match(view, /const refreshDetail = useCallback\(\(\) => setDetailRetry\(\(n\) => n \+ 1\), \[\]\);/);
+  assert.match(view, /\}, \[displayedId, displayedTmdbId, detailRetry, viewerId\]\);/, 'le détail se relit au changement de compte (exemplaires comptés pour CE visiteur)');
+  assert.match(view, /holds: \(film\.rental_status\.holds \?\? \[\]\)\.map\(\(h\) => \(\{ atMs: parseServerDate\(h\.held_until\), mine: h\.mine \}\)\),/);
+  assert.match(view, /myReservation: myReservationFrom\(film\.rental_status\.my_reservation\),/);
+  const detail = KIOSK('KioskDetail.tsx');
+  assert.match(detail, /reservationStatusLine\(detail\?\.myReservation \?\? null\)/, 'la ligne d\'état de la fiche');
+  assert.ok(detail.indexOf('{status && ') > detail.indexOf('styles.kCopiesTitle') && detail.indexOf('{status && ') < detail.indexOf('<ul className={styles.kCopies}>'), 'au-dessus des lignes d\'exemplaires');
+  assert.match(KIOSK('useKioskReturn.ts'), /holds: \(film\.rental_status\.holds \?\? \[\]\)\.map/, 'le message du retour voit aussi les exemplaires tenus');
 });

@@ -16,7 +16,9 @@ import {
   type DetailTab,
 } from './kiosk-logic';
 import { copyLines } from './kiosk-copies';
+import { reservationStatusLine } from './kiosk-reservation-logic';
 import styles from './KioskBrowse.module.css';
+import resa from './KioskReservations.module.css';
 
 // Fiche détaillée d'un film, ouverte d'un appui sur sa jaquette (Rusmir, 17/11/2026 : « une
 // nouvelle page où on conserve la jaquette, le bouton location ou le retour, et où on aura toute
@@ -272,6 +274,8 @@ export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, o
 
   const audience = typeof extras === 'object' ? audienceLabel(extras.certification) : null;
   const copies = copyLines(detail);
+  // Sa réservation, au-dessus des exemplaires : « Vous êtes 2e dans la file » ou « Réservé pour vous jusqu'au … ».
+  const status = reservationStatusLine(detail?.myReservation ?? null);
   const tabName = DETAIL_TABS.find((t) => t.id === tab)?.label ?? '';
 
   // Une rubrique plus longue que le cadre se signale par un triangle au coin bas du cadre, tant
@@ -328,6 +332,7 @@ export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, o
         {copies && (
           <div className={styles.kDetailAvail} role="group" aria-label="Exemplaires">
             <p className={styles.kCopiesTitle}>Exemplaires</p>
+            {status && <p className={resa.kResaState}>{status}</p>}
             <ul className={styles.kCopies}>
               {copies.map((c) => (
                 <li key={c.n} className={c.available ? styles.kCopyFree : styles.kCopyOut}>

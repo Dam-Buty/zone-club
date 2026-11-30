@@ -67,9 +67,25 @@ test('BORNE: décision du bouton d\'action, par ordre de priorité', () => {
   assert.equal(K.rentAction({ ...base, isRented: true }), 'watch');
   assert.equal(K.rentAction({ ...base, isAuthenticated: false }), 'login');
   assert.equal(K.rentAction({ ...base, isAvailable: false }), 'unavailable');
-  assert.equal(K.rentAction({ ...base, copiesLeft: 0 }), 'out-of-stock');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 0 }), 'reserve', 'toutes louées : le visiteur connecté peut réserver');
   assert.equal(K.rentAction({ ...base, credits: 1, cost: 2 }), 'insufficient');
   assert.equal(K.rentAction({ ...base, copiesLeft: null }), 'rent');
+});
+// Réservations (livraison 4, tâche 3) : « Réserver » remplace « Toutes louées » pour un visiteur connecté, « Annuler ma
+// réservation » quand il est en file ; une tenue se loue comme d'habitude. Le bouton suit `copiesLeft` (relecture de la
+// tâche 2) : une tenue sans exemplaire libre (stock baissé par l'admin) ne propose pas « Louer ».
+test('RÉSERVATION: le bouton d\'action d\'un film loué — réserver, annuler, louer sa tenue', () => {
+  const base = { isAuthenticated: true, isRented: false, isAvailable: true, playable: true, copiesLeft: 0, credits: 3, cost: 1, reservation: null };
+  assert.equal(K.rentAction(base), 'reserve');
+  assert.equal(K.rentAction({ ...base, reservation: 'en-file' }), 'reserved');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 1, reservation: 'tenue' }), 'rent', 'sa tenue se loue');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 1, reservation: 'tenue', credits: 0 }), 'insufficient');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 0, reservation: 'tenue' }), 'out-of-stock', 'tenue mais stock baissé : pas de « Louer »');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 1, reservation: 'en-file' }), 'rent', 'en tête de file avec une copie revenue : le serveur la lui donne à la location');
+  assert.equal(K.rentAction({ ...base, isAuthenticated: false }), 'login', 'un invité se connecte d\'abord');
+  assert.equal(K.rentAction({ ...base, isRented: true, reservation: 'en-file' }), 'watch');
+  assert.equal(K.rentAction({ ...base, playable: false }), 'unplayable', 'on ne réserve pas un film illisible');
+  assert.equal(K.rentAction({ ...base, isAvailable: false }), 'unavailable');
 });
 // Contrôle des fichiers (spec 2026-11-19-versions-et-erreurs-de-lecture, § 6) : un film dont plus aucune version n'est
 // lisible ne se loue pas, et la fiche le dit avant l'appui — à tout visiteur, connecté ou non (correctif 1 de la
@@ -267,6 +283,8 @@ test('BORNE: quand il n\'y a rien à payer, le bouton ne montre pas de prix', ()
   assert.deepEqual(K.actionLabel('unplayable', 2, false), { text: 'Indisponible', price: null });
   assert.deepEqual(K.actionLabel('out-of-stock', 2, false), { text: 'Toutes louées', price: null });
   assert.deepEqual(K.actionLabel('rent', 2, true), { text: 'Location…', price: null });
+  assert.deepEqual(K.actionLabel('reserve', 2, false), { text: 'Réserver', price: null }, 'réserver ne coûte rien');
+  assert.deepEqual(K.actionLabel('reserved', 2, false), { text: 'Annuler ma réservation', price: null });
 });
 
 // ===== Titre de la fiche : le plus grand corps qui tient =====

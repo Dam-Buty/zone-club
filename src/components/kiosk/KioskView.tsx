@@ -57,6 +57,7 @@ import {
 import { followView, viewingAngle, type EyeDirection } from './viewing-angle';
 import states from './KioskStates.module.css';
 import { useFilmTap, useLiftHold, useRentalEnd, useWaitingBonus } from './kiosk-hooks';
+import { myReservationFrom } from './kiosk-reservation-logic';
 import { useArrivalNotices } from './useArrivalNotices';
 import styles from './KioskView.module.css';
 
@@ -683,6 +684,8 @@ export function KioskView() {
   const [detailRetry, setDetailRetry] = useState(0);
   const displayedId = displayed?.id ?? null;
   const displayedTmdbId = displayed?.tmdb_id ?? null;
+  // Les exemplaires libres et la réservation sont comptés pour CE visiteur : le détail se relit au changement de compte.
+  const viewerId = authUser?.id ?? null;
   useEffect(() => {
     if (displayedId === null || displayedTmdbId === null) return;
     let cancelled = false;
@@ -700,6 +703,8 @@ export function KioskView() {
             copiesLeft: film.rental_status.available_copies,
             stock: film.rental_status.stock,
             returns: (film.rental_status.active_returns ?? []).map((r) => ({ atMs: parseServerDate(r.expires_at), mine: r.mine })),
+            holds: (film.rental_status.holds ?? []).map((h) => ({ atMs: parseServerDate(h.held_until), mine: h.mine })),
+            myReservation: myReservationFrom(film.rental_status.my_reservation),
             directors: (film.directors ?? []).map((d) => d.name),
             cast: (film.actors ?? []).map((a) => a.name),
             roles: (film.actors ?? []).map((a) => ({ name: a.name, character: a.character ?? '' })),
@@ -714,8 +719,10 @@ export function KioskView() {
     return () => {
       cancelled = true;
     };
-  }, [displayedId, displayedTmdbId, detailRetry]);
+  }, [displayedId, displayedTmdbId, detailRetry, viewerId]);
   const currentDetail = detail !== null && detail.filmId === displayedId ? detail.data : null;
+  // Après une réservation (ou son annulation), la fiche relit le détail : exemplaires, rang, tenue.
+  const refreshDetail = useCallback(() => setDetailRetry((n) => n + 1), []);
 
   const closeNotice = useCallback(() => setNotice(null), []);
   const rewind = useKioskRewind({ onNotice: setNotice });
@@ -1043,7 +1050,7 @@ export function KioskView() {
                       }}
                       onOpenDetail={openDetail}
                       actionSlot={(film) => (
-                        <KioskAction film={film} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} />
+                        <KioskAction film={film} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} onReservationChange={refreshDetail} />
                       )}
                       watchSlot={watchStar}
                     />
@@ -1067,7 +1074,7 @@ export function KioskView() {
                         setSelectedId(film.id);
                         setDetailTab('resume');
                       }}
-                      action={<KioskAction film={displayed} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} />}
+                      action={<KioskAction film={displayed} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} onReservationChange={refreshDetail} />}
                       watch={watchStar(displayed)}
                     />
                   </div>

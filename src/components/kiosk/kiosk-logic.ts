@@ -233,12 +233,27 @@ export function creditsLine(
 
 // ===== Bouton d'action =====
 
-export type RentAction = 'login' | 'watch' | 'unavailable' | 'unplayable' | 'out-of-stock' | 'insufficient' | 'rent';
+export type RentAction =
+  | 'login'
+  | 'watch'
+  | 'unavailable'
+  | 'unplayable'
+  | 'out-of-stock'
+  | 'reserve'
+  | 'reserved'
+  | 'insufficient'
+  | 'rent';
 
 /**
  * Ce que fait le bouton d'action de la fiche, par ordre de priorité. `copiesLeft` vaut `null` tant que le stock est
  * inconnu ; `playable` : le film a au moins une version lisible (`has_vf` / `has_vo` de la fiche, spec 2026-11-19 § 6).
  * Un film qui ne se loue pas le dit avant la connexion : un invité n'est pas envoyé s'inscrire pour rien.
+ *
+ * Réservations (spec 2026-11-30, § 8) : sans exemplaire libre POUR LUI (`copiesLeft`, compté par le serveur pour ce
+ * visiteur), un visiteur connecté réserve (`reserve`) ou, déjà en file, peut annuler (`reserved`). Le bouton suit
+ * `copiesLeft` et non la seule réservation : une tenue se loue comme d'habitude, mais une tenue sans exemplaire libre
+ * (stock baissé depuis par l'admin) reste « Toutes louées » ; en tête de file avec une copie revenue, il loue (le
+ * serveur avance la file avant la location et la lui donne). `out-of-stock` ne sert plus qu'à ce cas.
  */
 export function rentAction(i: {
   isAuthenticated: boolean;
@@ -248,12 +263,18 @@ export function rentAction(i: {
   copiesLeft: number | null;
   credits: number;
   cost: number;
+  /** Sa réservation pour ce film ; `null` sans réservation ou tant que le détail est inconnu. */
+  reservation?: 'en-file' | 'tenue' | null;
 }): RentAction {
   if (i.isRented) return 'watch';
   if (!i.isAvailable) return 'unavailable';
   if (!i.playable) return 'unplayable';
   if (!i.isAuthenticated) return 'login';
-  if (i.copiesLeft !== null && i.copiesLeft <= 0) return 'out-of-stock';
+  if (i.copiesLeft !== null && i.copiesLeft <= 0) {
+    if (i.reservation === 'en-file') return 'reserved';
+    if (i.reservation === 'tenue') return 'out-of-stock';
+    return 'reserve';
+  }
   if (i.credits < i.cost) return 'insufficient';
   return 'rent';
 }
@@ -268,6 +289,10 @@ export function actionLabel(action: RentAction, cost: number, renting: boolean):
   if (action === 'watch') return { text: 'Regarder', price: null };
   if (action === 'unavailable' || action === 'unplayable') return { text: 'Indisponible', price: null };
   if (action === 'out-of-stock') return { text: 'Toutes louées', price: null };
+  // Réserver ne coûte rien : pas de prix. Mêmes mots que RESERVATION_TEXTS.reserver / .annuler (kiosk-reservation-logic,
+  // qui importe ce module : écrits ici pour ne pas boucler ; un test vérifie qu'ils restent égaux).
+  if (action === 'reserve') return { text: 'Réserver', price: null };
+  if (action === 'reserved') return { text: 'Annuler ma réservation', price: null };
   return { text: 'Louer', price: creditsLabel(cost) };
 }
 
