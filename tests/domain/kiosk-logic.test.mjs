@@ -194,6 +194,14 @@ test('BORNE: le geste retour agit dans la borne et ne la quitte jamais', () => {
     assert.ok(allowed.has(K.kioskBackAction(s2)), JSON.stringify(s2));
   }
 });
+test('COMMANDE BORNE: le geste retour ferme l\'écran de commande et ramène à la recherche', () => {
+  const base = { playerOpen: false, noticeOpen: false, noticeClosable: true, authOpen: false, phrasePending: false, searchOpen: false };
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: true }), 'close-order');
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: true, noticeOpen: true }), 'close-notice', 'la confirmation d\'abord');
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: true, authOpen: true }), 'cancel-auth', 'la connexion est au-dessus de la commande');
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: true, playerOpen: true }), 'close-player');
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: false }), 'none');
+});
 test('BORNE: sur un téléphone en paysage, la borne ne s\'affiche pas', () => {
   const phone = { coarsePointer: true, landscape: true, shortSide: 390 };
   assert.equal(K.hidesKioskInLandscape(phone), true);

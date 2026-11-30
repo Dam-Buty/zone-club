@@ -24,6 +24,7 @@ import { MOBILE_RETURN, PC_RETURN, useReturnFilm } from './useReturnFilm';
 import { useKioskRewind } from './useKioskRewind';
 import { KioskReview } from './KioskReview';
 import { KioskNotice, type KioskNoticeSpec } from './KioskNotice';
+import { KioskOrder } from './KioskOrder';
 import { KioskSearch } from './KioskSearch';
 import { KioskWelcome } from './KioskWelcome';
 import {
@@ -311,7 +312,8 @@ export function KioskView() {
   // encore touchée ; un appui ouvre le catalogue. Il ne revient pas tant que la borne reste montée.
   const [welcome, setWelcome] = useState(true);
 
-  const [mode, setMode] = useState<'browse' | 'search'>('browse');
+  // 'order' : « Commander un film », ouvert depuis la recherche (livraison 2, tâche 4).
+  const [mode, setMode] = useState<'browse' | 'search' | 'order'>('browse');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   // Fiche détaillée du film affiché, ouverte d'un appui sur sa jaquette, et sa rubrique.
   const [detailOpen, setDetailOpen] = useState(false);
@@ -631,6 +633,19 @@ export function KioskView() {
   // parcours est remonté (clé) pour repartir de cet onglet, bande au début.
   const [browse, setBrowse] = useState<{ key: number; tab?: KioskTab }>({ key: 0 });
   const closeSearch = useCallback(() => setMode('browse'), []);
+  // Le texte tapé passe de la recherche à la commande et revient avec elle. La commande l'écrit à chaque frappe dans
+  // une référence (sans rendre la borne) ; il n'est lu qu'au retour.
+  const [searchQuery, setSearchQuery] = useState('');
+  const orderTypedRef = useRef('');
+  const openOrder = (query: string) => {
+    setSearchQuery(query);
+    orderTypedRef.current = query;
+    setMode('order');
+  };
+  const closeOrder = () => {
+    setSearchQuery(orderTypedRef.current);
+    setMode('search');
+  };
   const pickFromSearch = (film: Film) => {
     setSelectedId(film.id);
     setBrowse((current) => ({ key: current.key + 1, tab: film.aisle ?? 'tous' }));
@@ -771,7 +786,7 @@ export function KioskView() {
   });
   // Les avis de l'arrivée (commande arrivée, film réservé revenu) : après la proposition, quand aucun message n'est ouvert.
   useArrivalNotices({
-    active: atRest && returnSettled && notice === null && total > 0 && !detailOpen && !accountOpen && mode !== 'search',
+    active: atRest && returnSettled && notice === null && total > 0 && !detailOpen && !accountOpen && mode !== 'search' && mode !== 'order',
     onNotice: setNotice,
     onOpenFilm: (film) => { setSelectedId(film.id); setMode('browse'); openDetail(); },
     films: catalogue,
@@ -811,6 +826,7 @@ export function KioskView() {
       authOpen,
       phrasePending: pendingPhrase !== null,
       searchOpen: mode === 'search',
+      orderOpen: mode === 'order',
       detailOpen,
       trailerOpen: detailOpen && detailTab === 'bande-annonce',
     });
@@ -830,6 +846,7 @@ export function KioskView() {
     else if (action === 'cancel-auth') cancelAuth();
     else if (action === 'close-trailer') setDetailTab('resume');
     else if (action === 'close-detail') closeDetail();
+    else if (action === 'close-order') closeOrder();
     else if (action === 'close-search') closeSearch();
     else if (overlay === null && !authVisible && !busy) setQuitHintTick((tick) => tick + 1);
   };
@@ -973,7 +990,7 @@ export function KioskView() {
                 {/* Sous la fiche détaillée, le parcours reste monté (rayon, page, position de la bande) mais caché. */}
                 <div
                   className={styles.kPane}
-                  inert={welcome || overlay !== null || busy || authVisible || mode === 'search' || detailOpen || accountOpen}
+                  inert={welcome || overlay !== null || busy || authVisible || mode === 'search' || mode === 'order' || detailOpen || accountOpen}
                   style={detailOpen ? { visibility: 'hidden' } : undefined}
                 >
                   {catalog === 'loading' && (
@@ -989,7 +1006,10 @@ export function KioskView() {
                       versions={currentDetail ? { vf: currentDetail.vf, vo: currentDetail.vo } : null}
                       credits={currentDetail ? creditsLine(currentDetail.directors, currentDetail.cast) : null}
                       onSelect={(film) => setSelectedId(film.id)}
-                      onSearch={() => setMode('search')}
+                      onSearch={() => {
+                        setSearchQuery('');
+                        setMode('search');
+                      }}
                       onOpenDetail={openDetail}
                       actionSlot={(film) => (
                         <KioskAction film={film} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} />
@@ -1068,7 +1088,27 @@ export function KioskView() {
 
                 {mode === 'search' && catalog === 'ready' && (
                   <div className={styles.kLayer} inert={overlay !== null || busy || authVisible}>
-                    <KioskSearch films={catalogue} onPick={pickFromSearch} onBack={closeSearch} />
+                    <KioskSearch films={catalogue} initialQuery={searchQuery} onPick={pickFromSearch} onBack={closeSearch} onOrder={openOrder} />
+                  </div>
+                )}
+
+                {mode === 'order' && catalog === 'ready' && (
+                  <div className={styles.kLayer} inert={overlay !== null || busy || authVisible}>
+                    <KioskOrder
+                      films={catalogue}
+                      initialQuery={searchQuery}
+                      onQueryChange={(q) => { orderTypedRef.current = q; }}
+                      onBack={closeOrder}
+                      onNotice={setNotice}
+                      onRequestAuth={requestAuth}
+                      onOpenFilm={(filmId) => {
+                        // Arrivé entre-temps et absent du catalogue de la borne : il est relu, la fiche le trouvera.
+                        if (!catalogue.some((f) => f.id === filmId)) requestCatalog();
+                        setSelectedId(filmId);
+                        setMode('browse');
+                        openDetail();
+                      }}
+                    />
                   </div>
                 )}
 

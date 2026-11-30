@@ -503,6 +503,7 @@ export type KioskBackAction =
   | 'cancel-auth'
   | 'close-trailer'
   | 'close-detail'
+  | 'close-order'
   | 'close-search';
 
 /**
@@ -540,6 +541,8 @@ export function kioskBackAction(s: {
   reviewOpen?: boolean;
   /** La liste « Version préférée » remplace le contenu de « Mon compte » : le geste ramène au compte. */
   prefOpen?: boolean;
+  /** L'écran « Commander un film », ouvert depuis la recherche : le geste ramène à la recherche. */
+  orderOpen?: boolean;
 }): KioskBackAction {
   if (s.playerOpen) return 'close-player';
   if (s.filmPlaying) return 'skip-film';
@@ -554,6 +557,7 @@ export function kioskBackAction(s: {
   if (s.phrasePending) return 'none';
   if (s.authOpen) return 'cancel-auth';
   if (s.detailOpen) return s.trailerOpen ? 'close-trailer' : 'close-detail';
+  if (s.orderOpen) return 'close-order';
   if (s.searchOpen) return 'close-search';
   return 'none';
 }

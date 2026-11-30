@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as O from '../../src/components/kiosk/kiosk-orders-logic.ts';
+
+// Livraison 2, tâche 4 : commander un film absent depuis la recherche de la borne.
+
+const row = (o = {}) => ({ available: false, filmId: null, requested: false, mine: false, ...o });
+
+test('COMMANDE BORNE: le bouton de chaque résultat suit son état', () => {
+  assert.equal(O.orderRowAction(row({ available: true, filmId: 12 })), 'voir', 'au catalogue et visible : sa fiche');
+  assert.equal(O.orderRowAction(row({ requested: true, mine: true })), 'commande', 'déjà commandé par ce compte : une étiquette');
+  assert.equal(O.orderRowAction(row({ requested: true })), 'rejoindre', 'commandé par un autre : me prévenir aussi');
+  assert.equal(O.orderRowAction(row()), 'commander', 'inconnu du vidéoclub : commander');
+});
+
+test('COMMANDE BORNE: les cas mêlés suivent l\'ordre du serveur (disponible, puis déjà demandeur)', () => {
+  assert.equal(O.orderRowAction(row({ available: true, filmId: 12, requested: true, mine: true })), 'voir', 'arrivé : la fiche, plus l\'étiquette');
+  assert.equal(O.orderRowAction(row({ filmId: 12 })), 'rejoindre', 'au catalogue mais pas encore visible : sa préparation se rejoint');
+  assert.equal(O.orderRowAction(row({ filmId: 12, requested: true, mine: true })), 'commande');
+  assert.equal(O.orderRowAction(row({ available: true, filmId: null })), 'commander', 'sans film retrouvé, pas de fiche à ouvrir');
+});
+
+test('COMMANDE BORNE: les textes, mot pour mot', () => {
+  assert.deepEqual(O.ORDER_TEXTS, {
+    titre: 'Commander un film',
+    aide: 'Tapez le titre du film que vous voulez voir arriver au vidéoclub.',
+    recherche: 'Recherche…',
+    aucun: 'Aucun film trouvé pour « {q} ».',
+    erreur: 'La recherche ne répond pas. Réessayez dans un instant.',
+    voir: 'Voir la fiche',
+    commande: 'Déjà commandé par vous',
+    rejoindre: 'Déjà commandé — me prévenir aussi',
+    commander: 'Commander',
+    confirmerTitre: 'Commander « {titre} » ?',
+    confirmerTexte: 'Le vidéoclub va le chercher. Vous serez prévenu ici, dans la borne, quand il sera arrivé. La commande ne coûte aucun crédit.',
+    okTitre: 'C\'est noté',
+    okTexte: 'Vous serez prévenu ici, dans la borne, quand « {titre} » sera arrivé.',
+    limite: 'Vous avez déjà 5 commandes en attente. Attendez qu\'une arrive avant d\'en passer une autre.',
+    echec: 'La commande n\'est pas partie. Réessayez dans un instant.',
+  });
+  assert.equal(O.orderText('aucun', { q: 'Alien' }), 'Aucun film trouvé pour « Alien ».');
+  assert.equal(O.orderText('confirmerTitre', { titre: 'Alien' }), 'Commander « Alien » ?');
+  assert.equal(O.orderText('okTexte', { titre: 'Alien' }), 'Vous serez prévenu ici, dans la borne, quand « Alien » sera arrivé.');
+  assert.equal(O.orderText('confirmerTitre', { titre: 'Le {q} mystère' }), 'Commander « Le {q} mystère » ?', 'un titre n\'est pas relu comme un modèle');
+});
+
+test('COMMANDE BORNE: l\'état d\'un résultat — le suivi du serveur, sinon le catalogue de la borne', () => {
+  const lookup = { filmId: null, available: false, requested: true, mine: false };
+  assert.deepEqual(O.orderRowState(lookup, null, false), lookup, 'le suivi du serveur fait foi');
+  assert.deepEqual(O.orderRowState(lookup, null, true), { ...lookup, mine: true }, 'commandé ici : à moi, sans attendre un nouveau suivi');
+  assert.deepEqual(O.orderRowState(undefined, null, false), row(), 'rien de connu : commander');
+  assert.deepEqual(O.orderRowState(undefined, { filmId: 7, available: true }, false), row({ available: true, filmId: 7 }), 'sans suivi (pas connecté) : le catalogue de la borne');
+  assert.deepEqual(O.orderRowState(undefined, { filmId: 7, available: false }, false), row({ filmId: 7 }), 'au catalogue, pas encore visible');
+  assert.deepEqual(O.orderRowState(undefined, null, true), row({ requested: true, mine: true }));
+});
+
+test('COMMANDE BORNE: chaque refus du serveur a sa suite', () => {
+  const err = (status, code, filmId) => Object.assign(new Error('x'), { status, code, filmId });
+  assert.deepEqual(O.orderFailure(err(409, 'in-catalogue', 42)), { kind: 'open-film', filmId: 42 });
+  assert.deepEqual(O.orderFailure(err(409, 'already-mine')), { kind: 'mine' });
+  assert.deepEqual(O.orderFailure(err(429, 'limit')), { kind: 'limit' });
+  assert.deepEqual(O.orderFailure(err(401)), { kind: 'auth' }, 'session expirée : la connexion est redemandée');
+  assert.deepEqual(O.orderFailure(err(409, 'in-catalogue')), { kind: 'echec' }, 'sans film, rien à ouvrir');
+  assert.deepEqual(O.orderFailure(err(500)), { kind: 'echec' });
+  assert.deepEqual(O.orderFailure(new Error('Connexion au serveur impossible.')), { kind: 'echec' }, 'panne de liaison');
+  assert.deepEqual(O.orderFailure(null), { kind: 'echec' });
+});
+
+test('COMMANDE BORNE: la recherche TMDB attend 400 ms et garde 6 résultats', () => {
+  assert.equal(O.ORDER_SEARCH_DEBOUNCE_MS, 400);
+  assert.equal(O.ORDER_MAX_RESULTS, 6);
+});

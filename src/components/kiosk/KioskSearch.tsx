@@ -7,19 +7,24 @@ import styles from './KioskPanels.module.css';
 
 // Recherche par titre : la même recherche que le Minitel (insensible à la casse et aux accents,
 // dix résultats au plus), recalculée à chaque frappe. Le champ est en haut de l'écran, hors de
-// portée du clavier virtuel.
+// portée du clavier virtuel. Sous les résultats (ou sous la phrase qui dit qu'il n'y en a pas), « Il n'y est pas ? Le
+// commander » ouvre l'écran de commande avec le texte tapé.
 
 interface KioskSearchProps {
   /** Tout le catalogue, sans doublon. */
   films: Film[];
+  /** Le texte du champ à l'ouverture : celui d'avant l'écran de commande, quand on en revient. */
+  initialQuery?: string;
   onPick: (film: Film) => void;
   onBack: () => void;
+  /** « Il n'y est pas ? Le commander » : l'écran de commande, avec le texte tapé. */
+  onOrder: (query: string) => void;
 }
 
-export function KioskSearch({ films, onPick, onBack }: KioskSearchProps) {
+export function KioskSearch({ films, initialQuery = '', onPick, onBack, onOrder }: KioskSearchProps) {
   const fieldId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const results = useMemo(() => searchFilms(films, query), [films, query]);
   const typed = query.trim();
 
@@ -73,6 +78,11 @@ export function KioskSearch({ films, onPick, onBack }: KioskSearchProps) {
             </span>
           </button>
         ))}
+        {typed !== '' && (
+          <button type="button" className={`${styles.kNoticeBtn} ${styles.kOrderLink}`} onClick={() => onOrder(typed)}>
+            Il n'y est pas ? Le commander
+          </button>
+        )}
       </div>
     </div>
   );

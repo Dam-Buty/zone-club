@@ -1220,3 +1220,45 @@ test("BORNE: l'avis à l'arrivée ne s'ouvre pas par-dessus la recherche", () =>
   assert.ok(i > 0);
   assert.match(src.slice(i, i + 300), /mode !== 'search'/);
 });
+
+// ===== Livraison 2, tâche 4 : commander un film absent depuis la recherche =====
+test('COMMANDE BORNE: la recherche du catalogue propose de commander, sous les résultats comme sans résultat', () => {
+  const src = readText(path.join(ROOT, 'src/components/kiosk/KioskSearch.tsx'));
+  assert.ok(src.includes("Il n'y est pas ? Le commander"), 'le bouton, mot pour mot');
+  assert.ok(src.includes('Aucun film ne correspond à « {typed} ».'), 'la phrase sans résultat reste');
+  const empty = src.indexOf('Aucun film ne correspond');
+  const rows = src.indexOf('results.map(');
+  const link = src.lastIndexOf("Il n'y est pas ? Le commander"); // la dernière : le bouton, après le commentaire d'en-tête
+  assert.ok(empty > 0 && rows > empty && link > rows, 'après la phrase et après les résultats');
+  assert.match(src, /onOrder\(/, 'il ouvre la commande avec le texte tapé');
+  assert.ok(!/\bdisabled(=|\s*$|\s*\/?>)/m.test(src), 'pas d\'attribut disabled');
+});
+test('COMMANDE BORNE: KioskOrder est monté en mode « order », et le geste retour le connaît', () => {
+  const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
+  assert.match(view, /useState<'browse' \| 'search' \| 'order'>/, 'le mode de commande existe');
+  assert.match(view, /mode === 'order' && catalog === 'ready' && \(/, 'KioskOrder monté en mode « order »');
+  assert.ok(view.includes('<KioskOrder'), 'KioskOrder est rendu');
+  assert.match(view, /onRequestAuth=\{requestAuth\}/, 'la demande de connexion habituelle');
+  const back = view.slice(view.indexOf('const action = kioskBackAction({'), view.indexOf('});', view.indexOf('const action = kioskBackAction({')));
+  assert.match(back, /orderOpen: mode === 'order'/, 'kioskBackAction sait que la commande est ouverte');
+  assert.match(view, /action === 'close-order'\) closeOrder\(\)/, 'le geste ramène à la recherche');
+  assert.match(view, /inert=\{welcome \|\| overlay !== null \|\| busy \|\| authVisible \|\| mode === 'search' \|\| mode === 'order'/, 'le parcours est inerte sous la commande');
+  const arrival = view.slice(view.indexOf('useArrivalNotices({'), view.indexOf('useArrivalNotices({') + 300);
+  assert.match(arrival, /mode !== 'order'/, 'pas d\'avis à l\'arrivée par-dessus la commande');
+});
+test('COMMANDE BORNE: KioskOrder cherche sur TMDB, suit les commandes et ne désactive aucun bouton', () => {
+  const src = readText(path.join(ROOT, 'src/components/kiosk/KioskOrder.tsx'));
+  assert.ok(src.includes('tmdb.search('), 'la recherche TMDB, comme le Minitel');
+  assert.ok(src.includes('ORDER_SEARCH_DEBOUNCE_MS'), 'attente après la frappe');
+  assert.ok(src.includes('.slice(0, ORDER_MAX_RESULTS)'), '6 résultats au plus');
+  assert.ok(src.includes('api.filmRequests.lookup('), 'état de chaque résultat');
+  assert.ok(src.includes('api.filmRequests.order('), 'la commande part');
+  assert.ok(src.includes('orderRowAction('), 'le bouton suit la table testée');
+  assert.ok(src.includes('orderFailure('), 'les refus suivent la table testée');
+  assert.ok(src.includes('onRequestAuth('), 'non connecté : la connexion de la borne');
+  assert.ok(!/\bdisabled(=|\s*$|\s*\/?>)/m.test(src), 'pas d\'attribut disabled');
+  assert.match(src, /sendingRef\.current/, 'un appui pendant l\'envoi est ignoré');
+  const css = readText(path.join(ROOT, 'src/components/kiosk/KioskPanels.module.css'));
+  assert.match(css, /\.kNoticeBtn\.kOrderBtn \{[^}]*min-height: max\(48px,/, 'boutons des résultats : 48 px au moins');
+  assert.match(css, /\.kNoticeBtn\.kOrderLink \{[^}]*min-height: max\(48px,/, 'bouton « Le commander » : 48 px au moins');
+});
