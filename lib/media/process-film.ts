@@ -2,6 +2,7 @@ import { join } from 'path'
 import { mkdir, copyFile, rm, access, stat } from 'fs/promises'
 import { db } from '../db'
 import { getFilmById, updateFilmMedia } from '../films'
+import { notifyRequestersOfFilm } from '../requests'
 import { getMovieStatus, setMonitored, rejectCurrentRelease } from '../radarr'
 import { probeStreams } from './probe'
 import { identifyTracks } from './identify-tracks'
@@ -420,6 +421,12 @@ export async function processFilm(filmId: number): Promise<void> {
             ...subCols,
         })
         db.prepare('UPDATE films SET is_available = 1 WHERE id = ?').run(filmId)
+        // Les demandeurs de ce film sont prévenus ; un avis raté ne doit pas faire échouer le traitement.
+        try {
+            notifyRequestersOfFilm(filmId)
+        } catch (err) {
+            console.warn('[commandes] avis non créés', err instanceof Error ? err.message : String(err))
+        }
         setStatus(filmId, 'done', 100)
         log('OK → dispo dans le videoclub')
 
