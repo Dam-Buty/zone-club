@@ -518,8 +518,8 @@ export const me = {
     return request(`/api/me/notices/${id}/seen`, { method: 'POST' });
   },
 
-  // Un avis d'essai (un par minute) : prouve que la notification arrive sur cet appareil.
-  async sendTestNotice(): Promise<{ ok: boolean }> {
+  // Un avis d'essai (un par minute) : `sent` = nombre d'appareils atteints (0 : rien n'est parti).
+  async sendTestNotice(): Promise<{ ok: boolean; sent: number }> {
     return request('/api/me/notices/test', { method: 'POST' });
   },
 

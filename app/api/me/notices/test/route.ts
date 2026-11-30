@@ -14,11 +14,11 @@ export async function POST() {
   if (checkRateLimit(`notice-test:${user.id}`, 1, 60_000) !== null)
     return NextResponse.json({ error: "Un essai par minute." }, { status: 429 });
 
-  await notify(user.id, {
+  const { sent } = await notify(user.id, {
     kind: "essai",
     filmId: null,
     title: "Zone Club",
     body: "Notification d'essai : tout fonctionne sur cet appareil.",
   });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, sent });
 }

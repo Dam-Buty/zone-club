@@ -61,8 +61,9 @@ test('AVIS: plus de 30 jours ne se montrent plus', () => {
 
 test("AVIS: notify sans clés VAPID crée l'avis et ne lève rien", async () => {
   const u = user();
-  const n = await N.notify(u, { kind: 'essai', filmId: null, title: 'Essai', body: 'Ça marche' });
+  const { notice: n, sent } = await N.notify(u, { kind: 'essai', filmId: null, title: 'Essai', body: 'Ça marche' });
   assert.deepEqual(N.listUnseenNotices(u).map((x) => x.id), [n.id]);
+  assert.equal(sent, 0, 'sans clés VAPID, rien ne part');
 });
 
 test('PUSH: désabonnement limité au compte', () => {

@@ -201,6 +201,8 @@ export const NOTIF_LABELS = { activer: 'Activer', desactiver: 'Désactiver', ess
 
 export const NOTIF_MESSAGES = {
   testSent: 'Essai envoyé : la notification arrive dans quelques secondes.',
+  // L'essai est parti du serveur mais aucun appareil ne l'a reçu (aucun abonnement, ou abonnement refusé).
+  testNone: "Aucun appareil n'a reçu l'essai. Désactivez puis réactivez les notifications, puis réessayez.",
   testLimited: 'Un essai par minute.',
   // Tout autre échec de l'essai (réseau, serveur, session) : jamais un appui sans réponse.
   testFailed: "L'essai n'est pas parti. Réessayez dans un instant.",
@@ -218,7 +220,7 @@ export const NOTICE_LABELS = { voir: 'Voir la fiche', later: 'Plus tard', fermer
  */
 export function noticeView(n: ApiNotice, filmInCatalogue: boolean): { title: string; body: string; primary: 'voir' | 'fermer'; secondary: boolean } {
   if (n.kind === 'essai') {
-    return { title: "Notification d'essai", body: "Elle est bien arrivée. Cet avis ne s'affiche qu'une fois.", primary: 'fermer', secondary: false };
+    return { title: "Notification d'essai", body: "Si la notification est arrivée sur votre téléphone, tout fonctionne. Cet avis ne s'affiche qu'une fois.", primary: 'fermer', secondary: false };
   }
   const voir = n.filmId !== null && filmInCatalogue;
   return { title: n.title, body: n.body, primary: voir ? 'voir' : 'fermer', secondary: voir };

@@ -158,8 +158,8 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
     try {
       if (what === 'essai') {
         try {
-          await me.sendTestNotice();
-          setNotifMsg(NOTIF_MESSAGES.testSent);
+          const { sent } = await me.sendTestNotice();
+          setNotifMsg(sent > 0 ? NOTIF_MESSAGES.testSent : NOTIF_MESSAGES.testNone);
         } catch (e) {
           setNotifMsg(e instanceof ApiError && e.status === 429 ? NOTIF_MESSAGES.testLimited : NOTIF_MESSAGES.testFailed);
         }

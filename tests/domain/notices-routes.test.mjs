@@ -30,6 +30,17 @@ test("ROUTES AVIS: l'essai est limité à un par minute", () => {
   assert.match(src, /status:\s*429/);
 });
 
+test("ROUTES AVIS: l'essai rend le nombre d'envois réussis", () => {
+  assert.match(read('app/api/me/notices/test/route.ts'), /\{ ok: true, sent \}/);
+  assert.match(read('src/api/index.ts'), /sendTestNotice\(\): Promise<\{ ok: boolean; sent: number \}>/);
+  assert.match(read('lib/push.ts'), /Promise<number>/);
+  assert.match(read('lib/push.ts'), /\[push\] envoi refusé/);
+  assert.match(read('lib/push.ts'), /\[push\] clés VAPID absentes : aucune notification ne partira/);
+  assert.match(read('instrumentation.ts'), /warnIfVapidMissing\(\)/);
+  const env = read('.env.example');
+  for (const k of ['VAPID_PUBLIC_KEY=', 'VAPID_PRIVATE_KEY=', 'NEXT_PUBLIC_VAPID_PUBLIC_KEY=', 'VAPID_SUBJECT=']) assert.ok(env.includes(k), k);
+});
+
 test('ROUTES AVIS: le désabonnement passe par removePushSubscription', () => {
   const src = read('app/api/push-subscribe/route.ts');
   assert.match(src, /export async function DELETE/);

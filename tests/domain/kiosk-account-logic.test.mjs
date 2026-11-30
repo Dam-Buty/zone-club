@@ -166,7 +166,7 @@ const avis = (o = {}) => ({ id: 1, kind: 'commande_disponible', filmId: 7, title
 test('AVIS BORNE: essai', () => {
   assert.deepEqual(K.noticeView(avis({ kind: 'essai', filmId: null }), false), {
     title: "Notification d'essai",
-    body: 'Elle est bien arrivée. Cet avis ne s\'affiche qu\'une fois.',
+    body: "Si la notification est arrivée sur votre téléphone, tout fonctionne. Cet avis ne s'affiche qu'une fois.",
     primary: 'fermer',
     secondary: false,
   });
@@ -182,4 +182,12 @@ test('AVIS BORNE: film au catalogue → Voir la fiche / Plus tard', () => {
 test('AVIS BORNE: film absent → Fermer', () => {
   assert.deepEqual(K.noticeView(avis(), false), { title: 'Alien est arrivé', body: 'Il est au catalogue.', primary: 'fermer', secondary: false });
   assert.equal(K.noticeView(avis({ filmId: null }), true).primary, 'fermer');
+});
+
+test("ESSAI: l'avis d'essai et le message « aucun appareil »", () => {
+  assert.equal(K.NOTIF_MESSAGES.testNone, "Aucun appareil n'a reçu l'essai. Désactivez puis réactivez les notifications, puis réessayez.");
+  const v = K.noticeView({ id: 1, kind: 'essai', filmId: null, title: 'Zone Club', body: 'x', createdAt: '2026-11-30 10:00:00' }, false);
+  assert.equal(v.title, "Notification d'essai");
+  assert.equal(v.body, "Si la notification est arrivée sur votre téléphone, tout fonctionne. Cet avis ne s'affiche qu'une fois.");
+  assert.equal(v.primary, 'fermer');
 });

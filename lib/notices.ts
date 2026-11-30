@@ -77,11 +77,15 @@ export function markNoticeSeen(userId: number, noticeId: number): boolean {
   );
 }
 
-/** Crée l'avis puis tente la notification push ; un échec d'envoi ne fait pas échouer l'appel. */
-export async function notify(userId: number, n: NewNotice): Promise<Notice> {
+/**
+ * Crée l'avis puis tente la notification push ; un échec d'envoi ne fait pas échouer l'appel.
+ * `sent` : le nombre d'appareils auxquels la notification est partie (0 si rien n'est parti).
+ */
+export async function notify(userId: number, n: NewNotice): Promise<{ notice: Notice; sent: number }> {
   const notice = createNotice(userId, n);
+  let sent = 0;
   try {
-    await sendPushNotification(userId, {
+    sent = await sendPushNotification(userId, {
       title: n.title,
       body: n.body,
       data: { kind: n.kind, filmId: n.filmId, noticeId: notice.id },
@@ -89,5 +93,5 @@ export async function notify(userId: number, n: NewNotice): Promise<Notice> {
   } catch {
     /* l'avis existe ; le push est un bonus */
   }
-  return notice;
+  return { notice, sent };
 }
