@@ -33,7 +33,5 @@ export async function register() {
         recoverMediaPipeline();
         const { startCastSessionChecker } = await import('./lib/cast-session-checker');
         startCastSessionChecker();
-        const { warnIfVapidMissing } = await import('./lib/push');
-        warnIfVapidMissing();
     }
 }

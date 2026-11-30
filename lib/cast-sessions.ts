@@ -86,15 +86,9 @@ export function completeDueCastSessionsFor(userId: number): number {
   return completeDueCastSessions(db, userId, { completeCastRental });
 }
 
-export function getExpiredUnnotifiedSessions(): (CastSession & {
+export function getFinishedCastSessions(): (CastSession & {
   film_title: string;
 })[] {
   // La requête vit dans cast-completion.ts, testée sur une base en mémoire (comparaison de dates normalisée).
   return findFinishedCastSessions(db) as (CastSession & { film_title: string })[];
-}
-
-export function markSessionNotified(sessionId: number): void {
-  db.prepare("UPDATE cast_sessions SET notified = 1 WHERE id = ?").run(
-    sessionId,
-  );
 }

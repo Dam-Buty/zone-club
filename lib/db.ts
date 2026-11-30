@@ -281,23 +281,8 @@ try {
   );
 } catch { /* idempotent: column/index already exists */ }
 
-// Push subscriptions table (Web Push notifications)
-try {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS push_subscriptions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL,
-      endpoint TEXT NOT NULL UNIQUE,
-      p256dh TEXT NOT NULL,
-      auth TEXT NOT NULL,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    )
-  `);
-  db.exec(
-    "CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)",
-  );
-} catch { /* idempotent: column/index already exists */ }
+// La table push_subscriptions (Web Push) n'est plus créée depuis le 30/11/2026 : aucune notification ne passe par
+// les serveurs de Google, d'Apple ou de Mozilla. Une base qui l'a déjà la garde, inutilisée (pas de migration destructive).
 
 // Avis de la borne (commande disponible, refusée, réservation prête…) : montrés une fois, vus sur tous les appareils
 try {

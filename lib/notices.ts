@@ -1,8 +1,6 @@
 import { db } from "./db";
-import { sendPushNotification } from "./push";
 
 export type NoticeKind =
-  | "essai"
   | "commande-dispo"
   | "commande-refusee"
   | "reservation-prete";
@@ -78,20 +76,9 @@ export function markNoticeSeen(userId: number, noticeId: number): boolean {
 }
 
 /**
- * Crée l'avis puis tente la notification push ; un échec d'envoi ne fait pas échouer l'appel.
- * `sent` : le nombre d'appareils auxquels la notification est partie (0 si rien n'est parti).
+ * Prévient le visiteur : l'avis est rangé sur notre serveur et la borne le montre une fois, à sa prochaine
+ * connexion. Rien ne passe par un service tiers (décision du 30/11/2026 : pas de notification push).
  */
-export async function notify(userId: number, n: NewNotice): Promise<{ notice: Notice; sent: number }> {
-  const notice = createNotice(userId, n);
-  let sent = 0;
-  try {
-    sent = await sendPushNotification(userId, {
-      title: n.title,
-      body: n.body,
-      data: { kind: n.kind, filmId: n.filmId, noticeId: notice.id },
-    });
-  } catch {
-    /* l'avis existe ; le push est un bonus */
-  }
-  return { notice, sent };
+export async function notify(userId: number, n: NewNotice): Promise<Notice> {
+  return createNotice(userId, n);
 }
