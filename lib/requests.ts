@@ -28,12 +28,13 @@ export interface FilmRequestWithUser extends FilmRequest {
 
 export type RequestState = 'en-attente' | 'en-preparation' | 'disponible' | 'refusee';
 
-export type RequestErrorCode = 'in-catalogue' | 'limit' | 'already-mine' | 'not-pending';
+export type RequestErrorCode = 'in-catalogue' | 'limit' | 'already-mine' | 'not-pending' | 'not-found';
 
 const REQUEST_ERROR_MESSAGES: Record<RequestErrorCode, string> = {
     'in-catalogue': 'Ce film est déjà dans le catalogue',
     'already-mine': 'Vous avez déjà commandé ce film',
     'not-pending': 'Cette demande a déjà été traitée.',
+    'not-found': 'Demande introuvable',
     limit: "Vous avez déjà 5 commandes en attente. Attendez qu'une arrive avant d'en passer une autre.",
 };
 
@@ -84,8 +85,8 @@ const STATE_SQL = `
     END`;
 
 const filmByTmdb = (tmdbId: number) =>
-    db.prepare('SELECT id, is_available FROM films WHERE tmdb_id = ?').get(tmdbId) as
-        { id: number; is_available: number } | undefined;
+    db.prepare('SELECT id, is_available, radarr_id FROM films WHERE tmdb_id = ?').get(tmdbId) as
+        { id: number; is_available: number; radarr_id: number | null } | undefined;
 
 function countOpenRequests(userId: number): number {
     return (db.prepare(`
@@ -226,7 +227,7 @@ export function getAdminRequests(): AdminRequest[] {
 export async function acceptRequest(requestId: number): Promise<{ filmId: number; downloadError: string | null }> {
     const request = db.prepare('SELECT tmdb_id, status FROM film_requests WHERE id = ?').get(requestId) as
         { tmdb_id: number; status: string } | undefined;
-    if (!request) throw new Error('Demande introuvable');
+    if (!request) throw new RequestError('not-found');
     // Une demande déjà acceptée, ajoutée ou refusée ne s'accepte plus : un second appui ne relance rien.
     if (request.status !== 'pending' && request.status !== 'approved') throw new RequestError('not-pending');
 
@@ -234,8 +235,8 @@ export async function acceptRequest(requestId: number): Promise<{ filmId: number
     const filmId = existing?.id ?? (await addFilmFromTmdb(request.tmdb_id)).id;
     db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(requestId);
 
-    // Un film déjà visible n'a rien à télécharger.
-    if (existing?.is_available) return { filmId, downloadError: null };
+    // Un film déjà visible n'a rien à télécharger, ni un film dont le téléchargement est déjà lancé (`radarr_id`).
+    if (existing?.is_available || existing?.radarr_id != null) return { filmId, downloadError: null };
 
     let downloadError: string | null = null;
     try {
@@ -248,14 +249,16 @@ export async function acceptRequest(requestId: number): Promise<{ filmId: number
 
 /**
  * Refuser, pour tous les demandeurs : même raison pour tous (par défaut si absente), un avis à chacun de ceux qui n'ont
- * pas encore été prévenus. Rend le nombre de demandeurs prévenus.
+ * pas encore été prévenus. Seule une demande en attente ou acceptée se refuse (`not-pending` sinon : un film déjà
+ * ajouté ou déjà refusé ne se refuse plus par un second appui). Rend le nombre de demandeurs prévenus.
  */
 export function rejectRequest(requestId: number, reason: string | null): number {
     const note = reason?.trim() || DEFAULT_REJECT_REASON;
     return db.transaction(() => {
-        const request = db.prepare('SELECT tmdb_id, title FROM film_requests WHERE id = ?').get(requestId) as
-            { tmdb_id: number; title: string } | undefined;
-        if (!request) throw new Error('Demande introuvable');
+        const request = db.prepare('SELECT tmdb_id, title, status FROM film_requests WHERE id = ?').get(requestId) as
+            { tmdb_id: number; title: string; status: string } | undefined;
+        if (!request) throw new RequestError('not-found');
+        if (request.status !== 'pending' && request.status !== 'approved') throw new RequestError('not-pending');
         db.prepare("UPDATE film_requests SET status = 'rejected', admin_note = ? WHERE id = ?").run(note, requestId);
 
         const filmId = filmByTmdb(request.tmdb_id)?.id ?? null;
@@ -297,18 +300,7 @@ export function notifyRequestersOfFilm(filmId: number): number {
     })();
 }
 
-// --- Fonctions d'avant la livraison 2, gardées pour le Minitel, la télé et `/admin` ---
-
-/** Minitel : délègue à `requestFilm` (l'administrateur n'est pas connu ici, traité comme un visiteur). */
-export function createFilmRequest(
-    userId: number,
-    tmdbId: number,
-    title: string,
-    posterUrl: string | null
-): FilmRequest {
-    const { requestId } = requestFilm({ id: userId, is_admin: false }, { tmdbId, title, posterUrl });
-    return db.prepare('SELECT * FROM film_requests WHERE id = ?').get(requestId) as FilmRequest;
-}
+// --- Fonctions d'avant la livraison 2, encore lues par la télé et `/admin` ---
 
 export function getFilmRequests(status?: string): FilmRequestWithUser[] {
     let query = `
@@ -327,16 +319,6 @@ export function getFilmRequests(status?: string): FilmRequestWithUser[] {
 
     query += ` ORDER BY r.created_at DESC`;
     return db.prepare(query).all() as FilmRequestWithUser[];
-}
-
-/** Les commandes dont ce compte est demandeur, premier ou non. */
-export function getUserRequests(userId: number): FilmRequest[] {
-    return db.prepare(`
-        SELECT r.* FROM film_requests r
-        JOIN film_request_users u ON u.request_id = r.id
-        WHERE u.user_id = ?
-        ORDER BY u.created_at DESC, u.id DESC
-    `).all(userId) as FilmRequest[];
 }
 
 export function updateRequestStatus(

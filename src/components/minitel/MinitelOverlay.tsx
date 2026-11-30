@@ -171,12 +171,21 @@ export function MinitelOverlay() {
         const next = new Set(requestedIds)
         next.add(r.id)
         setRequestedIds(next)
-      }).catch(() => {})
+      }).catch((err: { code?: string }) => {
+        // Déjà commandé par ce compte : la ligne passe à DEMANDE. Limite atteinte : l'écran le dit.
+        if (err?.code === 'already-mine') {
+          const next = new Set(requestedIds)
+          next.add(r.id)
+          setRequestedIds(next)
+        } else if (err?.code === 'limit') {
+          setTmdbState('limit')
+        }
+      })
       return
     }
   }, [
     minitelMode, minitelSelectedAisle, films, minitelPageIndex, minitelQuery,
-    tmdbResults, isAuthenticated, requestedIds, commanderLocalTmdbIds, buildAllFilms, setRequestedIds,
+    tmdbResults, isAuthenticated, requestedIds, commanderLocalTmdbIds, buildAllFilms, setRequestedIds, setTmdbState,
     setMinitelMode, setMinitelQuery, setMinitelSelectedAisle, setMinitelSelectedFilm, setMinitelPageIndex,
   ])
 

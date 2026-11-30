@@ -5,6 +5,7 @@ import { getUserFromSession } from '@/lib/session';
 
 const MAX_REASON_LENGTH = 300;
 
+const NOT_FOUND = { code: 'not-found', error: 'Demande non trouvée' };
 const NOT_PENDING = { code: 'not-pending', error: 'Cette demande a déjà été traitée.' };
 
 export async function PATCH(
@@ -33,12 +34,13 @@ export async function PATCH(
             if (err instanceof RequestError && err.code === 'not-pending') {
                 return NextResponse.json(NOT_PENDING, { status: 409 });
             }
-            const message = err instanceof Error ? err.message : '';
-            if (message === 'Demande introuvable') {
-                return NextResponse.json({ error: 'Demande non trouvée' }, { status: 404 });
+            if (err instanceof RequestError && err.code === 'not-found') {
+                return NextResponse.json(NOT_FOUND, { status: 404 });
             }
-            // Double appui : l'autre requête a ajouté le film entre-temps (films.tmdb_id est UNIQUE).
-            if (message.includes('UNIQUE')) {
+            // Double appui : l'autre requête a ajouté le film entre-temps. Seule la violation d'unicité de
+            // `films.tmdb_id` le dit ; toute autre erreur reste celle de TMDB.
+            const { code, message } = err as { code?: string; message?: string };
+            if (code === 'SQLITE_CONSTRAINT_UNIQUE' && typeof message === 'string' && message.includes('films.tmdb_id')) {
                 return NextResponse.json(NOT_PENDING, { status: 409 });
             }
             return NextResponse.json(
@@ -52,8 +54,14 @@ export async function PATCH(
         const reason = typeof admin_note === 'string' ? admin_note.slice(0, MAX_REASON_LENGTH) : null;
         try {
             return NextResponse.json({ notified: rejectRequest(requestId, reason) });
-        } catch {
-            return NextResponse.json({ error: 'Demande non trouvée' }, { status: 404 });
+        } catch (err) {
+            if (err instanceof RequestError && err.code === 'not-pending') {
+                return NextResponse.json(NOT_PENDING, { status: 409 });
+            }
+            if (err instanceof RequestError && err.code === 'not-found') {
+                return NextResponse.json(NOT_FOUND, { status: 404 });
+            }
+            throw err;
         }
     }
 

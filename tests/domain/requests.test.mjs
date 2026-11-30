@@ -69,7 +69,7 @@ test('COMMANDES: une demande, puis un second demandeur la rejoint', () => {
   assert.deepEqual(requesters(first.requestId).map((r) => r.user_id), [a.id, b.id]);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM film_requests WHERE tmdb_id = ?').get(m.tmdbId).n, 1);
   // Le Minitel (GET /api/requests) voit aussi la commande du second demandeur.
-  assert.deepEqual(Q.getUserRequests(b.id).map((r) => r.id), [first.requestId]);
+  assert.deepEqual(Q.getMyRequests(b.id).map((r) => r.id), [first.requestId]);
 });
 
 test('COMMANDES: déjà demandeur → already-mine ; film disponible → in-catalogue avec filmId', () => {
@@ -81,8 +81,7 @@ test('COMMANDES: déjà demandeur → already-mine ; film disponible → in-cata
   const dispo = movie();
   const filmId = addFilm(dispo.tmdbId, true);
   assert.throws(() => Q.requestFilm(visitor(), dispo), (e) => e instanceof Q.RequestError && e.code === 'in-catalogue' && e.filmId === filmId);
-  // L'ancienne fonction du Minitel délègue et garde ses messages.
-  assert.throws(() => Q.createFilmRequest(user(), dispo.tmdbId, dispo.title, null), { message: 'Ce film est déjà dans le catalogue' });
+  assert.throws(() => Q.requestFilm(visitor(), dispo), { message: 'Ce film est déjà dans le catalogue' });
 });
 
 test('COMMANDES: film au catalogue mais indisponible → la commande le rejoint (statut added)', () => {
@@ -169,10 +168,9 @@ test('COMMANDES: refuser prévient tous les demandeurs une fois, raison par déf
     }]);
   }
   assert.ok(requesters(r).every((x) => x.notified_at));
-  // Un second refus (raison corrigée) ne prévient personne de nouveau.
-  assert.equal(Q.rejectRequest(r, 'Hors catalogue'), 0);
+  // Un second refus est refusé : personne n'est prévenu de nouveau.
+  rejectsWith(() => Q.rejectRequest(r, 'Hors catalogue'), 'not-pending');
   assert.equal(noticesOf(a.id).length, 1);
-  assert.equal(Q.getMyRequests(a.id)[0].reason, 'Hors catalogue');
   // Une raison donnée est le texte de l'avis.
   const c = visitor();
   const m2 = movie();
@@ -254,6 +252,30 @@ test('COMMANDES: accepter un film déjà visible ne relance pas le téléchargem
   const res = await Q.acceptRequest(r);
   assert.equal(res.filmId, filmId);
   assert.equal(res.downloadError, null, 'pas de téléchargement tenté (le faux Radarr échouerait)');
+  assert.equal(statusOf(r), 'added');
+});
+
+test('COMMANDES: refuser une demande déjà ajoutée ou inconnue est refusé et ne prévient personne', () => {
+  const a = visitor();
+  const r = Q.requestFilm(a, movie()).requestId;
+  db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(r);
+  rejectsWith(() => Q.rejectRequest(r, 'Trop tard'), 'not-pending');
+  assert.equal(statusOf(r), 'added');
+  assert.deepEqual(noticesOf(a.id), []);
+  // Une demande acceptée (approved) peut encore être refusée.
+  const r2 = Q.requestFilm(a, movie()).requestId;
+  db.prepare("UPDATE film_requests SET status = 'approved' WHERE id = ?").run(r2);
+  assert.equal(Q.rejectRequest(r2, null), 1);
+  rejectsWith(() => Q.rejectRequest(999999, null), 'not-found');
+});
+
+test('COMMANDES: accepter un film dont le téléchargement est déjà lancé ne le relance pas', async () => {
+  const m = movie();
+  const r = Q.requestFilm(visitor(), m).requestId;
+  const filmId = addFilm(m.tmdbId, false);
+  db.prepare('UPDATE films SET radarr_id = 42 WHERE id = ?').run(filmId);
+  const res = await Q.acceptRequest(r);
+  assert.deepEqual(res, { filmId, downloadError: null }, 'pas de triggerDownload (le faux Radarr échouerait)');
   assert.equal(statusOf(r), 'added');
 });
 

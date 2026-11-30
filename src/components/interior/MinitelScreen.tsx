@@ -489,7 +489,7 @@ function drawDetail(ctx: CanvasRenderingContext2D, film: Film, location: string,
   })
 }
 
-type TmdbState = 'idle' | 'pending' | 'ok' | 'empty' | 'error'
+type TmdbState = 'idle' | 'pending' | 'ok' | 'empty' | 'error' | 'limit'
 // Compact pill drawn on the right of each commander row. Smaller than
 // drawPillButton (no shadow, tighter padding) so it fits within SAFE_RIGHT.
 function drawRowPill(
@@ -604,6 +604,14 @@ function drawCommander(
   if (tmdbState === 'empty') {
     ctx.fillStyle = PALETTE.YELLOW
     ctx.fillText('AUCUN RESULTAT', PADDING, PADDING + 78)
+    return
+  }
+  if (tmdbState === 'limit') {
+    ctx.fillStyle = PALETTE.RED
+    ctx.fillText('5 COMMANDES EN ATTENTE', PADDING, PADDING + 78)
+    ctx.fillStyle = COLOR_DIM
+    ctx.fillText('ATTENDEZ QU\'UNE ARRIVE', PADDING, PADDING + 94)
+    ctx.fillText('AVANT D\'EN PASSER UNE AUTRE.', PADDING, PADDING + 110)
     return
   }
   // tmdbState === 'ok'

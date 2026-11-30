@@ -55,7 +55,15 @@ test('ROUTES COMMANDES: PATCH admin — added, rejected (300 caractères), appro
   assert.match(src, /updateRequestStatus\(/);
   assert.match(src, /status:\s*409/);
   assert.match(src, /status:\s*502/);
-  assert.match(src, /UNIQUE/);
+  assert.match(src, /SQLITE_CONSTRAINT_UNIQUE/);
+  assert.match(src, /films\.tmdb_id/);
+  assert.doesNotMatch(src, /includes\('UNIQUE'\)/, 'détection trop large');
+  assert.match(src, /code === 'not-found'/);
+  assert.doesNotMatch(src, /Demande introuvable/, 'comparaison de message');
+  assert.doesNotMatch(src, /message\.includes\('UNIQUE'\)/, 'détection trop large');
+  const rejected = src.slice(src.indexOf("status === 'rejected'"));
+  assert.match(rejected, /not-pending/, 'refus : 409 not-pending');
+  assert.match(rejected, /not-found/, 'refus : 404 par code');
   assert.match(src, /TMDB ne répond pas : le film n'a pas été ajouté\. Réessayez\./);
 });
 
@@ -76,3 +84,25 @@ test('ROUTES COMMANDES: le client expose mine, order, lookup, acceptRequest, rej
   assert.match(src, /code\?: string;[^}]*filmId\?: number;/, 'ApiError sans code ni filmId');
   assert.match(src, /new ApiError\(response\.status, msg, errorData\)/);
 });
+
+test('PROCESS FILM: les demandeurs sont prévenus juste après la mise à disponibilité, sans faire échouer le traitement', () => {
+  const src = read('lib/media/process-film.ts');
+  const up = src.indexOf('UPDATE films SET is_available = 1');
+  const call = src.indexOf('notifyRequestersOfFilm(filmId)');
+  assert.ok(up > 0 && call > up, 'notifyRequestersOfFilm doit suivre la mise à disponibilité');
+  assert.ok(call - up < 400, 'appel juste après la mise à disponibilité');
+  assert.ok(src.slice(up, call).includes('try'), 'dans un try');
+  assert.match(src.slice(call, call + 300), /catch[\s\S]*console\.warn\('\[commandes\] avis non créés'/);
+  assert.match(src, /import \{ notifyRequestersOfFilm \} from '@\/lib\/requests'|from '\.\.\/requests'/);
+});
+
+test('MINITEL: commander gère already-mine (marqué commandé) et limit (message affiché), sans avaler', () => {
+  const src = read('src/components/minitel/MinitelOverlay.tsx');
+  assert.match(src, /code === 'already-mine'/);
+  assert.match(src, /code === 'limit'/);
+  assert.match(src, /already-mine'[\s\S]{0,160}setRequestedIds\(next\)/);
+  assert.match(src, /code === 'limit'\) \{\s*setTmdbState\('limit'\)/);
+  assert.doesNotMatch(src, /order\([\s\S]{0,300}\.catch\(\(\) => \{\}\)/, 'plus d\'avalement muet');
+  assert.match(read('src/components/interior/MinitelScreen.tsx'), /tmdbState === 'limit'/);
+});
+

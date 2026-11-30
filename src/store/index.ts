@@ -304,8 +304,8 @@ export interface VideoClubState extends CastSlice, VersionSlice {
   // both see the same results.
   minitelTmdbResults: Array<{ id: number; title: string; release_date?: string; poster_path?: string | null }>;
   setMinitelTmdbResults: (r: Array<{ id: number; title: string; release_date?: string; poster_path?: string | null }>) => void;
-  minitelTmdbState: 'idle' | 'pending' | 'ok' | 'empty' | 'error';
-  setMinitelTmdbState: (s: 'idle' | 'pending' | 'ok' | 'empty' | 'error') => void;
+  minitelTmdbState: 'idle' | 'pending' | 'ok' | 'empty' | 'error' | 'limit';
+  setMinitelTmdbState: (s: 'idle' | 'pending' | 'ok' | 'empty' | 'error' | 'limit') => void;
   minitelRequestedIds: Set<number>;
   setMinitelRequestedIds: (ids: Set<number>) => void;
 
