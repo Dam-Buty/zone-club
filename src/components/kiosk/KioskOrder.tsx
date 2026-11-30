@@ -18,6 +18,7 @@ import {
   type OrderRowState,
 } from './kiosk-orders-logic';
 import styles from './KioskPanels.module.css';
+import orderStyles from './KioskOrder.module.css';
 
 // « Commander un film » (spec 2026-11-30-borne-commandes-reservations, § 5) : ouvert depuis la recherche du catalogue
 // avec le texte déjà tapé. Recherche TMDB comme le Minitel (attente après la frappe, six résultats au plus), état de
@@ -225,11 +226,11 @@ export function KioskOrder({ films, initialQuery, onQueryChange, onBack, onNotic
                   <span className={styles.kSearchMeta}>{releaseYear(r)}</span>
                 </span>
                 {action === 'commande' ? (
-                  <span className={styles.kOrderDone}>{ORDER_TEXTS.commande}</span>
+                  <span className={orderStyles.kOrderDone}>{ORDER_TEXTS.commande}</span>
                 ) : (
                   <button
                     type="button"
-                    className={`${styles.kNoticeBtn} ${action === 'commander' ? styles.kNoticeBtnPrimary : ''} ${styles.kOrderBtn}`}
+                    className={`${styles.kNoticeBtn} ${action === 'commander' ? styles.kNoticeBtnPrimary : ''} ${orderStyles.kOrderBtn}`}
                     aria-busy={sending}
                     onClick={() => press(r, action, state)}
                   >

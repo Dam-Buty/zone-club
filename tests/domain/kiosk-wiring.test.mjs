@@ -1258,7 +1258,23 @@ test('COMMANDE BORNE: KioskOrder cherche sur TMDB, suit les commandes et ne dés
   assert.ok(src.includes('onRequestAuth('), 'non connecté : la connexion de la borne');
   assert.ok(!/\bdisabled(=|\s*$|\s*\/?>)/m.test(src), 'pas d\'attribut disabled');
   assert.match(src, /sendingRef\.current/, 'un appui pendant l\'envoi est ignoré');
-  const css = readText(path.join(ROOT, 'src/components/kiosk/KioskPanels.module.css'));
-  assert.match(css, /\.kNoticeBtn\.kOrderBtn \{[^}]*min-height: max\(48px,/, 'boutons des résultats : 48 px au moins');
-  assert.match(css, /\.kNoticeBtn\.kOrderLink \{[^}]*min-height: max\(48px,/, 'bouton « Le commander » : 48 px au moins');
+  const css = readText(path.join(ROOT, 'src/components/kiosk/KioskOrder.module.css'));
+  assert.match(css, /\.kOrderBtn\.kOrderBtn \{[^}]*min-height: max\(48px,/, 'boutons des résultats : 48 px au moins');
+  assert.match(css, /\.kOrderLink\.kOrderLink \{[^}]*min-height: max\(48px,/, 'bouton « Le commander » : 48 px au moins');
+  assert.ok(!readText(path.join(ROOT, 'src/components/kiosk/KioskPanels.module.css')).includes('kOrder'), 'les classes de la commande vivent dans leur propre feuille');
+  for (const rel of ['KioskOrder.tsx', 'KioskSearch.tsx']) {
+    assert.ok(readText(path.join(ROOT, 'src/components/kiosk', rel)).includes("import orderStyles from './KioskOrder.module.css';"), `${rel} importe la feuille de la commande`);
+  }
+});
+test('COMMANDE BORNE: « Voir la fiche » n\'ouvre jamais la fiche d\'un autre film', () => {
+  const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
+  assert.match(view, /onOpenFilm=\{openFilmById\}/, 'la commande passe par useOpenFilmById');
+  const hook = readText(path.join(ROOT, 'src/components/kiosk/useOpenFilmById.ts'));
+  // onOpen n'est appelé que derrière openFilmStep(present(), …) === 'open' : le film est trouvé au catalogue d'abord.
+  const opens = [...hook.matchAll(/onOpen\(filmId\)/g)].length;
+  const guarded = [...hook.matchAll(/if \(openFilmStep\(present\(\), (false|true)\) === 'open'\)\s*\{?\s*onOpen\(filmId\)/g)].length;
+  assert.equal(opens, 2, 'deux ouvertures : tout de suite, ou après le rechargement');
+  assert.equal(guarded, 2, 'chacune derrière la présence du film au catalogue');
+  assert.match(hook, /loadFilmsFromApi\(\)\.then\(settle, settle\)/, 'rechargement en échec : le message, pas la fiche');
+  assert.ok(hook.includes('ORDER_FILM_PENDING'), 'le message quand le film manque encore');
 });

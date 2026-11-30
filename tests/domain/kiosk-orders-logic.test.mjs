@@ -66,6 +66,14 @@ test('COMMANDE BORNE: chaque refus du serveur a sa suite', () => {
   assert.deepEqual(O.orderFailure(null), { kind: 'echec' });
 });
 
+test('COMMANDE BORNE: ouvrir la fiche d\'un film par son identifiant — présent, recharger, sinon le message', () => {
+  assert.equal(O.openFilmStep(true, false), 'open', 'au catalogue de la borne : tout de suite');
+  assert.equal(O.openFilmStep(false, false), 'reload', 'absent : le catalogue est relu d\'abord');
+  assert.equal(O.openFilmStep(true, true), 'open', 'trouvé après le rechargement');
+  assert.equal(O.openFilmStep(false, true), 'missing', 'toujours absent : le message, jamais la fiche d\'un autre film');
+  assert.equal(O.ORDER_FILM_PENDING, 'Le film est bien au vidéoclub, mais la borne n\'a pas encore sa fiche. Réessayez dans un instant.');
+});
+
 test('COMMANDE BORNE: la recherche TMDB attend 400 ms et garde 6 résultats', () => {
   assert.equal(O.ORDER_SEARCH_DEBOUNCE_MS, 400);
   assert.equal(O.ORDER_MAX_RESULTS, 6);

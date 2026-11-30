@@ -82,6 +82,19 @@ export type OrderFailure =
   | { kind: 'auth' }
   | { kind: 'echec' };
 
+/** Le film est au vidéoclub (le serveur le dit) mais pas encore dans le catalogue que la borne a chargé. */
+export const ORDER_FILM_PENDING = 'Le film est bien au vidéoclub, mais la borne n\'a pas encore sa fiche. Réessayez dans un instant.';
+
+/**
+ * Ouvrir la fiche d'un film désigné par son identifiant (« Voir la fiche », refus `in-catalogue`) : jamais la fiche d'un
+ * autre film. Présent au catalogue de la borne → l'ouvrir ; absent → recharger le catalogue d'abord ; toujours absent
+ * après le rechargement (ou rechargement en échec) → le message ORDER_FILM_PENDING.
+ */
+export function openFilmStep(present: boolean, reloaded: boolean): 'open' | 'reload' | 'missing' {
+  if (present) return 'open';
+  return reloaded ? 'missing' : 'reload';
+}
+
 /**
  * La suite d'un refus de `POST /api/requests` (erreur ApiError : `status`, `code`, `filmId`) : le film est arrivé entre
  * temps → sa fiche ; déjà demandé → la ligne le dit ; limite → le message de la limite ; session perdue → la connexion ;

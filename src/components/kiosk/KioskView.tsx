@@ -25,6 +25,7 @@ import { useKioskRewind } from './useKioskRewind';
 import { KioskReview } from './KioskReview';
 import { KioskNotice, type KioskNoticeSpec } from './KioskNotice';
 import { KioskOrder } from './KioskOrder';
+import { useOpenFilmById } from './useOpenFilmById';
 import { KioskSearch } from './KioskSearch';
 import { KioskWelcome } from './KioskWelcome';
 import {
@@ -646,6 +647,15 @@ export function KioskView() {
     setSearchQuery(orderTypedRef.current);
     setMode('search');
   };
+  // « Voir la fiche » de la commande : la fiche ne s'ouvre que sur un film présent au catalogue (useOpenFilmById).
+  const openFilmById = useOpenFilmById({
+    onOpen: (filmId) => {
+      setSelectedId(filmId);
+      setMode('browse');
+      openDetail();
+    },
+    onNotice: setNotice,
+  });
   const pickFromSearch = (film: Film) => {
     setSelectedId(film.id);
     setBrowse((current) => ({ key: current.key + 1, tab: film.aisle ?? 'tous' }));
@@ -1101,13 +1111,7 @@ export function KioskView() {
                       onBack={closeOrder}
                       onNotice={setNotice}
                       onRequestAuth={requestAuth}
-                      onOpenFilm={(filmId) => {
-                        // Arrivé entre-temps et absent du catalogue de la borne : il est relu, la fiche le trouvera.
-                        if (!catalogue.some((f) => f.id === filmId)) requestCatalog();
-                        setSelectedId(filmId);
-                        setMode('browse');
-                        openDetail();
-                      }}
+                      onOpenFilm={openFilmById}
                     />
                   </div>
                 )}
