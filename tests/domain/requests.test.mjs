@@ -11,7 +11,8 @@ import Database from 'better-sqlite3';
 // Node charge les .ts de lib/ tels quels, mais pas leurs imports relatifs sans extension : ce crochet essaie `.ts` puis
 // `/index.ts`. Deux modules de lib/films.ts sont remplacés : ./radarr (le téléchargement échoue toujours, comme un
 // Radarr injoignable) et ./tmdb (fiche fabriquée, rien ne sort de la machine).
-const FAKE_RADARR = 'export const addMovie = async () => { throw new Error("Radarr injoignable"); };';
+// `globalThis.radarrOk` : le temps d'un test, le faux Radarr accepte et rend un identifiant (téléchargement lancé).
+const FAKE_RADARR = 'export const addMovie = async () => { if (globalThis.radarrOk) return { id: 4242 }; throw new Error("Radarr injoignable"); };';
 const FAKE_TMDB = `export const fetchFullMovieData = async (id) => ({
   tmdb_id: id, title: 'Film ' + id, title_original: null, original_language: 'en', synopsis: null, release_year: 1999,
   poster_url: null, backdrop_url: null, genres: [], directors: [], actors: [], runtime: 100,
@@ -85,9 +86,10 @@ test('COMMANDES: déjà demandeur → already-mine ; film disponible → in-cata
   assert.throws(() => Q.requestFilm(visitor(), dispo), { message: 'Ce film est déjà dans le catalogue' });
 });
 
-test('COMMANDES: film au catalogue mais indisponible → la commande le rejoint (statut added)', () => {
+test('COMMANDES: film au catalogue dont le téléchargement est lancé (radarr_id) → la commande le rejoint (statut added)', () => {
   const m = movie();
   const filmId = addFilm(m.tmdbId, false);
+  db.prepare('UPDATE films SET radarr_id = 41 WHERE id = ?').run(filmId);
   const a = visitor();
   const r = Q.requestFilm(a, m);
   assert.equal(r.joined, true);
@@ -95,6 +97,30 @@ test('COMMANDES: film au catalogue mais indisponible → la commande le rejoint 
   const [mine] = Q.getMyRequests(a.id);
   assert.equal(mine.state, 'en-preparation');
   assert.equal(mine.filmId, filmId);
+});
+
+test('COMMANDES: film au catalogue que personne ne prépare (ni radarr_id ni fichier) → en attente, à trancher', async () => {
+  const m = movie();
+  const filmId = addFilm(m.tmdbId, false, false);
+  const a = visitor();
+  const r = Q.requestFilm(a, m);
+  assert.equal(r.joined, false);
+  assert.equal(statusOf(r.requestId), 'pending', 'pas « Acceptée, en préparation » : rien ne le prépare');
+  const [mine] = Q.getMyRequests(a.id);
+  assert.equal(mine.state, 'en-attente');
+  assert.equal(mine.filmId, filmId);
+  // L'administrateur peut l'accepter : le film existant est gardé et son téléchargement est tenté.
+  const res = await Q.acceptRequest(r.requestId);
+  assert.deepEqual(res, { filmId, downloadError: 'Radarr injoignable', downloadStarted: false });
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM films WHERE tmdb_id = ?').get(m.tmdbId).n, 1);
+});
+
+test('COMMANDES: film au catalogue déjà transcodé mais invisible → la commande le rejoint (added)', () => {
+  const m = movie();
+  addFilm(m.tmdbId, false, true);
+  const r = Q.requestFilm(visitor(), m);
+  assert.equal(r.joined, true);
+  assert.equal(statusOf(r.requestId), 'added');
 });
 
 test('COMMANDES: 5 en attente → limit pour un visiteur, pas pour un administrateur ; une commande disponible ne compte pas', () => {
@@ -108,7 +134,7 @@ test('COMMANDES: 5 en attente → limit pour un visiteur, pas pour un administra
   // Une commande acceptée et en préparation compte encore ; une fois le film disponible, elle ne compte plus.
   const req = db.prepare('SELECT id FROM film_requests WHERE tmdb_id = ?').get(five[0].tmdbId).id;
   db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(req);
-  const filmId = addFilm(five[0].tmdbId, false);
+  const filmId = addFilm(five[0].tmdbId, false, true);
   rejectsWith(() => Q.requestFilm(v, movie()), 'limit');
   db.prepare('UPDATE films SET is_available = 1 WHERE id = ?').run(filmId);
   assert.equal(Q.requestFilm(v, movie()).joined, false);
@@ -230,6 +256,7 @@ test('COMMANDES: accepter avec un téléchargement en échec rend downloadError 
   assert.ok(film, 'le film est ajouté au catalogue');
   assert.equal(res.filmId, film.id);
   assert.equal(res.downloadError, 'Radarr injoignable');
+  assert.equal(res.downloadStarted, false);
   assert.equal(statusOf(r), 'added');
   assert.equal(stateOf(a.id, r), 'en-preparation');
   assert.deepEqual(noticesOf(a.id), [], 'accepter ne prévient pas : le film n\'est pas louable');
@@ -253,7 +280,37 @@ test('COMMANDES: accepter un film déjà visible ne relance pas le téléchargem
   const res = await Q.acceptRequest(r);
   assert.equal(res.filmId, filmId);
   assert.equal(res.downloadError, null, 'pas de téléchargement tenté (le faux Radarr échouerait)');
+  assert.equal(res.downloadStarted, false, 'l\'écran ne dira pas « téléchargement lancé »');
   assert.equal(statusOf(r), 'added');
+});
+
+test('COMMANDES: accepter un film qui a déjà un fichier transcodé ne lance aucun téléchargement', async () => {
+  const m = movie();
+  const r = Q.requestFilm(visitor(), m).requestId;
+  const filmId = addFilm(m.tmdbId, false, true); // invisible, mais sa version est prête (sans radarr_id)
+  globalThis.radarrOk = true;
+  try {
+    assert.deepEqual(await Q.acceptRequest(r), { filmId, downloadError: null, downloadStarted: false });
+  } finally {
+    globalThis.radarrOk = false;
+  }
+  assert.equal(db.prepare('SELECT radarr_id FROM films WHERE id = ?').get(filmId).radarr_id, null, 'Radarr jamais appelé');
+  assert.equal(statusOf(r), 'added');
+});
+
+test('COMMANDES: accepter un film absent dont le téléchargement part → downloadStarted', async () => {
+  const m = movie();
+  const r = Q.requestFilm(visitor(), m).requestId;
+  globalThis.radarrOk = true;
+  let res;
+  try {
+    res = await Q.acceptRequest(r);
+  } finally {
+    globalThis.radarrOk = false;
+  }
+  const film = db.prepare('SELECT id, radarr_id FROM films WHERE tmdb_id = ?').get(m.tmdbId);
+  assert.deepEqual(res, { filmId: film.id, downloadError: null, downloadStarted: true });
+  assert.equal(film.radarr_id, 4242);
 });
 
 test('COMMANDES: refuser une demande déjà ajoutée ou inconnue est refusé et ne prévient personne', () => {
@@ -270,13 +327,67 @@ test('COMMANDES: refuser une demande déjà ajoutée ou inconnue est refusé et 
   rejectsWith(() => Q.rejectRequest(999999, null), 'not-found');
 });
 
+test('COMMANDES: refuser une demande dont le film est déjà visible est refusé (not-pending), personne n\'est prévenu', () => {
+  const a = visitor();
+  const m = movie();
+  const r = Q.requestFilm(a, m).requestId;
+  addFilm(m.tmdbId, true, false); // rendu visible pendant sa préparation : la demande est encore « en attente »
+  assert.equal(statusOf(r), 'pending');
+  rejectsWith(() => Q.rejectRequest(r, 'Hors catalogue'), 'not-pending');
+  assert.equal(statusOf(r), 'pending');
+  assert.deepEqual(noticesOf(a.id), []);
+  assert.ok(requesters(r).every((x) => x.notified_at === null));
+});
+
+test('COMMANDES: markRequestsAdded — un film ajouté par un autre chemin passe ses demandes en attente ou acceptées à added', () => {
+  const a = visitor();
+  const [m1, m2, m3] = [movie(), movie(), movie()];
+  const r1 = Q.requestFilm(a, m1).requestId;
+  const r2 = Q.requestFilm(a, m2).requestId;
+  const r3 = Q.requestFilm(a, m3).requestId;
+  db.prepare("UPDATE film_requests SET status = 'approved' WHERE id = ?").run(r2);
+  Q.rejectRequest(r3, 'Non');
+  assert.equal(Q.markRequestsAdded(m1.tmdbId), 1);
+  assert.equal(Q.markRequestsAdded(m2.tmdbId), 1);
+  assert.equal(Q.markRequestsAdded(m3.tmdbId), 0, 'une demande refusée le reste');
+  assert.equal(Q.markRequestsAdded(movie().tmdbId), 0, 'aucune demande : rien');
+  assert.deepEqual([statusOf(r1), statusOf(r2), statusOf(r3)], ['added', 'added', 'rejected']);
+  assert.equal(stateOf(a.id, r1), 'en-preparation');
+  assert.equal(Q.markRequestsAdded(m1.tmdbId), 0, 'rejoué : rien');
+});
+
+test('COMMANDES: disponible = visible ET transcodé — visible sans fichier reste en préparation, se commande encore, ne prévient personne', () => {
+  const a = visitor();
+  const m = movie();
+  const r = Q.requestFilm(a, m).requestId;
+  db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(r);
+  const filmId = addFilm(m.tmdbId, true, false);
+  assert.equal(stateOf(a.id, r), 'en-preparation', 'visible sans fichier');
+  assert.equal(Q.notifyRequestersOfFilm(filmId), 0);
+  assert.deepEqual(noticesOf(a.id), []);
+  assert.equal(Q.lookupRequests(a.id, [m.tmdbId])[m.tmdbId].available, false, 'le suivi suit la même règle');
+  // Un second visiteur rejoint la commande au lieu de « déjà dans le catalogue ».
+  const b = visitor();
+  assert.deepEqual(Q.requestFilm(b, m), { requestId: r, joined: true });
+  // Le fichier arrive : disponible, les deux demandeurs prévenus.
+  db.prepare("UPDATE films SET file_path_vo_transcoded = 'x/vo.mp4' WHERE id = ?").run(filmId);
+  assert.equal(stateOf(a.id, r), 'disponible');
+  assert.equal(Q.lookupRequests(a.id, [m.tmdbId])[m.tmdbId].available, true);
+  assert.equal(Q.notifyRequestersOfFilm(filmId), 2);
+  rejectsWith(() => Q.requestFilm(visitor(), m), 'in-catalogue');
+  // Un film visible sans fichier ni demande ouvre une commande, pas « déjà dans le catalogue ».
+  const m2 = movie();
+  addFilm(m2.tmdbId, true, false);
+  assert.equal(Q.requestFilm(visitor(), m2).joined, false);
+});
+
 test('COMMANDES: accepter un film dont le téléchargement est déjà lancé ne le relance pas', async () => {
   const m = movie();
   const r = Q.requestFilm(visitor(), m).requestId;
   const filmId = addFilm(m.tmdbId, false);
   db.prepare('UPDATE films SET radarr_id = 42 WHERE id = ?').run(filmId);
   const res = await Q.acceptRequest(r);
-  assert.deepEqual(res, { filmId, downloadError: null }, 'pas de triggerDownload (le faux Radarr échouerait)');
+  assert.deepEqual(res, { filmId, downloadError: null, downloadStarted: false }, 'pas de triggerDownload (le faux Radarr échouerait)');
   assert.equal(statusOf(r), 'added');
 });
 
@@ -290,29 +401,6 @@ test('COMMANDES: getFilmRequests ajoute requesters et first_at sans toucher aux 
   for (const k of ['user_id', 'tmdb_id', 'title', 'poster_url', 'status', 'admin_note', 'created_at', 'username']) {
     assert.ok(k in row, k);
   }
-});
-
-test('COMMANDES: file d\'administration — en attente et acceptées d\'abord, plus anciennes d\'abord', () => {
-  const before = new Set(Q.getAdminRequests().map((r) => r.id));
-  const [m1, m2, m3] = [movie(), movie(), movie()];
-  const a = visitor();
-  const r1 = Q.requestFilm(a, m1).requestId;
-  const r2 = Q.requestFilm(a, m2).requestId;
-  const r3 = Q.requestFilm(a, m3).requestId;
-  Q.requestFilm(visitor(), m3);
-  db.prepare("UPDATE film_requests SET created_at = datetime('now', '-3 days') WHERE id = ?").run(r1);
-  db.prepare("UPDATE film_requests SET created_at = datetime('now', '-2 days') WHERE id = ?").run(r2);
-  db.prepare("UPDATE film_requests SET created_at = datetime('now', '-1 days') WHERE id = ?").run(r3);
-  Q.rejectRequest(r1, null);
-  db.prepare("UPDATE film_requests SET status = 'approved' WHERE id = ?").run(r3);
-  const rows = Q.getAdminRequests().filter((r) => !before.has(r.id));
-  assert.deepEqual(rows.map((r) => r.id), [r2, r3, r1]);
-  const third = rows.find((r) => r.id === r3);
-  assert.equal(third.requesters, 2);
-  assert.equal(third.tmdbId, m3.tmdbId);
-  assert.equal(third.title, m3.title);
-  assert.equal(third.status, 'approved');
-  assert.equal(typeof third.firstAt, 'string');
 });
 
 test('COMMANDES: migration — demandes existantes inscrites, refusées et disponibles déjà prévenues, user_version 2', () => {
@@ -371,16 +459,27 @@ test('COMMANDES: lookupRequests dit catalogue, disponible, commandé, à moi', (
 });
 
 test('COMMANDES: une affiche hors de notre proxy n\'est jamais enregistrée', () => {
-  const u = visitor();
+  const u = { id: user(1), is_admin: true }; // plus de 5 commandes : sans limite
   const ids = [
     ['https://image.tmdb.org/t/p/w342/x.jpg', null],
     ['//evil.example/x.jpg', null],
     ['/p.jpg', null],
     [null, null],
+    ['/api/poster/../x', null],
+    ['/api/poster/w342/../../etc/x.jpg', null],
+    ['/api/poster/w342/x.jpg?u=https://evil.example', null],
+    ['/api/poster/original/x.svg', null],
     ['/api/poster/w342/ok.jpg', '/api/poster/w342/ok.jpg'],
+    // La forme réelle écrite par tmdb.posterUrl (borne, Minitel, recherche).
+    ['/api/poster/w342/csKNmbZuo8aqPF6hejO3rmaFEqx.jpg', '/api/poster/w342/csKNmbZuo8aqPF6hejO3rmaFEqx.jpg'],
   ].map(([posterUrl, want]) => ({ id: Q.requestFilm(u, { ...movie(), posterUrl }).requestId, want }));
   const mine = Q.getMyRequests(u.id);
   for (const { id, want } of ids) assert.equal(mine.find((r) => r.id === id).posterUrl, want);
+});
+
+test('COMMANDES: plus de file d\'administration morte (getAdminRequests) : la borne lit getFilmRequests', () => {
+  assert.equal(Q.getAdminRequests, undefined);
+  assert.equal(typeof Q.getFilmRequests, 'function');
 });
 
 test('COMMANDES: une ancienne ligne dont l\'affiche sort de notre proxy est lue sans affiche', () => {

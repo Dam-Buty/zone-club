@@ -20,7 +20,14 @@ export async function PATCH(
     const { available } = await request.json();
 
     setFilmAvailability(filmId, available);
-    // Le film devient visible : ses demandeurs en sont prévenus (une seule fois, voir lib/requests.ts).
-    if (available === true) notifyRequestersOfFilm(filmId);
+    // Le film devient visible : ses demandeurs en sont prévenus (une seule fois, voir lib/requests.ts). Le changement est
+    // fait : un avis qui échoue est journalisé, il ne fait pas échouer la route.
+    if (available === true) {
+        try {
+            notifyRequestersOfFilm(filmId);
+        } catch (err) {
+            console.warn('[commandes] avis non créés', (err as Error).message);
+        }
+    }
     return NextResponse.json({ success: true });
 }

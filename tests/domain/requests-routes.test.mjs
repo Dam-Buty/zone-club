@@ -82,6 +82,35 @@ test('ROUTES COMMANDES: la disponibilité ne prévient les demandeurs que pour a
   assert.ok(src.indexOf('setFilmAvailability(') < src.indexOf('notifyRequestersOfFilm('), 'prévenir après le changement');
 });
 
+test('ROUTES COMMANDES: un avis qui échoue ne fait pas échouer la route de disponibilité (journalisé)', () => {
+  const src = read('app/api/admin/films/[filmId]/availability/route.ts');
+  const call = src.indexOf('notifyRequestersOfFilm(filmId)');
+  const tryAt = src.lastIndexOf('try {', call);
+  assert.ok(tryAt > src.indexOf('setFilmAvailability(') && tryAt < call, 'l\'appel est dans un try, après le changement');
+  assert.match(src.slice(call, call + 300), /catch \((\w+)\) \{\s*console\.warn\('\[commandes\] avis non créés', \(\1 as Error\)\.message\);\s*\}/);
+  assert.ok(src.indexOf('return NextResponse.json({ success: true })') > call, 'la route répond toujours 200');
+});
+
+test('ROUTES COMMANDES: un film ajouté par l\'administration passe ses demandes à added (markRequestsAdded)', () => {
+  const src = read('app/api/admin/films/route.ts');
+  assert.match(src, /import \{ markRequestsAdded \} from '@\/lib\/requests';/);
+  const add = src.indexOf('await addFilmFromTmdb(');
+  const mark = src.indexOf('markRequestsAdded(film.tmdb_id)');
+  assert.ok(add > 0 && mark > add, 'après l\'ajout, par le tmdb_id du film ajouté');
+  assert.match(src.slice(mark, mark + 200), /catch[\s\S]*console\.warn\('\[commandes\]/, 'son échec ne fait pas échouer l\'ajout');
+});
+
+test('ROUTES COMMANDES: POST valide le corps — tmdb_id entier strictement positif, titre non vide coupé à 200', () => {
+  const src = read('app/api/requests/route.ts');
+  assert.match(src, /MAX_TITLE_LENGTH\s*=\s*200/);
+  assert.match(src, /Number\.isInteger\(tmdb_id\) \|\| tmdb_id <= 0/);
+  assert.match(src, /\{ error: 'Film inconnu\.' \},\s*\{ status: 400 \}/);
+  assert.match(src, /typeof title === 'string' \? title\.trim\(\)\.slice\(0, MAX_TITLE_LENGTH\) : ''/);
+  assert.match(src, /if \(!cleanTitle\)[\s\S]{0,120}status: 400/);
+  assert.match(src, /requestFilm\(user, \{ tmdbId: tmdb_id, title: cleanTitle,/);
+  assert.match(src, /request\.json\(\)\.catch\(\(\) => null\)/, 'un corps illisible est un 400, pas un 500');
+});
+
 test('ROUTES COMMANDES: le client expose mine, order, lookup, acceptRequest, rejectRequest et le corps des erreurs', () => {
   const src = read('src/api/index.ts');
   for (const name of ['mine', 'order', 'lookup', 'acceptRequest', 'rejectRequest']) {
