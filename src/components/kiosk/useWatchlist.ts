@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { watchlist as api, type WatchItem } from '../../api';
 import { useStore } from '../../store';
-import { isSessionExpired, mergeWatchIds, withWatch, type WatchOverride } from './kiosk-watchlist-logic';
+import { isSessionExpired, mergeWatchIds, withWatch, type WatchOverride, type WatchRead } from './kiosk-watchlist-logic';
 
 /** `login` : la session avait expiré, la connexion est redemandée et la bascule repart une fois connecté. */
 export type WatchOutcome = 'added' | 'removed' | 'error' | 'login';
@@ -23,8 +23,11 @@ export interface Watchlist {
    * finale, y compris après une reprise ; `login` (connexion demandée) n'est pas une issue finale.
    */
   setInList(filmId: number, inList: boolean, onSettled?: (outcome: WatchOutcome) => void): Promise<WatchOutcome>;
-  /** Relit la liste du compte et la rend (`null` : lecture en échec). */
-  refresh(): Promise<WatchItem[] | null>;
+  /**
+   * Relit la liste du compte et la rend : `items`, `failed` (la lecture a échoué) ou `stale` (personne de connecté,
+   * ou réponse arrivée pour un autre compte : rien à en faire).
+   */
+  refresh(): Promise<WatchRead<WatchItem>>;
 }
 
 /** Le compte connecté, lu dans le magasin au moment même : après la connexion, la bascule demandée part avant le rendu suivant. */
@@ -42,26 +45,25 @@ export function useWatchlist({ isAuthenticated, userId, onRequestAuth }: { isAut
   const overrides = useRef(new Map<number, WatchOverride>());
   const seq = useRef(0);
   const inflight = useRef(new Map<number, Promise<WatchOutcome>>());
-  const idsRef = useRef(ids);
-  idsRef.current = ids;
   const requestAuthRef = useRef(onRequestAuth);
   requestAuthRef.current = onRequestAuth;
 
-  const refresh = useCallback(async (): Promise<WatchItem[] | null> => {
+  const refresh = useCallback(async (): Promise<WatchRead<WatchItem>> => {
     const account = currentAccount();
-    if (account === null) return null;
+    if (account === null) return { kind: 'stale' };
     const since = seq.current;
     try {
       const items = await api.list();
       // Une réponse arrivée pour un autre compte que l'actuel est ignorée.
-      if (currentAccount() !== account) return null;
+      if (currentAccount() !== account) return { kind: 'stale' };
       setIds(mergeWatchIds(items.map((item) => item.filmId), overrides.current.values(), account, since));
       setLoaded(true);
       setFailed(false);
-      return items;
+      return { kind: 'items', items };
     } catch {
-      if (currentAccount() === account) setFailed(true);
-      return null;
+      if (currentAccount() !== account) return { kind: 'stale' };
+      setFailed(true);
+      return { kind: 'failed' };
     }
   }, []);
 

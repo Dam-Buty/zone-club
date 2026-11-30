@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { extractTmdbPath, type WatchItem } from '../../api';
 import { KioskPoster } from './KioskBrowse';
 import type { KioskNoticeSpec } from './KioskNotice';
-import { WATCH_TEXTS, watchRow } from './kiosk-watchlist-logic';
+import { WATCH_TEXTS, watchRow, watchSectionUpdate } from './kiosk-watchlist-logic';
 import type { Watchlist } from './useWatchlist';
 import watchStyles from './KioskWatchlist.module.css';
 import styles from './KioskPanels.module.css';
@@ -26,10 +26,11 @@ export function KioskWatchlistSection({ watchlist, onOpenFilm, onNotice }: Props
   useEffect(() => {
     // Une seule lecture à l'ouverture : elle remet à jour l'ardoise (hook) et rend les lignes de la section.
     let alive = true;
-    void refresh().then((list) => {
-      if (!alive) return;
-      setItems(list);
-      setFailed(list === null);
+    void refresh().then((read) => {
+      const next = watchSectionUpdate(read);
+      if (!alive || next === null) return; // réponse sans objet (autre compte, personne de connecté) : rien ne change
+      setItems(next.items);
+      setFailed(next.failed);
     });
     return () => {
       alive = false;

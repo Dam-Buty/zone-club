@@ -78,3 +78,24 @@ test('La cible de l\'étoile: rangé s\'il n\'y est pas, retiré sinon', () => {
   assert.equal(W.watchTarget(new Set([1, 2]), 3), true);
   assert.equal(W.watchTarget(new Set([1, 2]), 2), false);
 });
+
+// Livraison 3, tâche 4 : seul un échec réel de la lecture affiche « Votre liste ne se charge pas ».
+test('Mon compte: une lecture en échec s\'affiche, une réponse sans objet ne change rien', () => {
+  const items = [{ filmId: 1 }];
+  assert.deepEqual(W.watchSectionUpdate({ kind: 'items', items }), { items, failed: false });
+  assert.deepEqual(W.watchSectionUpdate({ kind: 'items', items: [] }), { items: [], failed: false });
+  assert.deepEqual(W.watchSectionUpdate({ kind: 'failed' }), { items: null, failed: true });
+  assert.equal(W.watchSectionUpdate({ kind: 'stale' }), null, 'autre compte ou personne de connecté : pas d\'erreur affichée');
+});
+
+test('Mon compte: la section passe par watchSectionUpdate, et le crochet distingue échec et réponse sans objet', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const section = await readFile(new URL('../../src/components/kiosk/KioskWatchlistSection.tsx', import.meta.url), 'utf8');
+  const hook = await readFile(new URL('../../src/components/kiosk/useWatchlist.ts', import.meta.url), 'utf8');
+  assert.match(section, /watchSectionUpdate\(read\)/, 'la section décide par la fonction testée');
+  assert.doesNotMatch(section, /=== null\);/, 'plus de « null = échec » dans la section');
+  assert.doesNotMatch(hook, /return null/, 'le crochet ne rend plus null pour deux sens différents');
+  assert.match(hook, /kind: 'failed'/);
+  assert.match(hook, /kind: 'stale'/);
+  assert.doesNotMatch(hook, /idsRef/, 'idsRef était mort (jamais lu)');
+});

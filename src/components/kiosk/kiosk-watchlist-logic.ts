@@ -57,6 +57,22 @@ export function isSessionExpired(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 401;
 }
 
+/**
+ * Ce que rend une relecture de la liste : les films (`items`), un échec réel de la lecture (`failed`), ou une réponse
+ * sans objet (`stale` : personne n'est connecté, ou elle est arrivée pour un autre compte que l'actuel).
+ */
+export type WatchRead<T> = { kind: 'items'; items: T[] } | { kind: 'failed' } | { kind: 'stale' };
+
+/**
+ * Ce que la section de « Mon compte » fait d'une relecture : ses lignes et son message d'échec, ou `null` pour ne rien
+ * changer. Seul un échec réel affiche « Votre liste ne se charge pas » ; une réponse sans objet est ignorée.
+ */
+export function watchSectionUpdate<T>(read: WatchRead<T>): { items: T[] | null; failed: boolean } | null {
+  if (read.kind === 'items') return { items: read.items, failed: false };
+  if (read.kind === 'failed') return { items: null, failed: true };
+  return null;
+}
+
 /** La cible d'un appui sur l'étoile, calculée à cet instant : rangé s'il n'y est pas, retiré sinon. */
 export function watchTarget(ids: ReadonlySet<number>, filmId: number): boolean {
   return !ids.has(filmId);
