@@ -10,6 +10,7 @@ import { MY_ORDERS_TEXTS, myOrderLine } from './kiosk-orders-logic';
 import { accountHistoryRows, creditsLabel, dayLabel, rentalRows, reviewStateFor, type KioskReviewState } from './kiosk-logic';
 import type { KioskNoticeSpec } from './KioskNotice';
 import { KioskAdmin } from './KioskAdmin';
+import { KioskReservations } from './KioskReservations';
 import { KioskWatchlistSection } from './KioskWatchlistSection';
 import type { Watchlist } from './useWatchlist';
 import { ADMIN_TEXTS } from './kiosk-admin-logic';
@@ -368,6 +369,8 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
             );
           })}
         </div>
+
+        <KioskReservations key={authUser?.id ?? 0} onOpenFilm={onOpenFilm} onNotice={onNotice} />
 
         <KioskWatchlistSection key={authUser?.id ?? 0} watchlist={watchlist} onOpenFilm={onOpenFilm} onNotice={onNotice} />
 

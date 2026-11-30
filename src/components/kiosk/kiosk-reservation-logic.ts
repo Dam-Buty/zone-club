@@ -4,6 +4,7 @@
 
 import { formatUntil } from './kiosk-logic.ts';
 import { parseServerDate } from '../../utils/server-date.ts';
+import type { ReservationItem } from '../../api';
 
 /** « 1er », puis « 2e », « 3e »… — la place dans la file. */
 export function ordinal(n: number): string {
@@ -61,6 +62,15 @@ export function myReservationFrom(
 export function reservationStatusLine(mine: MyReservation, timeZone?: string): string | null {
   if (!mine) return null;
   return mine.state === 'en-file' ? RESERVATION_TEXTS.rang(mine.rank) : RESERVATION_TEXTS.pourMoi(mine.untilMs, timeZone);
+}
+
+/**
+ * Une ligne de « Mes réservations » : le rang d'une place en file, ou l'échéance d'un exemplaire tenu (`held`, que la
+ * borne écrit en orange). Un rang absent ne fabrique pas de « undefinede ».
+ */
+export function reservationRow(item: ReservationItem, timeZone?: string): { text: string; held: boolean } {
+  if (item.state === 'tenue') return { text: RESERVATION_TEXTS.compteTenue(parseServerDate(item.heldUntil), timeZone), held: true };
+  return { text: item.rank === null ? 'Vous êtes dans la file' : RESERVATION_TEXTS.rang(item.rank), held: false };
 }
 
 export type ReservationCallResult<T> =

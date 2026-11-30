@@ -76,3 +76,17 @@ test('RÉSERVATION: la réservation du serveur devient celle de la fiche — éc
   assert.equal(R.myReservationFrom(null), null);
   assert.equal(R.myReservationFrom(undefined), null, 'un serveur d\'avant les réservations');
 });
+
+// ===== Tâche 4 : « Mes réservations » dans « Mon compte » =====
+test('RÉSERVATION: une ligne de « Mon compte » — le rang en file, l\'échéance en orange pour une tenue', () => {
+  const base = { filmId: 4, tmdbId: 9, title: 'Alien', posterUrl: null };
+  assert.deepEqual(R.reservationRow({ ...base, state: 'en-file', rank: 1, heldUntil: null }), { text: 'Vous êtes 1er dans la file', held: false });
+  assert.deepEqual(R.reservationRow({ ...base, state: 'en-file', rank: 3, heldUntil: null }), { text: 'Vous êtes 3e dans la file', held: false });
+  // L'échéance du serveur est en UTC (21:40 à Paris = 20:40 UTC en novembre).
+  const tenue = R.reservationRow({ ...base, state: 'tenue', rank: null, heldUntil: '2026-11-27 20:40:00' }, tz);
+  assert.deepEqual(tenue, { text: 'À louer avant le 27 novembre à 21:40', held: true });
+  // Échéance illisible : la tenue se dit quand même, sans date inventée.
+  assert.equal(R.reservationRow({ ...base, state: 'tenue', rank: null, heldUntil: null }, tz).held, true);
+  // Rang absent d'une file : pas de « undefinede ».
+  assert.equal(R.reservationRow({ ...base, state: 'en-file', rank: null, heldUntil: null }).text, 'Vous êtes dans la file');
+});

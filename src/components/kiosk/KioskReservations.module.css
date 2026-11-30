@@ -15,3 +15,37 @@
 .kLongLabel.kLongLabel {
   font-size: calc(var(--k-btn-size) * 0.85);
 }
+
+/* « Mes réservations » dans « Mon compte » : une ligne = la zone d'ouverture (jaquette, titre, rang ou échéance) puis
+   « Annuler ». Le reste de la ligne reprend les classes des panneaux (KioskPanels.module.css). */
+.kResaOpen {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 3cqw;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* L'exemplaire tenu : l'orange des valeurs de l'ardoise, comme la mention « À voir plus tard ». */
+.kResaHeld {
+  font-weight: 700;
+  color: #f0641e;
+}
+
+/* Classe doublée : elle l'emporte sur `.kNoticeBtn` d'un autre module quel que soit l'ordre des feuilles. */
+.kResaCancel[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.kResaCancel.kResaCancel {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.2cqw;
+}

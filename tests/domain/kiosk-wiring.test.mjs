@@ -1565,3 +1565,23 @@ test('RÉSERVATION: « Réserver » en un appui, « Annuler ma réservation » a
   assert.ok(detail.indexOf('{status && ') > detail.indexOf('styles.kCopiesTitle') && detail.indexOf('{status && ') < detail.indexOf('<ul className={styles.kCopies}>'), 'au-dessus des lignes d\'exemplaires');
   assert.match(KIOSK('useKioskReturn.ts'), /holds: \(film\.rental_status\.holds \?\? \[\]\)\.map/, 'le message du retour voit aussi les exemplaires tenus');
 });
+
+// ===== Livraison 4, tâche 4 : « Mes réservations » dans « Mon compte » =====
+test('RÉSERVATIONS: la section est entre « Mes commandes » et « À voir plus tard », remontée par compte, confirme l\'annulation comme la fiche', () => {
+  const acc = KIOSK('KioskAccount.tsx');
+  const at = acc.indexOf('<KioskReservations');
+  assert.ok(at > acc.indexOf('MY_ORDERS_TEXTS.titre') && at < acc.indexOf('<KioskWatchlistSection'), 'après « Mes commandes », avant « À voir plus tard »');
+  assert.match(acc, /<KioskReservations key=\{authUser\?\.id \?\? 0\} onOpenFilm=\{onOpenFilm\} onNotice=\{onNotice\}/, 'remontée au changement de compte, même rappel d\'ouverture');
+  const sec = KIOSK('KioskReservations.tsx');
+  assert.match(sec, /reservations\s*\.list\(\)/, 'une lecture à l\'ouverture');
+  assert.match(sec, /alive\.current/, 'garde de démontage');
+  assert.match(sec, /extractTmdbPath\(item\.posterUrl\)/, 'affiche par le proxy');
+  assert.ok(!sec.includes('<img'), 'jamais l\'URL TMDB directe');
+  assert.match(sec, /onClick=\{\(\) => onOpenFilm\(item\.filmId\)\}/, 'la ligne ouvre la fiche');
+  assert.match(sec, /title: RESERVATION_TEXTS\.annulerTitre,[\s\S]{0,80}body: RESERVATION_TEXTS\.annulerTexte,[\s\S]{0,200}label: RESERVATION_TEXTS\.annulerOui,[\s\S]{0,120}void cancel\(filmId\)[\s\S]{0,200}label: RESERVATION_TEXTS\.annulerNon/, 'la même confirmation que la fiche, l\'appel dans son bouton principal');
+  assert.ok(!/onClick=\{\(\) => (void )?cancel\(/.test(sec), 'l\'appui sur « Annuler » n\'annule jamais lui-même');
+  assert.match(sec, /reservationCall\(\(\) => reservations\.cancel\(filmId\), lock\)/, 'un appel à la fois par ligne');
+  assert.match(sec, /aria-busy=\{busyId === item\.filmId\}/);
+  assert.ok(!/\bdisabled\b/.test(sec), 'aucun bouton grisé');
+  assert.match(KIOSK('KioskReservations.module.css'), /\.kResaCancel\.kResaCancel \{[^}]*min-height: max\(48px, 11cqw\);/, 'bouton ≥ 48 px');
+});
