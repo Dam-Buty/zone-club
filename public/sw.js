@@ -136,8 +136,8 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'Zone Club'
   const options = {
     body: payload.body || '',
-    icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
     data: payload.data || {},
     vibrate: [200, 100, 200],
   }
@@ -145,12 +145,26 @@ self.addEventListener('push', (event) => {
   event.waitUntil(self.registration.showNotification(title, options))
 })
 
+// Cible du clic selon la sorte de notification (texte autonome : le test
+// tests/domain/sw-notifications.test.mjs l'extrait et l'évalue seul).
+//  - essai                                      → accueil
+//  - commande-dispo / -refusee / reservation-prete → fiche du film (?film=<id>)
+//  - Cast (kind 'cast-fin', action 'castEnded', ou ancien payload sans kind
+//    avec un filmId)                            → ?castEnded=<id>
+function notificationTarget(data) {
+  const d = data || {}
+  const filmId = d.filmId
+  if (d.kind === 'essai') return '/'
+  if (d.kind === 'commande-dispo' || d.kind === 'commande-refusee' || d.kind === 'reservation-prete') {
+    return filmId ? `/?film=${filmId}` : '/'
+  }
+  return filmId ? `/?castEnded=${filmId}` : '/'
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
 
-  const data = event.notification.data || {}
-  const filmId = data.filmId
-  const targetUrl = filmId ? `/?castEnded=${filmId}` : '/'
+  const targetUrl = notificationTarget(event.notification.data)
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
