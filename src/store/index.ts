@@ -6,6 +6,7 @@ import { preloadPosterImage } from '../utils/CassetteTextureArray';
 import { fetchVHSCoverData } from '../utils/VHSCoverGenerator';
 import { parseServerDate } from '../utils/server-date';
 import { rentalsRefreshOutcome } from '../utils/rentals-refresh';
+import { detachPushForLogout } from '../utils/push-client';
 import { COPIES_AUTRE } from '../utils/rental-rules';
 import { keepsVersionPref, parseVersionChoice } from '../utils/version-choice';
 import { createCastSlice, type CastSlice } from './slices/cast';
@@ -468,6 +469,7 @@ export const useStore = create<VideoClubState>()(
         // close tant que le cookie existe encore. AVANT la requête de déconnexion : après elle, le DELETE de la séance
         // reçoit 401 (la route de déconnexion clôt de toute façon les séances du visiteur côté serveur).
         get().castLoggedOut();
+        await detachPushForLogout(); // le serveur oublie cet appareil tant que la session existe
         try {
           await api.auth.logout();
         } catch (error) {

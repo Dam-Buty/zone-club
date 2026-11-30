@@ -5,6 +5,7 @@ import './utils/asset-preload'; // Side-effect import: registers the HDR/KTX2/wa
 import { afterStorefront, hasWebGPU, isInteriorPreloadOpen, pauseInteriorPreload, releaseInteriorPreload, shouldMountInterior, whileStorefront } from './utils/interior-preload-gate';
 import api, { apiFilmToFilm } from './api';
 import { sceneAtLoad } from './utils/scene-at-load';
+import { resyncPush } from './utils/push-client';
 import type { AisleType, Film } from './types';
 import './utils/perf-beacon'; // Side-effect import: mesure de terrain de l'entrée dans la boutique (POST /api/perf)
 
@@ -381,6 +382,12 @@ function App() {
   const showInstallPrompt = useStore(state => state.showInstallPrompt);
   const setShowInstallPrompt = useStore(state => state.setShowInstallPrompt);
   const dismissInstallPrompt = useStore(state => state.dismissInstallPrompt);
+
+  // Compte connecté : l'abonnement du navigateur, s'il existe, est renvoyé au serveur sous ce compte.
+  const authUserId = useStore(state => state.authUser?.id);
+  useEffect(() => {
+    if (authUserId !== undefined) void resyncPush();
+  }, [authUserId]);
 
   // Register service worker (production only) + capture install prompt
   useEffect(() => {

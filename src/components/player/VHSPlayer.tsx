@@ -93,14 +93,8 @@ export function VHSPlayer() {
   // « Regarder sur TV » alors qu'un autre film passe sur la TV : la question « Remplacer … ? » est posée.
   const [confirmReplace, setConfirmReplace] = useState(false);
 
-  // Push notification state.
-  // ⚠️ Rien ne lit ces états et rien n'appelle handleEnablePushNotifications plus bas : c'est le SEUL
-  // chemin d'abonnement Web Push du client, donc la table push_subscriptions ne peut pas se remplir et
-  // la notification « film terminé sur la TV » n'a personne à qui parler. Le backend (VAPID, lib/push.ts,
-  // nettoyage des 410/404) est complet — il manque le bouton qui déclenche l'abonnement.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- feature non branchée, voir ci-dessus
-  const [pushSubscribed, setPushSubscribed] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- idem
+  // Rien ne lit cet état ; l'abonnement aux notifications vit dans src/utils/push-client.ts.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- non branché
   const [pushPromptDismissed, setPushPromptDismissed] = useState(false);
 
   // Overlay auto-hide (4s inactivity)
@@ -843,30 +837,6 @@ export function VHSPlayer() {
   useEffect(() => {
     if (castMissing) openMirroringFallback('cast');
   }, [castMissing, openMirroringFallback]);
-
-  // Push notification subscription handler — aucun appelant, voir la note sur pushSubscribed en haut
-  // du composant.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const handleEnablePushNotifications = useCallback(async () => {
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') return;
-
-      const reg = await navigator.serviceWorker.ready;
-      const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-      if (!vapidKey) return;
-
-      const subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: vapidKey,
-      });
-
-      await api.pushSubscribe.subscribe(subscription.toJSON() as PushSubscriptionJSON);
-      setPushSubscribed(true);
-    } catch {
-      // Permission denied or push not supported
-    }
-  }, []);
 
   // ===== Watch Progress Reporting (every 10s) =====
   // Lecture locale seulement : pendant un Cast la vidéo d'ici est en pause, et c'est le service qui tient la position.
