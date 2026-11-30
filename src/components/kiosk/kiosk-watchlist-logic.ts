@@ -77,3 +77,17 @@ export function watchSectionUpdate<T>(read: WatchRead<T>): { items: T[] | null; 
 export function watchTarget(ids: ReadonlySet<number>, filmId: number): boolean {
   return !ids.has(filmId);
 }
+
+/**
+ * La reprise d'une bascule après une connexion demandée par un 401 : on rejoue seulement si le compte connecté à
+ * l'arrivée est le même qu'au départ (quand celui-ci était connu) ; un autre compte ne reçoit pas la bascule du premier.
+ */
+export function shouldResumeAfterLogin(startAccount: number | null, arrivalAccount: number | null): boolean {
+  if (arrivalAccount === null) return false;
+  return startAccount === null || startAccount === arrivalAccount;
+}
+
+/** Une réponse arrivée pour un autre compte que l'actuel (ou plus personne) est sans objet : on l'ignore. */
+export function isStaleRead(startAccount: number, currentAccount: number | null): boolean {
+  return currentAccount !== startAccount;
+}

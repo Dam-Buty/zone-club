@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { watchlist as api, type WatchItem } from '../../api';
 import { useStore } from '../../store';
-import { isSessionExpired, mergeWatchIds, withWatch, type WatchOverride, type WatchRead } from './kiosk-watchlist-logic';
+import { isSessionExpired, isStaleRead, mergeWatchIds, shouldResumeAfterLogin, withWatch, type WatchOverride, type WatchRead } from './kiosk-watchlist-logic';
 
 /** `login` : la session avait expiré, la connexion est redemandée et la bascule repart une fois connecté. */
 export type WatchOutcome = 'added' | 'removed' | 'error' | 'login';
@@ -55,13 +55,13 @@ export function useWatchlist({ isAuthenticated, userId, onRequestAuth }: { isAut
     try {
       const items = await api.list();
       // Une réponse arrivée pour un autre compte que l'actuel est ignorée.
-      if (currentAccount() !== account) return { kind: 'stale' };
+      if (isStaleRead(account, currentAccount())) return { kind: 'stale' };
       setIds(mergeWatchIds(items.map((item) => item.filmId), overrides.current.values(), account, since));
       setLoaded(true);
       setFailed(false);
       return { kind: 'items', items };
     } catch {
-      if (currentAccount() !== account) return { kind: 'stale' };
+      if (isStaleRead(account, currentAccount())) return { kind: 'stale' };
       setFailed(true);
       return { kind: 'failed' };
     }
@@ -94,7 +94,9 @@ export function useWatchlist({ isAuthenticated, userId, onRequestAuth }: { isAut
       } catch (error) {
         // Session expirée : la connexion de la borne, puis LA MÊME cible (pas de recalcul : un autre compte pourrait se connecter).
         if (isSessionExpired(error) && requestAuthRef.current) {
-          requestAuthRef.current(() => void setInList(filmId, inList, onSettled));
+          requestAuthRef.current(() => {
+            if (shouldResumeAfterLogin(account, currentAccount())) void setInList(filmId, inList, onSettled);
+          });
           return 'login';
         }
         outcome = 'error';

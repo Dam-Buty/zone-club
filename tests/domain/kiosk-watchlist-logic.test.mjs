@@ -99,3 +99,25 @@ test('Mon compte: la section passe par watchSectionUpdate, et le crochet disting
   assert.match(hook, /kind: 'stale'/);
   assert.doesNotMatch(hook, /idsRef/, 'idsRef était mort (jamais lu)');
 });
+
+// Vague finale de la livraison 3.
+test('Reprise après 401: on ne rejoue que pour le même compte (ou un départ inconnu), jamais sans connexion', () => {
+  assert.equal(W.shouldResumeAfterLogin(7, 7), true);
+  assert.equal(W.shouldResumeAfterLogin(7, 8), false, 'un autre compte ne reçoit pas la bascule du premier');
+  assert.equal(W.shouldResumeAfterLogin(7, null), false);
+  assert.equal(W.shouldResumeAfterLogin(null, 8), true, 'départ inconnu : on rejoue');
+  assert.equal(W.shouldResumeAfterLogin(null, null), false);
+});
+
+test('Réponse périmée: une réponse arrivée pour un autre compte est ignorée', () => {
+  assert.equal(W.isStaleRead(7, 7), false);
+  assert.equal(W.isStaleRead(7, 8), true);
+  assert.equal(W.isStaleRead(7, null), true);
+});
+
+test('Le crochet passe par shouldResumeAfterLogin et isStaleRead (un test échoue si on les retire)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const hook = await readFile(new URL('../../src/components/kiosk/useWatchlist.ts', import.meta.url), 'utf8');
+  assert.match(hook, /shouldResumeAfterLogin\(account, currentAccount\(\)\)/);
+  assert.equal((hook.match(/isStaleRead\(account, currentAccount\(\)\)/g) || []).length, 2, 'garde « autre compte » : succès et échec');
+});
