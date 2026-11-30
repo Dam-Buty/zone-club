@@ -7,11 +7,11 @@ const lire = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8')
 
 test('LIEN FILM: sceneAtLoad mène à la borne', () => {
   for (const persisted of ['exterior', 'interior', 'kiosk']) {
-    assert.equal(sceneAtLoad({ persisted, castEnded: false, film: true, wasDiscarded: false }), 'kiosk', persisted);
+    assert.equal(sceneAtLoad({ persisted, castEnded: false, film: true, borne: false, wasDiscarded: false }), 'kiosk', persisted);
   }
-  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: true, film: true, wasDiscarded: true }), 'kiosk', 'le film prime');
-  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: false, film: false, wasDiscarded: false }), 'exterior');
-  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: true, film: false, wasDiscarded: false }), 'interior');
+  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: true, film: true, borne: false, wasDiscarded: true }), 'kiosk', 'le film prime');
+  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: false, film: false, borne: false, wasDiscarded: false }), 'exterior');
+  assert.equal(sceneAtLoad({ persisted: 'interior', castEnded: true, film: false, borne: false, wasDiscarded: false }), 'interior');
 });
 
 test("LIEN FILM: App nettoie l'adresse, un numéro invalide ne pose rien", () => {
@@ -47,4 +47,13 @@ test('LIEN FILM: sceneAtLoad et l\'effet film lisent la même adresse, capturée
   assert.match(app, /castEnded: loadParams\.current\?\.has\('castEnded'\)/);
   assert.match(app, /raw = loadParams\.current\?\.get\('film'\)/);
   assert.doesNotMatch(app, /URLSearchParams\(window\.location\.search\)\.(has|get)\('film'\)/);
+});
+
+test('LIEN BORNE: /?borne mène à la borne, sans film, et App nettoie l\'adresse', () => {
+  for (const persisted of ['exterior', 'interior', 'kiosk']) {
+    assert.equal(sceneAtLoad({ persisted, castEnded: false, film: false, borne: true, wasDiscarded: false }), 'kiosk', persisted);
+  }
+  const app = lire('src/App.tsx');
+  assert.match(app, /borne: loadParams\.current\?\.has\('borne'\)/);
+  assert.match(app, /searchParams\.delete\('borne'\)/);
 });

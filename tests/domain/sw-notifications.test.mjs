@@ -21,7 +21,7 @@ const notificationTarget = new Function(
 )()
 
 test('cible du clic par sorte de notification', () => {
-  assert.equal(notificationTarget({ kind: 'essai', filmId: null }), '/')
+  assert.equal(notificationTarget({ kind: 'essai', filmId: null }), '/?borne')
   assert.equal(notificationTarget({ kind: 'commande-dispo', filmId: 42 }), '/?film=42')
   assert.equal(notificationTarget({ kind: 'commande-refusee', filmId: 5 }), '/?film=5')
   assert.equal(notificationTarget({ kind: 'reservation-prete', filmId: 9 }), '/?film=9')
@@ -29,7 +29,8 @@ test('cible du clic par sorte de notification', () => {
   assert.equal(notificationTarget({ kind: 'cast-fin', filmId: 7 }), '/?castEnded=7')
   assert.equal(notificationTarget({ filmId: 7 }), '/?castEnded=7')
   assert.equal(notificationTarget({ kind: 'futur', filmId: 5 }), '/?film=5')
-  assert.equal(notificationTarget({ kind: 'reservation-prete', filmId: null }), '/')
+  assert.equal(notificationTarget({ kind: 'futur' }), '/?borne')
+  assert.equal(notificationTarget({ kind: 'reservation-prete', filmId: null }), '/?borne')
   assert.equal(notificationTarget({}), '/')
   assert.equal(notificationTarget(undefined), '/')
 })

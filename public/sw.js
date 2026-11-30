@@ -148,14 +148,14 @@ self.addEventListener('push', (event) => {
 // Cible du clic selon la sorte de notification (texte autonome : le test
 // tests/domain/sw-notifications.test.mjs l'extrait et l'évalue seul).
 //  - kind présent et ≠ 'cast-fin' (essai, commande-*, reservation-prete, futur…)
-//    → fiche du film (?film=<id>) si filmId, sinon accueil
+//    → fiche du film (?film=<id>) si filmId, sinon la borne (?borne) : on n'en sort pas
 //  - Cast (kind 'cast-fin', action 'castEnded', ou ancien payload sans kind
 //    avec un filmId)                            → ?castEnded=<id>
 function notificationTarget(data) {
   const d = data || {}
   const filmId = d.filmId
-  // Sorte connue ou future, hors Cast : fiche du film si on en a un, sinon accueil.
-  if (d.kind && d.kind !== 'cast-fin') return filmId ? `/?film=${filmId}` : '/'
+  // Sorte connue ou future, hors Cast : fiche du film si on en a un, sinon la borne elle-même.
+  if (d.kind && d.kind !== 'cast-fin') return filmId ? `/?film=${filmId}` : '/?borne'
   // Cast : kind 'cast-fin', ou ancien payload sans kind (action 'castEnded' ou rien).
   return filmId ? `/?castEnded=${filmId}` : '/'
 }

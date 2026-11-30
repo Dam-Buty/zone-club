@@ -507,6 +507,7 @@ function App() {
       persisted,
       castEnded: loadParams.current?.has('castEnded') ?? false,
       film: loadParams.current?.has('film') ?? false,
+      borne: loadParams.current?.has('borne') ?? false,
       wasDiscarded: (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true,
     });
     if (scene !== persisted) setScene(scene);
@@ -556,6 +557,14 @@ function App() {
     setScene('kiosk');
     setKioskOpenFilmId(id);
   }, [setScene, setKioskOpenFilmId]);
+
+  // ===== Lien profond : /?borne (notification sans film, ex. l'essai) — sceneAtLoad a mené à la borne ; on nettoie l'adresse =====
+  useEffect(() => {
+    if (!loadParams.current?.has('borne')) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('borne');
+    window.history.replaceState({}, '', url.pathname + url.search);
+  }, []);
 
   // Block native browser zoom (Ctrl+scroll on desktop, pinch on mobile fallback)
   useEffect(() => {
