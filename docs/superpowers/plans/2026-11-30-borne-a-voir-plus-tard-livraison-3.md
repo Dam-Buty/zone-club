@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Sur la vignette d'un film de la borne (parcours et fiche), une étoile range le film dans une liste personnelle « À voir plus tard »,
+**Goal:** Sur la vignette d'un film de la borne (parcours et fiche), la ligne « MA LISTE ☆ » de l'ardoise range le film dans une liste personnelle « À voir plus tard »,
 que le visiteur retrouve dans « Mon compte ».
 
 **Architecture:** Une table `watchlist` (utilisateur, film, date) et un module `lib/watchlist.ts` ; trois routes sous
@@ -35,7 +35,7 @@ que le visiteur retrouve dans « Mon compte ».
 | Clé | Texte |
 |---|---|
 | titre | `À voir plus tard` |
-| vide | `Votre liste est vide. Touchez l'étoile d'un film pour l'y ranger.` |
+| vide | `Votre liste est vide. Touchez « MA LISTE » sur un film pour l'y ranger.` |
 | plusDispo | `Plus disponible` |
 | retirer | `Retirer` |
 | erreurListe | `Votre liste ne se charge pas. Réessayez plus tard.` |
@@ -43,8 +43,8 @@ que le visiteur retrouve dans « Mon compte ».
 
 ## Review Focus
 
-1. **Double appui rapide sur l'étoile** : un seul appel à la fois, l'état final correspond au serveur (Task 2).
-2. **Visiteur non connecté** : l'appui sur l'étoile demande la connexion, puis range le film (Task 2).
+1. **Double appui rapide sur « MA LISTE »** : un seul appel à la fois, l'état final correspond au serveur (Task 2).
+2. **Visiteur non connecté** : l'appui sur « MA LISTE » demande la connexion, puis range le film (Task 2).
 3. **Film devenu invisible** : reste dans la liste, grisé, et son appui ne mène pas à une fiche fausse (Task 3).
 4. **Deux appareils du même compte** : la liste vient du serveur, relue à chaque ouverture de « Mon compte » (Task 3).
 5. **Ajouter un film inexistant ou celui d'un autre id** : 404, rien d'écrit (Task 1).
@@ -72,33 +72,38 @@ que le visiteur retrouve dans « Mon compte ».
   → available false, toujours listé` ; `LISTE: film supprimé → disparaît` ; statiques : session sur les trois routes.
 - [ ] Échec → implémenter → vert, `tsc` → commit `feat(liste): « à voir plus tard » côté serveur`.
 
-### Task 2: L'étoile sur la vignette (parcours et fiche)
+### Task 2: « MA LISTE ☆ » dans l'ardoise de la vignette (parcours et fiche)
 
-**Demande de Rusmir du 30/11 :** pouvoir ranger un film « directement dans la vignette du film sans avoir à rentrer dans
-la fiche, un bouton sous forme d'étoile entre l'image du film et la durée ». La vignette (`KioskSlate`,
-`src/components/kiosk/KioskBrowse.tsx`) est commune au parcours et à la fiche : une seule étoile sert les deux, à la
-place du bouton pleine largeur prévu d'abord sur la fiche.
+**Décision de Rusmir du 30/11, après quatre maquettes :** une ligne dans le style des étiquettes de l'ardoise
+(« ANNÉE », « DURÉE », « RAYON », « VERSION »), placée **entre la valeur de « VERSION » (« VF · VO ») et l'étiquette
+« TITRE »**, le texte **puis** l'étoile : `MA LISTE ☆`. L'étoile est **10 % plus grande** que la hauteur du texte de
+l'étiquette. Film pas dans la liste : texte gris des étiquettes, étoile en contour ; film dans la liste : texte et étoile
+orange (couleur des valeurs de l'ardoise), étoile pleine. La vignette (`KioskSlate`, `src/components/kiosk/KioskBrowse.tsx`)
+est commune au parcours et à la fiche : la ligne apparaît dans les deux. Rendus validés :
+`scratchpad/commandes/rendu-A1-entre-version-titre-{vide,plein}.png` et `rendu-A1-zone-de-toucher.png`.
+
+**Zone de toucher :** au moins 48 px de haut, centrée sur la ligne, débordant sur le vide autour sans rien recouvrir de
+cliquable, et **s'arrêtant à 8 px au moins avant la jaquette** (dont l'appui ouvre la fiche) ; l'appui arrête la
+propagation : il n'ouvre jamais la fiche. Si l'espace entre « VF · VO » et « TITRE » est trop étroit sur une taille
+d'écran (petit téléphone, tablette, PC), la mise en page de l'ardoise lui fait la place nécessaire (pas de chevauchement).
 
 **Files:** Create `src/components/kiosk/useWatchlist.ts`, `src/components/kiosk/kiosk-watchlist-logic.ts`,
 `src/components/kiosk/KioskWatchStar.tsx`, `src/components/kiosk/KioskWatchlist.module.css` ; Modify
-`KioskBrowse.tsx` (`KioskSlate` reçoit une prop optionnelle `star?: ReactNode` rendue entre la colonne ANNÉE/DURÉE et la
-jaquette), `KioskDetail.tsx` et le parcours (passer l'étoile), `KioskView.tsx` (branchement) ; Test
+`KioskBrowse.tsx` (`KioskSlate` reçoit une prop optionnelle `watch?: ReactNode` rendue entre la `dl` et la zone du
+titre), le parcours et `KioskDetail.tsx` (passer l'élément), `KioskView.tsx` (branchement) ; Test
 `tests/domain/kiosk-watchlist-logic.test.mjs`, `kiosk-wiring.test.mjs`.
 
 **Interfaces — Produces:** `WATCH_TEXTS` ; `useWatchlist({ isAuthenticated, userId })` →
 `{ ids: Set<number>; loaded: boolean; failed: boolean; busyId: number | null; toggle(filmId: number): Promise<'added' | 'removed' | 'error'>; refresh(): Promise<void> }`
 (lecture au premier besoin et à chaque changement de compte ; vidée à la déconnexion ; un seul appel à la fois par film) ;
-`starLabel(inList: boolean): string` → `Ajouter à ma liste « À voir plus tard »` / `Retirer de ma liste « À voir plus tard »`
-(nom accessible du bouton).
-- L'étoile : bouton rond de 48 px au moins, posé à cheval sur le bord gauche de la jaquette, à la hauteur de la ligne
-  DURÉE (maquette validée à montrer : `scratchpad/commandes/maquette-etoile-*.png`) ; étoile dessinée en SVG (contour
-  orange quand le film n'est pas dans la liste, pleine quand il y est), fond bleu nuit, liseré orange, ombre portée ; un
-  appui n'ouvre JAMAIS la fiche (arrêter la propagation vers la jaquette, dont l'appui ouvre la fiche). Pendant l'appel,
-  l'étoile pulse doucement (`aria-busy`), l'appui suivant est ignoré. Non connecté → `requestAuth(() => toggle(film.id))`.
-  Échec → message de la borne avec `erreurBascule`.
-- [ ] Tests : `starLabel` (2 cas), câblage (étoile passée à `KioskSlate` sur le parcours ET la fiche, `requestAuth` si
-  non connecté, propagation arrêtée, pas de `disabled`).
-- [ ] Échec → implémenter → vert → **captures montrées à Rusmir** → commit `feat(borne): étoile « à voir plus tard » sur la vignette`.
+`watchLabel(inList: boolean): string` → `Ajouter à ma liste « À voir plus tard »` / `Retirer de ma liste « À voir plus tard »`
+(nom accessible ; le texte visible reste `MA LISTE`).
+- Pendant l'appel, l'étoile pulse doucement (`aria-busy`), l'appui suivant est ignoré. Non connecté →
+  `requestAuth(() => toggle(film.id))`. Échec → message de la borne avec `erreurBascule`.
+- [ ] Tests : `watchLabel` (2 cas), câblage (élément passé à `KioskSlate` sur le parcours ET la fiche, texte avant
+  l'étoile, `requestAuth` si non connecté, propagation arrêtée, pas de `disabled`).
+- [ ] Échec → implémenter → vert → **captures sur téléphone 412 × 915, petit téléphone 360 × 640 et PC, montrées à
+  Rusmir** → commit `feat(borne): « MA LISTE » dans l'ardoise de la vignette`.
 
 ### Task 3: La liste dans « Mon compte »
 
@@ -115,8 +120,8 @@ commandes »), `KioskView.tsx` (branchement) ; Test `kiosk-watchlist-logic.test.
 ### Task 4: Bout en bout
 
 **Files:** Create `tests/e2e/borne-liste.e2e.cjs`.
-- [ ] Visiteur : parcours → étoile (la fiche ne s'ouvre pas) → étoile pleine → « Mon compte » → la ligne est là → appui
-  ouvre la bonne fiche → étoile de la fiche pleine → un appui la vide → le film sort de la liste. Film rendu invisible par `sql` → ligne grisée
+- [ ] Visiteur : parcours → « MA LISTE » (la fiche ne s'ouvre pas) → étoile pleine → « Mon compte » → la ligne est là → appui
+  ouvre la bonne fiche → « MA LISTE » de la fiche en orange → un appui la vide → le film sort de la liste. Film rendu invisible par `sql` → ligne grisée
   `Plus disponible`, sans ouverture. Ménage dans un `finally`.
 - [ ] Suite complète (9 connus), `tsc`, build propre, serveur 3004 relancé, e2e vert (et `borne-commandes`,
   `borne-avis` toujours verts).
