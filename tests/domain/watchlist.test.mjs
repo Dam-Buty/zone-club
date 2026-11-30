@@ -75,6 +75,16 @@ test('LISTE: film inexistant → false', () => {
   assert.deepEqual(W.listWatch(u), []);
 });
 
+test('LISTE: un film invisible ne se range pas (false), la route répond 404 « Film inconnu. »', () => {
+  const u = user();
+  const f = film(0);
+  assert.equal(W.addWatch(u, f), false);
+  assert.deepEqual(W.listWatch(u), []);
+  const route = readFileSync(new URL('../../app/api/me/watchlist/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /Film inconnu\./);
+  assert.match(route, /status: 404/);
+});
+
 test('LISTE: film rendu invisible → available false, toujours listé', () => {
   const u = user();
   const f = film();

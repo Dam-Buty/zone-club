@@ -44,9 +44,9 @@ export function listWatch(userId: number): WatchItem[] {
   }));
 }
 
-/** Idempotent. `false` si le film n'existe pas. */
+/** Idempotent. `false` si le film n'existe pas ou n'est pas visible (`is_available = 1`). */
 export function addWatch(userId: number, filmId: number): boolean {
-  const exists = db.prepare("SELECT 1 FROM films WHERE id = ?").get(filmId);
+  const exists = db.prepare("SELECT 1 FROM films WHERE id = ? AND is_available = 1").get(filmId);
   if (!exists) return false;
   db.prepare(
     "INSERT OR IGNORE INTO watchlist (user_id, film_id) VALUES (?, ?)",

@@ -13,7 +13,7 @@ export async function GET() {
   return NextResponse.json({ items: listWatch(user.id) });
 }
 
-// POST { filmId } — Range un film dans la liste (idempotent ; 404 si le film n'existe pas)
+// POST { filmId } — Range un film dans la liste (idempotent ; 404 si le film n'existe pas ou est invisible)
 export async function POST(request: NextRequest) {
   const cookieStore = await cookies();
   const user = getUserFromSession(cookieStore.get("session")?.value);
