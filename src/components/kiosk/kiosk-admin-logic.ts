@@ -1,7 +1,13 @@
 // La page « Administration » de la borne (spec 2026-11-30-borne-commandes-reservations, § 7) : la logique pure de
-// KioskAdmin et KioskAdminRequests — onglets, tableau de bord, file des demandes, accepter, refuser.
+// KioskAdmin, KioskAdminRequests et KioskAdminFilms — onglets, tableau de bord, file des demandes, accepter, refuser,
+// liste et fiche des films.
+//
+// Chargé tel quel par Node dans les tests : imports de valeur relatifs avec l'extension `.ts`.
 
-import type { AdminStats, ApiAdminRequest } from '../../api';
+import type { AdminStats, ApiAdminRequest, ApiFilm, TranscodeStatus } from '../../api';
+import type { AisleType } from '../../types';
+import { AISLES_ORDER } from '../minitel/shared.ts';
+import { tabLabel } from './kiosk-logic.ts';
 
 /** Les textes de la page, mot pour mot. `{erreur}` : le message de Radarr. */
 export const ADMIN_TEXTS = {
@@ -154,4 +160,159 @@ export function adminFailure(error: unknown): { text: string; reload: boolean; r
   const e = (error ?? {}) as { status?: unknown; message?: unknown };
   const text = typeof e.message === 'string' && e.message !== '' ? e.message : ADMIN_TEXTS.echec;
   return { text, reload: e.status === 409 || e.status === 404, recheck: e.status === 401 || e.status === 403 };
+}
+
+// ===== L'onglet « Films » (§ 7.2, point 3) =====
+
+/** Les textes de l'onglet, mot pour mot. */
+export const ADMIN_FILMS_TEXTS = {
+  recherche: 'Titre du film',
+  rayon: 'Rayon',
+  tousLesRayons: 'Tous les rayons',
+  filtres: 'Filtrer les films',
+  filmsErreur: 'Les films ne se chargent pas. Réessayez plus tard.',
+  filmsVide: 'Aucun film.',
+  aucun: 'Aucun film ne correspond.',
+  plus: 'Afficher plus',
+  retour: 'Retour à la liste',
+  preparation: 'Préparation',
+  nouveaute: 'Nouveauté',
+  visible: 'Visible',
+  telecharger: 'Télécharger',
+  telechargerEnCours: 'Lancement…',
+  relancer: ADMIN_TEXTS.relancer,
+  relancerEnCours: ADMIN_TEXTS.relancerEnCours,
+  telechargementLance: 'Téléchargement lancé.',
+  invisible: 'Invisible',
+} as const;
+
+export type AdminFilmFilter = 'tous' | 'visibles' | 'invisibles' | 'preparation' | 'erreur';
+
+/** Les filtres d'état, dans l'ordre ; « Tous » par défaut. */
+export const ADMIN_FILM_FILTERS: readonly { id: AdminFilmFilter; label: string }[] = [
+  { id: 'tous', label: 'Tous' },
+  { id: 'visibles', label: 'Visibles' },
+  { id: 'invisibles', label: 'Invisibles' },
+  { id: 'preparation', label: 'En préparation' },
+  { id: 'erreur', label: 'En erreur' },
+];
+
+/** Le filtre de rayon : un des 12 rayons, ou tous. */
+export type AdminAisleFilter = AisleType | 'tous';
+
+/** Une page de la liste : un téléphone ne rend pas des centaines de lignes d'un coup. */
+export const ADMIN_FILMS_PAGE = 30;
+
+/**
+ * Les 12 rayons physiques, dans l'ordre du Minitel, nommés comme dans la borne. « Nouveautés » n'en est pas un : c'est la
+ * bascule « Nouveauté » de la fiche.
+ */
+export function adminAisleOptions(): { id: AisleType; label: string }[] {
+  return AISLES_ORDER.filter((a) => a !== 'nouveautes').map((id) => ({ id, label: tabLabel(id) }));
+}
+
+/** Le relevé de préparation, rangé par film. Un film absent du relevé n'a jamais été demandé à Radarr. */
+export function indexStatuses(list: readonly TranscodeStatus[]): Map<number, TranscodeStatus> {
+  return new Map(list.map((s) => [s.id, s]));
+}
+
+export type PreparationKind = 'absent' | 'attente' | 'conversion' | 'pret' | 'erreur' | 'refusee';
+
+/** Les étapes de lib/media/process-film.ts une fois le fichier arrivé : la conversion a commencé. */
+const CONVERSION_STEPS = new Set(['probing', 'transcoding_remote', 'muxing', 'subtitles']);
+
+/**
+ * Où en est la préparation d'un film. `absent` : pas dans le relevé (jamais demandé). Statut vide ou `pending` sans
+ * progression : demandé, le fichier n'est pas encore là. `qc_failed` / `rejected_release` : la version téléchargée a été
+ * refusée par le contrôle qualité.
+ */
+export function preparationKind(s: TranscodeStatus | undefined): PreparationKind {
+  if (!s) return 'absent';
+  switch (s.transcode_status) {
+    case 'done':
+      return 'pret';
+    case 'error':
+      return 'erreur';
+    case 'qc_failed':
+    case 'rejected_release':
+      return 'refusee';
+  }
+  if (s.transcode_progress > 0 || CONVERSION_STEPS.has(s.transcode_status ?? '')) return 'conversion';
+  return 'attente';
+}
+
+function errorDetail(message: string | null): string {
+  const text = message?.trim();
+  return text ? text : 'sans détail';
+}
+
+/** L'état de préparation en toutes lettres. */
+export function preparationLabel(s: TranscodeStatus | undefined): string {
+  switch (preparationKind(s)) {
+    case 'absent':
+      return 'Pas encore demandé';
+    case 'pret':
+      return 'Prêt';
+    case 'attente':
+      return 'En attente du téléchargement';
+    case 'conversion': {
+      const p = Math.min(100, Math.max(0, Math.round(s?.transcode_progress ?? 0)));
+      return `Conversion : ${p} %`;
+    }
+    case 'erreur':
+      return `Erreur : ${errorDetail(s?.transcode_error ?? null)}`;
+    case 'refusee':
+      return `Version refusée : ${errorDetail(s?.transcode_error ?? null)}`;
+  }
+}
+
+/** Une recherche sans casse ni accents (« ete » trouve « Été meurtrier »). */
+function fold(text: string): string {
+  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+type AdminFilmRow = Pick<ApiFilm, 'id' | 'title' | 'aisle' | 'is_available'> & Partial<Pick<ApiFilm, 'title_original'>>;
+
+/**
+ * La liste filtrée et triée par titre : la recherche (titre ou titre original), le rayon et l'état se cumulent.
+ * « En préparation » : demandé, pas encore prêt ni en échec ; « En erreur » : erreur ou version refusée. Rend une copie.
+ */
+export function filterAdminFilms<T extends AdminFilmRow>(
+  films: readonly T[],
+  statuses: ReadonlyMap<number, TranscodeStatus>,
+  opts: { query: string; aisle: AdminAisleFilter; filter: AdminFilmFilter },
+): T[] {
+  const q = fold(opts.query.trim());
+  return films
+    .filter((f) => {
+      if (q && !fold(f.title).includes(q) && !(f.title_original && fold(f.title_original).includes(q))) return false;
+      if (opts.aisle !== 'tous' && f.aisle !== opts.aisle) return false;
+      switch (opts.filter) {
+        case 'visibles':
+          return f.is_available;
+        case 'invisibles':
+          return !f.is_available;
+        case 'preparation': {
+          const kind = preparationKind(statuses.get(f.id));
+          return kind === 'attente' || kind === 'conversion';
+        }
+        case 'erreur': {
+          const kind = preparationKind(statuses.get(f.id));
+          return kind === 'erreur' || kind === 'refusee';
+        }
+        default:
+          return true;
+      }
+    })
+    .sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }) || a.id - b.id);
+}
+
+/** « Télécharger » pour un film jamais demandé, « Relancer le téléchargement » sinon. */
+export function downloadLabel(film: Pick<ApiFilm, 'radarr_id'>, status: TranscodeStatus | undefined): string {
+  return status || film.radarr_id != null ? ADMIN_FILMS_TEXTS.relancer : ADMIN_FILMS_TEXTS.telecharger;
+}
+
+/** Une modification réussie appliquée à sa ligne tout de suite, sans relire la liste. Rend une copie. */
+export function applyFilmPatch<T extends Pick<ApiFilm, 'id'>>(films: readonly T[], id: number, patch: Partial<T>): T[] {
+  return films.map((f) => (f.id === id ? { ...f, ...patch } : f));
 }

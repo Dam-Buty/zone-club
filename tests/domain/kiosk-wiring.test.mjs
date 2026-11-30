@@ -1340,3 +1340,47 @@ test('ADMIN BORNE: la page — onglets, tableau de bord par /api/admin/stats, de
   }
   assert.ok(!KIOSK('KioskPanels.module.css').includes('kAdmin'), 'les classes de l\'administration vivent dans leur propre feuille');
 });
+
+// ===== Livraison 2, tâche 7 : l'onglet « Films » de la page « Administration » =====
+test('ADMIN FILMS: l\'onglet est construit, la liste et la fiche suivent la logique testée', () => {
+  const page = KIOSK('KioskAdmin.tsx');
+  assert.match(page, /const BUILT_TABS: readonly AdminTab\[\] = \[[^\]]*'films'[^\]]*\];/, '« Films » fait partie des onglets montrés');
+  assert.ok(page.includes("{tab === 'films' && <KioskAdminFilms />}"), 'l\'onglet monte la liste des films');
+  const src = KIOSK('KioskAdminFilms.tsx');
+  for (const call of ['api.admin.getAllFilms()', 'api.admin.getTranscodeStatus()', 'api.admin.setFilmAisle(', 'api.admin.setFilmAvailability(', 'api.admin.downloadFilm(']) {
+    assert.ok(src.includes(call), `${call} appelé`);
+  }
+  for (const fn of ['filterAdminFilms(', 'preparationLabel(', 'downloadLabel(', 'adminAisleOptions(', 'applyFilmPatch(', 'indexStatuses(', 'adminFailure(', 'ADMIN_FILM_FILTERS', 'ADMIN_FILMS_PAGE']) {
+    assert.ok(src.includes(fn), `${fn} utilisé`);
+  }
+  assert.match(src, /busyRef\.current/, 'un appui pendant une action est ignoré');
+  assert.match(src, /fetchMe\(\)/, 'droits perdus : le compte se relit');
+  assert.ok(!/\bdisabled\b/.test(src), 'aucun disabled');
+  assert.ok(src.includes("import adminStyles from './KioskAdmin.module.css';"), 'la feuille de l\'administration');
+  assert.ok(!src.includes('image.tmdb.org'), 'les affiches passent par notre proxy');
+  assert.ok(src.includes('<KioskPoster'), 'l\'affiche de la borne, par /api/poster');
+});
+
+test('ADMIN FILMS: l\'état de préparation se relit toutes les 5 s tant que l\'onglet est monté, jamais après', () => {
+  const src = KIOSK('KioskAdminFilms.tsx');
+  const effect = src.slice(src.indexOf('const poll = '), src.indexOf('}, [', src.indexOf('const poll = ')));
+  assert.ok(effect.includes('api.admin.getTranscodeStatus()'), 'le relevé est dans l\'effet');
+  assert.match(effect, /setInterval\(poll, STATUS_POLL_MS\)/, 'toutes les 5 s');
+  assert.match(effect, /clearInterval\(/, 'arrêté au démontage');
+  assert.match(effect, /if \(!active\) return;/, 'une réponse arrivée après le démontage est ignorée');
+  assert.match(src, /const STATUS_POLL_MS = 5000;/);
+});
+
+test('ADMIN FILMS: la fiche — rayon, Nouveauté, Visible, téléchargement, retour à la liste ; 48 px au moins', () => {
+  const src = KIOSK('KioskAdminFilms.tsx');
+  assert.ok(src.includes('ADMIN_FILMS_TEXTS.retour'), '« Retour à la liste »');
+  assert.ok(src.includes('ADMIN_FILMS_TEXTS.plus'), '« Afficher plus »');
+  assert.ok(src.includes('ADMIN_FILMS_TEXTS.tousLesRayons'), '« Tous les rayons »');
+  assert.match(src, /role="switch"[\s\S]{0,200}aria-checked=\{film\.is_nouveaute\}/, 'Nouveauté : une bascule');
+  assert.match(src, /role="switch"[\s\S]{0,200}aria-checked=\{film\.is_available\}/, 'Visible : une bascule');
+  assert.match(src, /role=\{message\.ok \? 'status' : 'alert'\}/, 'réussite dite en statut, échec en alerte');
+  const css = KIOSK('KioskAdmin.module.css');
+  for (const cls of ['kAdminChip', 'kAdminSelect', 'kAdminSwitch']) {
+    assert.match(css, new RegExp(`\\.${cls}\\.${cls} \\{[^}]*min-height: max\\(48px,`), `${cls} : 48 px au moins`);
+  }
+});

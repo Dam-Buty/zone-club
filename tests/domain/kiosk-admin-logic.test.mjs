@@ -107,6 +107,113 @@ test('ADMIN BORNE: refuser — raison obligatoire, 300 caractères au plus, comp
   assert.equal(A.rejectOutcome(2), 'Refusé. 2 demandeurs prévenus dans la borne.');
 });
 
+// ===== Tâche 7 : l'onglet « Films » =====
+
+const film = (o = {}) => ({
+  id: 1, tmdb_id: 10, title: 'Film', synopsis: null, release_year: 1990, poster_url: null, backdrop_url: null,
+  genres: [], runtime: 100, aisle: 'action', is_nouveaute: false, is_available: true, radarr_id: null, ...o,
+});
+const ts = (o = {}) => ({
+  id: 1, title: 'Film', transcode_status: null, transcode_progress: 0, transcode_error: null, radarr_vo_id: null,
+  radarr_vf_id: null, radarr_id: 5, file_path_vo_transcoded: null, file_path_vf_transcoded: null, is_available: false, ...o,
+});
+
+test('ADMIN FILMS: état de préparation — chaque statut en toutes lettres, mot pour mot', () => {
+  assert.equal(A.preparationLabel(undefined), 'Pas encore demandé', 'absent de /api/admin/films/status : jamais téléchargé');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'done', transcode_progress: 100 })), 'Prêt');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'pending', transcode_progress: 0 })), 'En attente du téléchargement');
+  assert.equal(A.preparationLabel(ts({ transcode_status: null })), 'En attente du téléchargement', 'demandé, le relevé n\'est pas encore passé');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'pending', transcode_progress: 42.6 })), 'Conversion : 43 %');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'transcoding_remote', transcode_progress: 57 })), 'Conversion : 57 %');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'probing', transcode_progress: 0 })), 'Conversion : 0 %', 'la conversion a commencé');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'muxing', transcode_progress: 90 })), 'Conversion : 90 %');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'error', transcode_error: 'ffmpeg a échoué' })), 'Erreur : ffmpeg a échoué');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'qc_failed', transcode_error: '3 releases refusées, dernière: pas de VF' })),
+    'Version refusée : 3 releases refusées, dernière: pas de VF');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'rejected_release', transcode_error: 'manque: sous-titres FR' })), 'Version refusée : manque: sous-titres FR');
+  // Sans message, la ligne reste lisible.
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'error', transcode_error: null })), 'Erreur : sans détail');
+  assert.equal(A.preparationLabel(ts({ transcode_status: 'qc_failed', transcode_error: '  ' })), 'Version refusée : sans détail');
+});
+
+test('ADMIN FILMS: le genre d\'état — en préparation, en erreur, prêt, pas demandé', () => {
+  assert.equal(A.preparationKind(undefined), 'absent');
+  assert.equal(A.preparationKind(ts({ transcode_status: 'done' })), 'pret');
+  assert.equal(A.preparationKind(ts({ transcode_status: 'pending' })), 'attente');
+  assert.equal(A.preparationKind(ts({ transcode_status: null })), 'attente');
+  assert.equal(A.preparationKind(ts({ transcode_status: 'subtitles', transcode_progress: 80 })), 'conversion');
+  assert.equal(A.preparationKind(ts({ transcode_status: 'error' })), 'erreur');
+  assert.equal(A.preparationKind(ts({ transcode_status: 'qc_failed' })), 'refusee');
+  assert.equal(A.preparationKind(ts({ transcode_status: 'rejected_release' })), 'refusee');
+});
+
+test('ADMIN FILMS: les filtres et les rayons, mot pour mot', () => {
+  assert.deepEqual(A.ADMIN_FILM_FILTERS.map((f) => f.label), ['Tous', 'Visibles', 'Invisibles', 'En préparation', 'En erreur']);
+  assert.equal(A.ADMIN_FILM_FILTERS[0].id, 'tous', '« Tous » par défaut');
+  assert.equal(A.ADMIN_FILMS_TEXTS.tousLesRayons, 'Tous les rayons');
+  assert.equal(A.ADMIN_FILMS_TEXTS.retour, 'Retour à la liste');
+  assert.equal(A.ADMIN_FILMS_TEXTS.plus, 'Afficher plus');
+  assert.equal(A.ADMIN_FILMS_TEXTS.nouveaute, 'Nouveauté');
+  assert.equal(A.ADMIN_FILMS_TEXTS.visible, 'Visible');
+  // Les 12 rayons physiques, dans l'ordre du Minitel, sans « Nouveautés » (une bascule à part).
+  const aisles = A.adminAisleOptions();
+  assert.deepEqual(aisles.map((a) => a.id), ['action', 'aventure', 'bizarre', 'classiques', 'comedie', 'drame', 'horreur', 'policier', 'romance', 'sf', 'thriller', 'animation']);
+  assert.equal(aisles.find((a) => a.id === 'comedie').label, 'Comédie');
+  assert.equal(aisles.find((a) => a.id === 'sf').label, 'SF');
+});
+
+test('ADMIN FILMS: filtrer — titre sans casse ni accents, rayon, visibles, invisibles, en préparation, en erreur', () => {
+  const films = [
+    film({ id: 1, title: 'Été meurtrier', aisle: 'drame', is_available: true }),
+    film({ id: 2, title: 'Alien', aisle: 'sf', is_available: false, radarr_id: 7 }),
+    film({ id: 3, title: 'Aliens', aisle: 'sf', is_available: false, radarr_id: 8 }),
+    film({ id: 4, title: 'Brazil', aisle: null, is_available: false }),
+    film({ id: 5, title: 'Le Bon, la Brute et le Truand', title_original: 'Il buono, il brutto, il cattivo', aisle: 'classiques', radarr_id: 9 }),
+  ];
+  const statuses = A.indexStatuses([
+    ts({ id: 2, transcode_status: 'transcoding_remote', transcode_progress: 30 }),
+    ts({ id: 3, transcode_status: 'qc_failed', transcode_error: 'pas de VF' }),
+    ts({ id: 5, transcode_status: 'done' }),
+  ]);
+  const ids = (o) => A.filterAdminFilms(films, statuses, { query: '', aisle: 'tous', filter: 'tous', ...o }).map((f) => f.id);
+  // Tout, par titre (ordre alphabétique français, la casse et les accents ne comptent pas).
+  assert.deepEqual(ids({}), [2, 3, 4, 1, 5]);
+  assert.deepEqual(ids({ query: 'ete' }), [1], 'sans accent ni majuscule');
+  assert.deepEqual(ids({ query: '  ALIEN ' }), [2, 3], 'espaces autour ignorés');
+  assert.deepEqual(ids({ query: 'cattivo' }), [5], 'le titre original compte aussi');
+  assert.deepEqual(ids({ aisle: 'sf' }), [2, 3]);
+  assert.deepEqual(ids({ aisle: 'horreur' }), []);
+  assert.deepEqual(ids({ filter: 'visibles' }), [1, 5]);
+  assert.deepEqual(ids({ filter: 'invisibles' }), [2, 3, 4]);
+  assert.deepEqual(ids({ filter: 'preparation' }), [2], 'en conversion');
+  assert.deepEqual(ids({ filter: 'erreur' }), [3], 'version refusée');
+  assert.deepEqual(ids({ aisle: 'sf', filter: 'invisibles', query: 'aliens' }), [3], 'les trois se cumulent');
+  // Un film demandé que le relevé n'a pas encore vu : en préparation (en attente du téléchargement).
+  const fresh = [film({ id: 6, title: 'Neuf', radarr_id: 3 })];
+  assert.deepEqual(A.filterAdminFilms(fresh, A.indexStatuses([ts({ id: 6, transcode_status: 'pending' })]), { query: '', aisle: 'tous', filter: 'preparation' }).map((f) => f.id), [6]);
+  assert.deepEqual(A.filterAdminFilms(fresh, new Map(), { query: '', aisle: 'tous', filter: 'preparation' }), [], 'pas de statut : pas encore demandé');
+  assert.deepEqual(films.map((f) => f.id), [1, 2, 3, 4, 5], 'la liste reçue n\'est pas modifiée');
+});
+
+test('ADMIN FILMS: une page de 30 lignes, puis « Afficher plus »', () => {
+  assert.equal(A.ADMIN_FILMS_PAGE, 30);
+});
+
+test('ADMIN FILMS: Télécharger, ou Relancer le téléchargement pour un film déjà demandé', () => {
+  assert.equal(A.downloadLabel(film({ radarr_id: null }), undefined), 'Télécharger');
+  assert.equal(A.downloadLabel(film({ radarr_id: 4 }), undefined), 'Relancer le téléchargement', 'demandé, pas encore relevé');
+  assert.equal(A.downloadLabel(film({ radarr_id: null }), ts({ transcode_status: 'error' })), 'Relancer le téléchargement');
+});
+
+test('ADMIN FILMS: une modification réussie s\'applique à la ligne sur place', () => {
+  const films = [film({ id: 1 }), film({ id: 2 })];
+  const next = A.applyFilmPatch(films, 2, { is_available: false, aisle: 'drame' });
+  assert.equal(next[1].is_available, false);
+  assert.equal(next[1].aisle, 'drame');
+  assert.equal(next[0], films[0], 'les autres lignes ne bougent pas');
+  assert.equal(films[1].is_available, true, 'la liste reçue n\'est pas modifiée');
+});
+
 test('ADMIN BORNE: un refus du serveur se dit ; déjà traitée ou inconnue → la liste se relit ; droits perdus → le compte se relit', () => {
   const err = (status, message, code) => Object.assign(new Error(message), { status, code });
   assert.deepEqual(A.adminFailure(err(409, 'Cette demande a déjà été traitée.', 'not-pending')), { text: 'Cette demande a déjà été traitée.', reload: true, recheck: false });

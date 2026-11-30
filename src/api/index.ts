@@ -416,8 +416,8 @@ export interface ApiReturnRequest {
 }
 
 // Convertit un ApiFilm (backend) en Film (frontend)
-// Extrait les paths TMDB depuis les URLs complètes
-function extractTmdbPath(url: string | null): string | null {
+// Extrait les paths TMDB depuis les URLs complètes (le chemin que sert notre proxy /api/poster)
+export function extractTmdbPath(url: string | null): string | null {
   if (!url) return null;
   const match = url.match(/\/t\/p\/\w+(\/.+)$/);
   return match ? match[1] : null;

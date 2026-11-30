@@ -1,4 +1,5 @@
-/* Borne de location — la page « Administration » (KioskAdmin, KioskAdminRequests) et sa ligne dans « Mon compte ».
+/* Borne de location — la page « Administration » (KioskAdmin, KioskAdminRequests, KioskAdminFilms) et sa ligne dans
+   « Mon compte ».
    Le reste de l'écran reprend les classes des panneaux (KioskPanels.module.css) ; seules les classes propres à
    l'administration vivent ici (KioskPanels approche son budget de 1000 lignes).
 
@@ -138,4 +139,115 @@
 
 .kAdminMsgErr {
   color: #ffb347;
+}
+
+/* ===== L'onglet « Films » (KioskAdminFilms) ===== */
+
+/* Les listes de rayons (filtre et fiche) : le champ de la borne, 48 px au moins, menu natif sombre. */
+.kAdminSelect.kAdminSelect {
+  height: auto;
+  min-height: max(48px, 12cqw);
+  color-scheme: dark;
+}
+
+/* Les filtres d'état : des pastilles qui passent à la ligne, celle choisie en clair. */
+.kAdminFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.4cqw;
+  margin-top: 3cqw;
+}
+
+.kAdminChip.kAdminChip {
+  flex: 1 1 auto;
+  min-height: max(48px, 11cqw);
+  padding: 0.8cqw 2.4cqw;
+  font-size: 3.8cqw;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #e3f1ff;
+  text-shadow: var(--k-text-shadow);
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.8) 0%, rgba(2, 12, 50, 0.8) 100%);
+}
+
+.kAdminChipOn.kAdminChipOn {
+  color: #e4501d;
+  text-shadow: none;
+  background: linear-gradient(180deg, #fbfdff 0%, #eef2f6 55%, #dde4ea 100%);
+}
+
+.kAdminList {
+  margin-top: 3cqw;
+}
+
+/* « Afficher plus », sous la liste, sur toute la largeur. */
+.kAdminMore.kAdminMore {
+  display: block;
+  width: 100%;
+  margin-top: 1cqw;
+}
+
+/* Un état de préparation en échec (erreur, version refusée) : en orange. */
+.kAdminWarn.kAdminWarn {
+  color: #ffb347;
+}
+
+/* La fiche d'un film : une colonne de grands boutons. */
+.kAdminFiche {
+  display: flex;
+  flex-direction: column;
+  gap: 2.4cqw;
+}
+
+.kAdminBack.kAdminBack {
+  align-self: flex-start;
+}
+
+/* « Nouveauté » et « Visible » : une bascule sur toute la largeur, l'intitulé à gauche, l'interrupteur à droite. */
+.kAdminSwitch.kAdminSwitch {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3cqw;
+  width: 100%;
+  min-height: max(48px, 12cqw);
+  font-size: 4.6cqw;
+  line-height: 1.1;
+  text-align: left;
+}
+
+.kAdminSwitchTrack {
+  position: relative;
+  flex: none;
+  width: 14cqw;
+  height: 7cqw;
+  border-radius: 99cqw;
+  background: rgba(0, 0, 20, 0.55);
+  box-shadow: inset 0 0.4cqw 1cqw rgba(0, 0, 0, 0.6);
+  transition: background 120ms ease;
+}
+
+.kAdminSwitchTrack::after {
+  content: "";
+  position: absolute;
+  top: 0.8cqw;
+  left: 0.8cqw;
+  width: 5.4cqw;
+  height: 5.4cqw;
+  border-radius: 50%;
+  background: #dde4ea;
+  transition: transform 120ms ease;
+}
+
+.kAdminSwitch[aria-checked="true"] .kAdminSwitchTrack {
+  background: var(--k-skin-orange);
+}
+
+.kAdminSwitch[aria-checked="true"] .kAdminSwitchTrack::after {
+  transform: translateX(7cqw);
+  background: #fff;
 }

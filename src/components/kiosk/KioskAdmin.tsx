@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api, { type AdminStats } from '../../api';
 import { ADMIN_TABS, ADMIN_TEXTS, adminStatsRows, type AdminTab } from './kiosk-admin-logic';
+import { KioskAdminFilms } from './KioskAdminFilms';
 import { KioskAdminRequests } from './KioskAdminRequests';
 import adminStyles from './KioskAdmin.module.css';
 import styles from './KioskPanels.module.css';
@@ -9,8 +10,8 @@ import styles from './KioskPanels.module.css';
 // « Administration » de « Mon compte », pour les seuls comptes administrateurs ; les routes /api/admin/* vérifient
 // `is_admin` de leur côté. Elle remplace le contenu de « Mon compte » ; « Retour » et le geste retour y ramènent.
 
-/** Les onglets déjà construits. « Films » (tâche 7) et « Ajouter » (tâche 8) s'y ajouteront. */
-const BUILT_TABS: readonly AdminTab[] = ['tableau', 'demandes'];
+/** Les onglets déjà construits. « Ajouter » (tâche 8) s'y ajoutera. */
+const BUILT_TABS: readonly AdminTab[] = ['tableau', 'demandes', 'films'];
 
 /** Tableau de bord : relu à chaque ouverture de l'onglet. */
 function AdminDashboard() {
@@ -73,6 +74,7 @@ export function KioskAdmin({ onBack }: { onBack: () => void }) {
       <div className={styles.kSearchResults} role="tabpanel" aria-label={tabName}>
         {tab === 'tableau' && <AdminDashboard />}
         {tab === 'demandes' && <KioskAdminRequests />}
+        {tab === 'films' && <KioskAdminFilms />}
       </div>
     </div>
   );
