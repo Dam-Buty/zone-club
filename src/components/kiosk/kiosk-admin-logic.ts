@@ -374,3 +374,28 @@ export function visibilityStep(kind: PreparationKind, isAvailable: boolean, arme
 export function applyFilmPatch<T extends Pick<ApiFilm, 'id'>>(films: readonly T[], id: number, patch: Partial<T>): T[] {
   return films.map((f) => (f.id === id ? { ...f, ...patch } : f));
 }
+
+// ===== L'onglet « Ajouter » (§ 7.2, point 4) =====
+
+/** Les textes de l'onglet, mot pour mot ; les messages de réussite et d'échec sont ceux d'« Accepter » (ADMIN_TEXTS). */
+export const ADMIN_ADD_TEXTS = {
+  ajouter: 'Ajouter et télécharger',
+  ajouterEnCours: 'Ajout…',
+  deja: 'Déjà au catalogue',
+} as const;
+
+/** Un résultat TMDB : déjà au catalogue (le suivi le dit, ou il vient d'y entrer) → une étiquette ; sinon le bouton. */
+export function adminAddRowKind(filmId: number | null, addedHere: boolean): 'deja' | 'ajouter' {
+  return filmId !== null || addedHere ? 'deja' : 'ajouter';
+}
+
+/**
+ * Un refus de `POST /api/admin/films` : « Ce film est déjà dans le catalogue » (400) → la ligne passe à « Déjà au
+ * catalogue » ; tout autre refus (TMDB en panne, droits perdus…) se dit tel quel, en orange.
+ */
+export function addFilmFailure(error: unknown): { kind: 'deja' } | { kind: 'erreur'; text: string; recheck: boolean } {
+  const { text, recheck } = adminFailure(error);
+  const status = ((error ?? {}) as { status?: unknown }).status;
+  if (status === 400 && /déjà dans le catalogue/i.test(text)) return { kind: 'deja' };
+  return { kind: 'erreur', text, recheck };
+}

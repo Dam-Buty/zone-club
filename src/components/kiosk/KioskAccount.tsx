@@ -180,7 +180,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
   const filmById = useMemo(() => new Map(films.map((f) => [f.id, f])), [films]);
 
   if (adminOpen && authUser?.is_admin) {
-    return <KioskAdmin onBack={() => onAdminOpen(false)} />;
+    return <KioskAdmin onBack={() => onAdminOpen(false)} films={films} />;
   }
 
   if (prefOpen) {

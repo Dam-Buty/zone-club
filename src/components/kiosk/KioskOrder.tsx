@@ -3,6 +3,7 @@ import api from '../../api';
 import { useStore } from '../../store';
 import { tmdb, type TMDBSearchResult } from '../../services/tmdb';
 import type { Film } from '../../types';
+import { ADMIN_ADD_TEXTS, ADMIN_TEXTS, acceptOutcome, addFilmFailure, adminAddRowKind, adminFailure } from './kiosk-admin-logic';
 import { KioskPoster } from './KioskBrowse';
 import type { KioskNoticeSpec } from './KioskNotice';
 import { releaseYear } from './kiosk-logic';
@@ -19,6 +20,7 @@ import {
 } from './kiosk-orders-logic';
 import styles from './KioskPanels.module.css';
 import orderStyles from './KioskOrder.module.css';
+import adminStyles from './KioskAdmin.module.css';
 
 // « Commander un film » (spec 2026-11-30-borne-commandes-reservations, § 5) : ouvert depuis la recherche du catalogue
 // avec le texte déjà tapé. Recherche TMDB comme le Minitel (attente après la frappe, six résultats au plus), état de
@@ -28,19 +30,35 @@ import orderStyles from './KioskOrder.module.css';
 type SearchStatus = 'idle' | 'pending' | 'ok' | 'empty' | 'error';
 
 interface KioskOrderProps {
+  /**
+   * `order` : commander un film absent (visiteur). `admin` : l'onglet « Ajouter » de l'administration — la même recherche,
+   * sans connexion ni confirmation ; un film absent s'ajoute au catalogue et son téléchargement part (`Ajouter et
+   * télécharger`), un film présent dit `Déjà au catalogue`. Seuls `films` et `mode` servent alors.
+   */
+  mode?: 'order' | 'admin';
   /** Tout le catalogue, sans doublon : sans suivi du serveur, il dit au moins si un film y est déjà. */
-  films: Film[];
+  films?: Film[];
   /** Le texte tapé dans la recherche du catalogue. */
-  initialQuery: string;
+  initialQuery?: string;
   /** Chaque frappe, pour que le retour à la recherche garde le texte. */
-  onQueryChange: (query: string) => void;
-  onBack: () => void;
-  onNotice: (notice: KioskNoticeSpec | null) => void;
+  onQueryChange?: (query: string) => void;
+  onBack?: () => void;
+  onNotice?: (notice: KioskNoticeSpec | null) => void;
   /** Ouvre la connexion de la borne, puis appelle `then` une fois le visiteur connecté. */
-  onRequestAuth: (then: () => void) => void;
+  onRequestAuth?: (then: () => void) => void;
   /** La fiche d'un film du catalogue (`films.id`). */
-  onOpenFilm: (filmId: number) => void;
+  onOpenFilm?: (filmId: number) => void;
 }
+
+/** Ce que dit une ligne après « Ajouter et télécharger » ou une relance (mode admin). */
+interface AddMessage {
+  text: string;
+  ok: boolean;
+  retryFilmId: number | null;
+}
+
+const NO_FILMS: Film[] = [];
+const noop = () => {};
 
 const BUTTON_LABEL: Record<Exclude<OrderRowAction, 'commande'>, string> = {
   voir: ORDER_TEXTS.voir,
@@ -48,7 +66,18 @@ const BUTTON_LABEL: Record<Exclude<OrderRowAction, 'commande'>, string> = {
   commander: ORDER_TEXTS.commander,
 };
 
-export function KioskOrder({ films, initialQuery, onQueryChange, onBack, onNotice, onRequestAuth, onOpenFilm }: KioskOrderProps) {
+export function KioskOrder({
+  mode = 'order',
+  films = NO_FILMS,
+  initialQuery = '',
+  onQueryChange = noop,
+  onBack = noop,
+  onNotice = noop,
+  onRequestAuth = noop,
+  onOpenFilm = noop,
+}: KioskOrderProps) {
+  const admin = mode === 'admin';
+  const fetchMe = useStore((state) => state.fetchMe);
   const fieldId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const isAuthenticated = useStore((state) => state.isAuthenticated);
@@ -62,10 +91,23 @@ export function KioskOrder({ films, initialQuery, onQueryChange, onBack, onNotic
   // Une commande à la fois : tant qu'elle n'a pas répondu, les appuis sont ignorés (jamais d'attribut disabled).
   const sendingRef = useRef<number | null>(null);
   const [sendingId, setSendingId] = useState<number | null>(null);
+  // Mode admin : les films entrés au catalogue depuis cet écran, le message de chaque ligne, l'ajout en cours.
+  const [addedHere, setAddedHere] = useState<ReadonlySet<number>>(() => new Set());
+  const [addMessages, setAddMessages] = useState<Record<number, AddMessage>>({});
+  const busyRef = useRef(false);
+  const [busyAdd, setBusyAdd] = useState<{ id: number; kind: 'add' | 'retry' } | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    // Dans l'administration, le clavier ne s'ouvre pas tout seul en changeant d'onglet.
+    if (!admin) inputRef.current?.focus();
+  }, [admin]);
 
   // Recherche TMDB, ORDER_SEARCH_DEBOUNCE_MS après la dernière frappe ; une réponse dépassée par une frappe est ignorée.
   useEffect(() => {
@@ -159,6 +201,58 @@ export function KioskOrder({ films, initialQuery, onQueryChange, onBack, onNotic
       secondary: { label: 'Annuler', onPress: close },
     });
 
+  /** Une action à la fois : un appui pendant qu'une autre tourne est ignoré, et le bouton en cours le dit. */
+  const runAdd = async (id: number, kind: 'add' | 'retry', action: () => Promise<AddMessage | null>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusyAdd({ id, kind });
+    try {
+      const message = await action();
+      if (message && alive.current) setAddMessages((m) => ({ ...m, [id]: message }));
+    } finally {
+      busyRef.current = false;
+      if (alive.current) setBusyAdd(null);
+    }
+  };
+
+  // Le film entre au catalogue, puis son téléchargement part ; mêmes messages que « Accepter » (onglet Demandes).
+  const addAndDownload = (r: TMDBSearchResult) =>
+    void runAdd(r.id, 'add', async () => {
+      let filmId: number;
+      try {
+        filmId = (await api.admin.addFilm(r.id)).film.id;
+      } catch (error) {
+        const failure = addFilmFailure(error);
+        if (failure.kind === 'deja') {
+          if (alive.current) setAddedHere((current) => new Set(current).add(r.id));
+          return null;
+        }
+        if (failure.recheck) void fetchMe();
+        return { text: failure.text, ok: false, retryFilmId: null };
+      }
+      if (alive.current) setAddedHere((current) => new Set(current).add(r.id));
+      try {
+        await api.admin.downloadFilm(filmId);
+        return acceptOutcome({ filmId, downloadError: null });
+      } catch (error) {
+        const failure = adminFailure(error);
+        if (failure.recheck) void fetchMe();
+        return acceptOutcome({ filmId, downloadError: failure.text });
+      }
+    });
+
+  const retryDownload = (id: number, filmId: number) =>
+    void runAdd(id, 'retry', async () => {
+      try {
+        await api.admin.downloadFilm(filmId);
+        return acceptOutcome({ filmId, downloadError: null });
+      } catch (error) {
+        const failure = adminFailure(error);
+        if (failure.recheck) void fetchMe();
+        return acceptOutcome({ filmId, downloadError: failure.text });
+      }
+    });
+
   const press = (r: TMDBSearchResult, action: OrderRowAction, state: OrderRowState) => {
     if (sendingRef.current !== null) return;
     if (action === 'commande') return;
@@ -180,12 +274,59 @@ export function KioskOrder({ films, initialQuery, onQueryChange, onBack, onNotic
     inputRef.current?.blur();
   };
 
+  const renderAdminRow = (r: TMDBSearchResult) => {
+    const state = orderRowState(lookups[r.id], localByTmdb.get(r.id) ?? null, false);
+    const kind = adminAddRowKind(state.filmId, addedHere.has(r.id));
+    const message = addMessages[r.id];
+    const busyHere = busyAdd?.id === r.id ? busyAdd.kind : null;
+    return (
+      <div key={r.id} role="listitem" className={styles.kSearchRow}>
+        <KioskPoster film={{ poster_path: r.poster_path, title: r.title }} size="w185" className={styles.kSearchPoster} />
+        <span className={styles.kSearchText}>
+          <span className={styles.kSearchTitle}>{r.title}</span>
+          <span className={styles.kSearchMeta}>{releaseYear(r)}</span>
+          {message && (
+            <span className={`${adminStyles.kAdminMsg} ${message.ok ? '' : adminStyles.kAdminMsgErr}`} role={message.ok ? 'status' : 'alert'}>
+              {message.text}
+            </span>
+          )}
+        </span>
+        {kind === 'deja' ? (
+          <span className={styles.kSearchMeta}>{ADMIN_ADD_TEXTS.deja}</span>
+        ) : (
+          <button
+            type="button"
+            className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${orderStyles.kOrderBtn}`}
+            aria-busy={busyHere === 'add'}
+            onClick={() => addAndDownload(r)}
+          >
+            {busyHere === 'add' ? ADMIN_ADD_TEXTS.ajouterEnCours : ADMIN_ADD_TEXTS.ajouter}
+          </button>
+        )}
+        {message?.retryFilmId != null && (
+          <button
+            type="button"
+            className={`${styles.kNoticeBtn} ${orderStyles.kOrderBtn}`}
+            aria-busy={busyHere === 'retry'}
+            onClick={() => retryDownload(r.id, message.retryFilmId as number)}
+          >
+            {busyHere === 'retry' ? ADMIN_TEXTS.relancerEnCours : ADMIN_TEXTS.relancer}
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className={styles.kSearchPane}>
-      <button type="button" className={styles.kAuthBack} onClick={onBack}>
-        Retour
-      </button>
-      <h2 className={styles.kRentalsTitle}>{ORDER_TEXTS.titre}</h2>
+    <div className={admin ? undefined : styles.kSearchPane}>
+      {!admin && (
+        <>
+          <button type="button" className={styles.kAuthBack} onClick={onBack}>
+            Retour
+          </button>
+          <h2 className={styles.kRentalsTitle}>{ORDER_TEXTS.titre}</h2>
+        </>
+      )}
 
       <form noValidate onSubmit={submit}>
         <label className={styles.kField} htmlFor={fieldId}>
@@ -215,6 +356,7 @@ export function KioskOrder({ films, initialQuery, onQueryChange, onBack, onNotic
         {search.status === 'error' && <p className={styles.kSearchHint}>{ORDER_TEXTS.erreur}</p>}
         <div role="list">
           {search.results.map((r) => {
+            if (admin) return renderAdminRow(r);
             const state = orderRowState(lookups[r.id], localByTmdb.get(r.id) ?? null, ordered.has(r.id));
             const action = orderRowAction(state);
             const sending = sendingId === r.id;

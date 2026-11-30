@@ -1292,7 +1292,7 @@ test('ADMIN BORNE: la ligne « Administration » n\'existe que pour un compte ad
   assert.ok(/adminOpen: boolean;/.test(src) && /onAdminOpen: \(open: boolean\) => void;/.test(src), 'la page ouverte est tenue par la borne (geste retour)');
   assert.match(src, /onClick=\{\(\) => onAdminOpen\(true\)\}/, 'la ligne ouvre la page');
   // La page elle-même n'est rendue qu'à un administrateur, même si l'état est resté ouvert.
-  assert.match(src, /if \(adminOpen && authUser\?\.is_admin\) \{\s*return <KioskAdmin onBack=\{\(\) => onAdminOpen\(false\)\} \/>;/, 'la page remplace le compte, pour un administrateur seulement');
+  assert.match(src, /if \(adminOpen && authUser\?\.is_admin\) \{\s*return <KioskAdmin onBack=\{\(\) => onAdminOpen\(false\)\} films=\{films\} \/>;/, 'la page remplace le compte, pour un administrateur seulement');
   // Sous la version préférée, hors de la zone qui défile.
   assert.ok(line > src.indexOf('styles.kPrefLine') && line < src.indexOf('styles.kSearchResults'), 'sous « Version préférée »');
 });
@@ -1395,4 +1395,25 @@ test('ADMIN FILMS: la fiche — rayon, Nouveauté, Visible, téléchargement, re
   for (const cls of ['kAdminChip', 'kAdminSelect', 'kAdminSwitch']) {
     assert.match(css, new RegExp(`\\.${cls}\\.${cls} \\{[^}]*min-height: max\\(48px,`), `${cls} : 48 px au moins`);
   }
+});
+
+test('ADMIN AJOUTER: le mode admin ajoute puis télécharge, mêmes messages qu\'Accepter, un seul ajout à la fois', () => {
+  const src = KIOSK('KioskOrder.tsx');
+  assert.match(src, /mode\?: 'order' \| 'admin';/, 'la prop mode');
+  assert.match(src, /mode = 'order'/, 'la commande reste le comportement par défaut');
+  const add = arrowBody(src, 'addAndDownload');
+  const iAdd = add.indexOf('api.admin.addFilm(r.id)');
+  const iDl = add.indexOf('api.admin.downloadFilm(filmId)');
+  assert.ok(iAdd >= 0 && iDl > iAdd, 'addFilm puis downloadFilm');
+  assert.match(add, /return acceptOutcome\(\{ filmId, downloadError: null \}\)/, 'même message de réussite');
+  assert.match(add, /acceptOutcome\(\{ filmId, downloadError: failure\.text \}\)/, 'même message si le téléchargement ne part pas');
+  assert.match(add, /failure\.kind === 'deja'/, 'film déjà au catalogue : la ligne le dit');
+  assert.match(src, /if \(busyRef\.current\) return;\s*busyRef\.current = true;/, 'un seul ajout à la fois');
+  assert.match(src, /role=\{message\.ok \? 'status' : 'alert'\}/);
+  assert.match(src, /ADMIN_ADD_TEXTS\.ajouterEnCours/);
+  assert.ok(!/\bdisabled[={]/.test(src), 'jamais d\'attribut disabled');
+  assert.match(src, /if \(failure\.recheck\) void fetchMe\(\)/, '403 : le compte se relit');
+  const tab = KIOSK('KioskAdmin.tsx');
+  assert.match(tab, /BUILT_TABS: readonly AdminTab\[\] = \['tableau', 'demandes', 'films', 'ajouter'\]/);
+  assert.match(tab, /<KioskOrder mode="admin"/, 'l\'onglet rend la recherche en mode admin');
 });

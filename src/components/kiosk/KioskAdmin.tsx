@@ -3,6 +3,8 @@ import api, { type AdminStats } from '../../api';
 import { ADMIN_TABS, ADMIN_TEXTS, adminStatsRows, type AdminTab } from './kiosk-admin-logic';
 import { KioskAdminFilms } from './KioskAdminFilms';
 import { KioskAdminRequests } from './KioskAdminRequests';
+import { KioskOrder } from './KioskOrder';
+import type { Film } from '../../types';
 import adminStyles from './KioskAdmin.module.css';
 import styles from './KioskPanels.module.css';
 
@@ -10,8 +12,8 @@ import styles from './KioskPanels.module.css';
 // « Administration » de « Mon compte », pour les seuls comptes administrateurs ; les routes /api/admin/* vérifient
 // `is_admin` de leur côté. Elle remplace le contenu de « Mon compte » ; « Retour » et le geste retour y ramènent.
 
-/** Les onglets déjà construits. « Ajouter » (tâche 8) s'y ajoutera. */
-const BUILT_TABS: readonly AdminTab[] = ['tableau', 'demandes', 'films'];
+/** Les onglets construits : tous. */
+const BUILT_TABS: readonly AdminTab[] = ['tableau', 'demandes', 'films', 'ajouter'];
 
 /** Tableau de bord : relu à chaque ouverture de l'onglet. */
 function AdminDashboard() {
@@ -46,7 +48,8 @@ function AdminDashboard() {
   );
 }
 
-export function KioskAdmin({ onBack }: { onBack: () => void }) {
+/** `films` : le catalogue de la borne, pour dire « Déjà au catalogue » même si le suivi du serveur est en échec. */
+export function KioskAdmin({ onBack, films }: { onBack: () => void; films?: Film[] }) {
   const [tab, setTab] = useState<AdminTab>('tableau');
   const tabs = ADMIN_TABS.filter((t) => BUILT_TABS.includes(t.id));
   const tabName = tabs.find((t) => t.id === tab)?.label ?? '';
@@ -75,6 +78,7 @@ export function KioskAdmin({ onBack }: { onBack: () => void }) {
         {tab === 'tableau' && <AdminDashboard />}
         {tab === 'demandes' && <KioskAdminRequests />}
         {tab === 'films' && <KioskAdminFilms />}
+        {tab === 'ajouter' && <KioskOrder mode="admin" films={films} />}
       </div>
     </div>
   );

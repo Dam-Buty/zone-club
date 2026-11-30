@@ -280,3 +280,18 @@ test('ADMIN BORNE: un refus du serveur se dit ; déjà traitée ou inconnue → 
   });
   assert.deepEqual(A.adminFailure(undefined), { text: A.ADMIN_TEXTS.echec, reload: false, recheck: false });
 });
+
+test('ADMIN AJOUTER: textes mot pour mot ; une ligne présente ou ajoutée dit « Déjà au catalogue »', () => {
+  assert.deepEqual({ ...A.ADMIN_ADD_TEXTS }, { ajouter: 'Ajouter et télécharger', ajouterEnCours: 'Ajout…', deja: 'Déjà au catalogue' });
+  assert.equal(A.adminAddRowKind(null, false), 'ajouter');
+  assert.equal(A.adminAddRowKind(12, false), 'deja');
+  assert.equal(A.adminAddRowKind(null, true), 'deja');
+});
+
+test('ADMIN AJOUTER: un 400 « déjà dans le catalogue » devient la ligne ; le reste se dit tel quel', () => {
+  assert.deepEqual(A.addFilmFailure({ status: 400, message: 'Ce film est déjà dans le catalogue' }), { kind: 'deja' });
+  assert.deepEqual(A.addFilmFailure({ status: 400, message: 'tmdb_id invalide' }), { kind: 'erreur', text: 'tmdb_id invalide', recheck: false });
+  assert.deepEqual(A.addFilmFailure({ status: 502, message: 'TMDB ne répond pas' }), { kind: 'erreur', text: 'TMDB ne répond pas', recheck: false });
+  assert.deepEqual(A.addFilmFailure({ status: 403, message: 'Accès refusé' }), { kind: 'erreur', text: 'Accès refusé', recheck: true });
+  assert.equal(A.addFilmFailure(new Error('')).kind, 'erreur');
+});
