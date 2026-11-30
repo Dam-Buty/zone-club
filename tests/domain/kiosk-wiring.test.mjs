@@ -1468,7 +1468,7 @@ test('MA LISTE: le texte puis l\'étoile dessinée ; connexion demandée ; l\'ap
   assert.ok(!star.includes('☆') && !star.includes('★'), 'une étoile dessinée, pas un caractère d\'une police');
   assert.match(star, /event\.stopPropagation\(\)/, 'l\'appui s\'arrête à la ligne');
   assert.match(star, /if \(!isAuthenticated\) \{\s*onRequestAuth\(run\);\s*return;\s*\}/, 'non connecté : la connexion, puis la bascule');
-  assert.match(star, /const run = async \(\) => \{\s*const outcome = await watchlist\.toggle\(film\.id\);/, 'la bascule, une fois connecté');
+  assert.match(star, /const run = async \(\) => \{\s*const outcome = await watchlist\.setInList\(film\.id, watchTarget\(watchlist\.ids, film\.id\)\);/, 'la bascule, une fois connecté');
   assert.match(star, /if \(busy\) return;/, 'un appui pendant l\'appel est ignoré');
   assert.match(star, /aria-busy=\{busy\}/, 'et se voit');
   assert.match(star, /aria-label=\{watchLabel\(inList\)\}/, 'nom accessible');
@@ -1485,6 +1485,7 @@ test('MA LISTE: le hook lit la liste à chaque changement de compte, la vide à 
   assert.match(hook, /\}, \[isAuthenticated, userId\]\);/, 'relu à chaque changement de compte');
   assert.match(hook, /setIds\(new Set\(\)\)/, 'vidé');
   assert.match(hook, /const pending = inflight\.current\.get\(filmId\);\s*if \(pending\) return pending;/, 'un seul appel à la fois par film');
+  assert.ok(!/\btoggle\b/.test(hook), 'plus de bascule implicite : la cible vient de l\'appelant');
   assert.match(hook, /mergeWatchIds\(/, 'la lecture garde les bascules arrivées après son départ');
 });
 
@@ -1494,7 +1495,9 @@ test('À voir plus tard: la section suit « Mes commandes », relit à l\'ouvert
   assert.ok(acc.indexOf('<KioskWatchlistSection') > acc.indexOf('MY_ORDERS_TEXTS.titre'), 'après « Mes commandes »');
   assert.match(acc, /<KioskWatchlistSection watchlist=\{watchlist\} onOpenFilm=\{onOpenFilm\}/, 'même rappel que « Mes commandes »');
   const sec = KIOSK('KioskWatchlistSection.tsx');
-  assert.match(sec, /void refresh\(\);/, 'ouvrir le compte relit la liste de l\'ardoise');
+  assert.match(sec, /void refresh\(\)\.then\(/, 'une seule lecture à l\'ouverture, qui sert l\'ardoise et la section');
+  assert.ok(!sec.includes('watchApi') && !/\.toggle\(/.test(sec), 'plus de seconde lecture ni de re-toggle');
+  assert.match(sec, /setInList\(filmId, false, \(outcome\) =>/, '« Retirer » vise « retiré »');
   assert.match(sec, /let alive = true;[\s\S]*alive = false;/, 'garde de démontage');
   assert.match(sec, /extractTmdbPath\(item\.posterUrl\)/, 'jaquette par le proxy, jamais l\'URL TMDB');
   assert.ok(!/<img/.test(sec), 'aucune image brute');
@@ -1510,7 +1513,7 @@ test('À voir plus tard: la section suit « Mes commandes », relit à l\'ouvert
 test('À voir plus tard: un 401 sur la bascule redemande la connexion puis repart', () => {
   const hook = KIOSK('useWatchlist.ts');
   assert.match(hook, /isSessionExpired\(error\) && requestAuthRef\.current/);
-  assert.match(hook, /requestAuthRef\.current\(\(\) => void toggleRef\.current\?\.\(filmId\)\);\s*return 'login';/);
+  assert.match(hook, /requestAuthRef\.current\(\(\) => void setInList\(filmId, inList, onSettled\)\);\s*return 'login';/, 'reprise sur la MÊME cible');
   assert.match(KIOSK('KioskView.tsx'), /useWatchlist\(\{ isAuthenticated, userId: authUser\?\.id \?\? null, onRequestAuth: requestAuth \}\)/);
 });
 

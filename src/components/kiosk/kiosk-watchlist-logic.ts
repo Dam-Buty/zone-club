@@ -56,3 +56,8 @@ export function watchRow(item: { available: boolean }): { opens: boolean; tag: s
 export function isSessionExpired(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 401;
 }
+
+/** La cible d'un appui sur l'étoile, calculée à cet instant : rangé s'il n'y est pas, retiré sinon. */
+export function watchTarget(ids: ReadonlySet<number>, filmId: number): boolean {
+  return !ids.has(filmId);
+}

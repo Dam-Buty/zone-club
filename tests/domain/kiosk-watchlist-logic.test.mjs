@@ -73,3 +73,8 @@ test('Session expirée: seul un 401 est reconnu', () => {
   assert.equal(W.isSessionExpired(new Error('réseau')), false);
   assert.equal(W.isSessionExpired(null), false);
 });
+
+test('La cible de l\'étoile: rangé s\'il n\'y est pas, retiré sinon', () => {
+  assert.equal(W.watchTarget(new Set([1, 2]), 3), true);
+  assert.equal(W.watchTarget(new Set([1, 2]), 2), false);
+});

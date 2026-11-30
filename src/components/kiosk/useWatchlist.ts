@@ -1,7 +1,7 @@
 // La liste « À voir plus tard » du compte connecté (spec 2026-11-30, § 6), pour la ligne « MA LISTE ☆ » de l'ardoise
 // et la section de « Mon compte ». Appelé une seule fois, dans la borne (KioskView), et passé à ceux qui en ont besoin.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { watchlist as api } from '../../api';
+import { watchlist as api, type WatchItem } from '../../api';
 import { useStore } from '../../store';
 import { isSessionExpired, mergeWatchIds, withWatch, type WatchOverride } from './kiosk-watchlist-logic';
 
@@ -17,10 +17,14 @@ export interface Watchlist {
   failed: boolean;
   /** Le film dont la bascule est en cours (la dernière partie), ou `null`. */
   busyId: number | null;
-  /** Range le film s'il n'y est pas, l'en retire sinon. Un seul appel à la fois par film : un second rend le premier. */
-  toggle(filmId: number): Promise<WatchOutcome>;
-  /** Relit la liste du compte. */
-  refresh(): Promise<void>;
+  /**
+   * Range le film (`inList`) ou l'en retire : la CIBLE est choisie par l'appelant, jamais recalculée (une reprise après
+   * connexion rejoue la même). Un seul appel à la fois par film : un second rend le premier. `onSettled` reçoit l'issue
+   * finale, y compris après une reprise ; `login` (connexion demandée) n'est pas une issue finale.
+   */
+  setInList(filmId: number, inList: boolean, onSettled?: (outcome: WatchOutcome) => void): Promise<WatchOutcome>;
+  /** Relit la liste du compte et la rend (`null` : lecture en échec). */
+  refresh(): Promise<WatchItem[] | null>;
 }
 
 /** Le compte connecté, lu dans le magasin au moment même : après la connexion, la bascule demandée part avant le rendu suivant. */
@@ -42,21 +46,22 @@ export function useWatchlist({ isAuthenticated, userId, onRequestAuth }: { isAut
   idsRef.current = ids;
   const requestAuthRef = useRef(onRequestAuth);
   requestAuthRef.current = onRequestAuth;
-  const toggleRef = useRef<((filmId: number) => Promise<WatchOutcome>) | undefined>(undefined);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<WatchItem[] | null> => {
     const account = currentAccount();
-    if (account === null) return;
+    if (account === null) return null;
     const since = seq.current;
     try {
       const items = await api.list();
       // Une réponse arrivée pour un autre compte que l'actuel est ignorée.
-      if (currentAccount() !== account) return;
+      if (currentAccount() !== account) return null;
       setIds(mergeWatchIds(items.map((item) => item.filmId), overrides.current.values(), account, since));
       setLoaded(true);
       setFailed(false);
+      return items;
     } catch {
       if (currentAccount() === account) setFailed(true);
+      return null;
     }
   }, []);
 
@@ -68,13 +73,13 @@ export function useWatchlist({ isAuthenticated, userId, onRequestAuth }: { isAut
     if (isAuthenticated && userId !== null) void refresh();
   }, [isAuthenticated, userId]);
 
-  const toggle = useCallback((filmId: number): Promise<WatchOutcome> => {
+  const setInList = useCallback((filmId: number, inList: boolean, onSettled?: (outcome: WatchOutcome) => void): Promise<WatchOutcome> => {
     const pending = inflight.current.get(filmId);
     if (pending) return pending;
     const account = currentAccount();
-    const inList = !idsRef.current.has(filmId);
     setBusyId(filmId);
     const call = (async (): Promise<WatchOutcome> => {
+      let outcome: WatchOutcome;
       try {
         if (inList) await api.add(filmId);
         else await api.remove(filmId);
@@ -83,25 +88,25 @@ export function useWatchlist({ isAuthenticated, userId, onRequestAuth }: { isAut
           overrides.current.set(filmId, { account, filmId, inList, seq: seq.current });
           setIds((prev) => withWatch(prev, filmId, inList));
         }
-        return inList ? 'added' : 'removed';
+        outcome = inList ? 'added' : 'removed';
       } catch (error) {
-        // Session expirée : la connexion de la borne, puis la même bascule (le film est relu dans la liste à ce moment-là).
+        // Session expirée : la connexion de la borne, puis LA MÊME cible (pas de recalcul : un autre compte pourrait se connecter).
         if (isSessionExpired(error) && requestAuthRef.current) {
-          requestAuthRef.current(() => void toggleRef.current?.(filmId));
+          requestAuthRef.current(() => void setInList(filmId, inList, onSettled));
           return 'login';
         }
-        return 'error';
+        outcome = 'error';
       } finally {
         inflight.current.delete(filmId);
         const still = [...inflight.current.keys()];
         setBusyId((b) => (b === filmId ? still[still.length - 1] ?? null : b));
       }
+      onSettled?.(outcome);
+      return outcome;
     })();
     inflight.current.set(filmId, call);
     return call;
   }, []);
 
-  toggleRef.current = toggle;
-
-  return { ids, loaded, failed, busyId, toggle, refresh };
+  return { ids, loaded, failed, busyId, setInList, refresh };
 }

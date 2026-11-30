@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 import type { Film } from '../../types';
 import type { KioskNoticeSpec } from './KioskNotice';
-import { WATCH_TEXTS, watchLabel } from './kiosk-watchlist-logic';
+import { WATCH_TEXTS, watchLabel, watchTarget } from './kiosk-watchlist-logic';
 import type { Watchlist } from './useWatchlist';
 import styles from './KioskWatchlist.module.css';
 
@@ -27,7 +27,7 @@ export function KioskWatchStar({ film, watchlist, isAuthenticated, onRequestAuth
   const busy = watchlist.busyId === film.id;
 
   const run = async () => {
-    const outcome = await watchlist.toggle(film.id);
+    const outcome = await watchlist.setInList(film.id, watchTarget(watchlist.ids, film.id));
     if (outcome === 'error') onNotice({ title: WATCH_TEXTS.erreurBascule, primary: { label: 'Fermer', onPress: () => onNotice(null) } });
   };
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { extractTmdbPath, watchlist as watchApi, type WatchItem } from '../../api';
+import { extractTmdbPath, type WatchItem } from '../../api';
 import { KioskPoster } from './KioskBrowse';
 import type { KioskNoticeSpec } from './KioskNotice';
 import { WATCH_TEXTS, watchRow } from './kiosk-watchlist-logic';
@@ -24,31 +24,25 @@ export function KioskWatchlistSection({ watchlist, onOpenFilm, onNotice }: Props
   const { refresh } = watchlist;
 
   useEffect(() => {
-    // Ouvrir « Mon compte » relit aussi la liste de l'ardoise : une première lecture en échec est reprise.
-    void refresh();
+    // Une seule lecture à l'ouverture : elle remet à jour l'ardoise (hook) et rend les lignes de la section.
     let alive = true;
-    watchApi.list().then(
-      (list) => {
-        if (!alive) return;
-        setItems(list);
-        setFailed(false);
-      },
-      () => {
-        if (alive) setFailed(true);
-      },
-    );
+    void refresh().then((list) => {
+      if (!alive) return;
+      setItems(list);
+      setFailed(list === null);
+    });
     return () => {
       alive = false;
     };
   }, [refresh]);
 
-  const remove = async (filmId: number) => {
+  const remove = (filmId: number) => {
     if (watchlist.busyId === filmId) return; // jamais d'attribut disabled : l'appui est ignoré pendant l'appel
-    let outcome = await watchlist.toggle(filmId);
-    // L'ardoise ne connaissait pas encore ce film (sa lecture a échoué) : la bascule l'a « rangé », on la refait.
-    if (outcome === 'added') outcome = await watchlist.toggle(filmId);
-    if (outcome === 'removed') setItems((prev) => (prev ? prev.filter((i) => i.filmId !== filmId) : prev));
-    else if (outcome === 'error') onNotice({ title: WATCH_TEXTS.erreurBascule, primary: { label: 'Fermer', onPress: () => onNotice(null) } });
+    // L'issue finale arrive aussi après une reprise (session expirée, puis connexion) : la ligne part alors.
+    void watchlist.setInList(filmId, false, (outcome) => {
+      if (outcome === 'removed') setItems((prev) => (prev ? prev.filter((i) => i.filmId !== filmId) : prev));
+      else if (outcome === 'error') onNotice({ title: WATCH_TEXTS.erreurBascule, primary: { label: 'Fermer', onPress: () => onNotice(null) } });
+    });
   };
 
   return (
@@ -82,7 +76,7 @@ export function KioskWatchlistSection({ watchlist, onOpenFilm, onNotice }: Props
                 type="button"
                 className={`${styles.kNoticeBtn} ${watchStyles.kWatchRemove}`}
                 aria-busy={watchlist.busyId === item.filmId}
-                onClick={() => void remove(item.filmId)}
+                onClick={() => remove(item.filmId)}
               >
                 {WATCH_TEXTS.retirer}
               </button>
