@@ -285,13 +285,19 @@ export function rejectRequest(requestId: number, reason: string | null): number 
  * Prévenir les demandeurs d'un film qui vient de devenir visible : à appeler partout où `is_available` passe à 1 (fin
  * de `processFilm`, admin). Cherche par `tmdb_id`, quel que soit le chemin d'entrée du film ; seuls les demandeurs
  * jamais prévenus d'une commande non refusée reçoivent l'avis, puis « prévenu le » est rempli : un retraitement ne
- * renvoie rien. Un film absent ou pas visible ne prévient personne. Rend le nombre de demandeurs prévenus.
+ * renvoie rien. Un film absent ou pas visible ne prévient personne. Un film visible sans aucune version transcodée
+ * (rendu visible par l'administrateur avant la fin de sa préparation) ne prévient personne non plus : on ne peut pas
+ * encore le louer ; ses demandeurs le seront à la fin de `processFilm`. Rend le nombre de demandeurs prévenus.
  */
 export function notifyRequestersOfFilm(filmId: number): number {
     return db.transaction(() => {
-        const film = db.prepare('SELECT tmdb_id, title, is_available FROM films WHERE id = ?').get(filmId) as
-            { tmdb_id: number; title: string; is_available: number } | undefined;
+        const film = db.prepare(
+            'SELECT tmdb_id, title, is_available, file_path_vo_transcoded, file_path_vf_transcoded FROM films WHERE id = ?',
+        ).get(filmId) as
+            | { tmdb_id: number; title: string; is_available: number; file_path_vo_transcoded: string | null; file_path_vf_transcoded: string | null }
+            | undefined;
         if (!film?.is_available) return 0;
+        if (!film.file_path_vo_transcoded && !film.file_path_vf_transcoded) return 0;
 
         const pending = db.prepare(`
             SELECT u.id, u.user_id

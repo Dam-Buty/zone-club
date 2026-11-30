@@ -1350,7 +1350,7 @@ test('ADMIN FILMS: l\'onglet est construit, la liste et la fiche suivent la logi
   for (const call of ['api.admin.getAllFilms()', 'api.admin.getTranscodeStatus()', 'api.admin.setFilmAisle(', 'api.admin.setFilmAvailability(', 'api.admin.downloadFilm(']) {
     assert.ok(src.includes(call), `${call} appelé`);
   }
-  for (const fn of ['filterAdminFilms(', 'preparationLabel(', 'downloadLabel(', 'adminAisleOptions(', 'applyFilmPatch(', 'indexStatuses(', 'adminFailure(', 'ADMIN_FILM_FILTERS', 'ADMIN_FILMS_PAGE']) {
+  for (const fn of ['filterAdminFilms(', 'preparationLabel(', 'downloadLabel(', 'adminAisleOptions(', 'applyFilmPatch(', 'indexStatuses(', 'adminFailure(', 'ADMIN_FILM_FILTERS', 'ADMIN_FILMS_PAGE', 'effectiveStatus(', 'withStatusVisibility(', 'visibilityStep(']) {
     assert.ok(src.includes(fn), `${fn} utilisé`);
   }
   assert.match(src, /busyRef\.current/, 'un appui pendant une action est ignoré');
@@ -1361,14 +1361,26 @@ test('ADMIN FILMS: l\'onglet est construit, la liste et la fiche suivent la logi
   assert.ok(src.includes('<KioskPoster'), 'l\'affiche de la borne, par /api/poster');
 });
 
-test('ADMIN FILMS: l\'état de préparation se relit toutes les 5 s tant que l\'onglet est monté, jamais après', () => {
+test('ADMIN FILMS: l\'état de préparation se relit toutes les 5 s tant que l\'onglet est monté, une requête à la fois, jamais après', () => {
   const src = KIOSK('KioskAdminFilms.tsx');
   const effect = src.slice(src.indexOf('const poll = '), src.indexOf('}, [', src.indexOf('const poll = ')));
-  assert.ok(effect.includes('api.admin.getTranscodeStatus()'), 'le relevé est dans l\'effet');
-  assert.match(effect, /setInterval\(poll, STATUS_POLL_MS\)/, 'toutes les 5 s');
-  assert.match(effect, /clearInterval\(/, 'arrêté au démontage');
+  assert.ok(effect.includes('.getTranscodeStatus()'), 'le relevé est dans l\'effet');
+  assert.ok(!/setInterval/.test(src), 'pas de minuterie fixe : deux relevés pourraient se chevaucher');
+  assert.match(effect, /if \(!active \|\| inFlight\) return;/, 'une seule requête en cours');
+  assert.match(effect, /\.finally\(\(\) => \{[\s\S]*?timer = setTimeout\(poll, STATUS_POLL_MS\)/, 'le suivant 5 s après la réponse');
+  assert.match(effect, /clearTimeout\(timer\);\s*pollRef\.current = \(\) => \{\};/, 'arrêté au démontage');
   assert.match(effect, /if \(!active\) return;/, 'une réponse arrivée après le démontage est ignorée');
   assert.match(src, /const STATUS_POLL_MS = 5000;/);
+});
+
+test('ADMIN FILMS: visibilité du relevé fusionnée ; Visible pas prêt confirmé au second appui ; téléchargement selon l\'état', () => {
+  const src = KIOSK('KioskAdminFilms.tsx');
+  assert.match(src, /const merged = useMemo\(\(\) => withStatusVisibility\(films \?\? \[\], statuses\)/, 'la liste lit la visibilité du relevé');
+  assert.match(src, /filterAdminFilms\(merged,/, 'les filtres Visibles / Invisibles aussi');
+  assert.match(src, /const film = openId === null \? undefined : merged\.find\(/, 'et la fiche');
+  assert.match(src, /visibilityStep\(kind, target\.is_available, armedVisible\) === 'confirm'[\s\S]{0,200}setMessage\(\{ text: ADMIN_FILMS_TEXTS\.pasPret, ok: false \}\)/, 'premier appui : l\'avertissement, en alerte');
+  assert.match(src, /const label = downloadLabel\(kind\);/);
+  assert.match(src, /\{label && \(/, 'pas de bouton pendant la préparation ni une fois prêt');
 });
 
 test('ADMIN FILMS: la fiche — rayon, Nouveauté, Visible, téléchargement, retour à la liste ; 48 px au moins', () => {

@@ -184,6 +184,9 @@ export const ADMIN_FILMS_TEXTS = {
   relancerEnCours: ADMIN_TEXTS.relancerEnCours,
   telechargementLance: 'Téléchargement lancé.',
   invisible: 'Invisible',
+  /** Premier appui sur « Visible » pour un film qui n'est pas « Prêt » : le second appui envoie. */
+  pasPret:
+    "Ce film n'est pas encore prêt : il sera visible dans les rayons mais ne pourra pas être loué. Ses demandeurs seront prévenus quand il sera prêt. Appuyez de nouveau pour confirmer.",
 } as const;
 
 export type AdminFilmFilter = 'tous' | 'visibles' | 'invisibles' | 'preparation' | 'erreur';
@@ -268,10 +271,50 @@ export function preparationLabel(s: TranscodeStatus | undefined): string {
 
 /** Une recherche sans casse ni accents (« ete » trouve « Été meurtrier »). */
 function fold(text: string): string {
-  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
-type AdminFilmRow = Pick<ApiFilm, 'id' | 'title' | 'aisle' | 'is_available'> & Partial<Pick<ApiFilm, 'title_original'>>;
+/** Les colonnes de préparation que porte aussi la ligne complète de `/api/films?all=true`. */
+type PreparationColumns = Partial<
+  Pick<ApiFilm, 'radarr_id' | 'transcode_status' | 'transcode_progress' | 'transcode_error' | 'file_path_vo_transcoded' | 'file_path_vf_transcoded'>
+>;
+
+type AdminFilmRow = Pick<ApiFilm, 'id' | 'title' | 'aisle' | 'is_available'> & Partial<Pick<ApiFilm, 'title_original'>> & PreparationColumns;
+
+/**
+ * L'état de préparation d'un film : le relevé quand il le connaît, sinon la ligne du film elle-même. Le relevé ne
+ * contient que les films qui ont un `radarr_id` : un film qui a une version transcodée sans passer par Radarr est
+ * « Prêt », un film demandé que le relevé n'a pas encore vu suit sa propre ligne, les autres n'ont jamais été demandés.
+ */
+export function effectiveStatus(film: Pick<ApiFilm, 'id' | 'title' | 'is_available'> & PreparationColumns, status: TranscodeStatus | undefined): TranscodeStatus | undefined {
+  if (status) return status;
+  const transcoded = !!(film.file_path_vo_transcoded || film.file_path_vf_transcoded);
+  if (!transcoded && film.radarr_id == null && !film.transcode_status) return undefined;
+  return {
+    id: film.id,
+    title: film.title,
+    transcode_status: transcoded ? 'done' : film.transcode_status ?? null,
+    transcode_progress: transcoded ? 100 : film.transcode_progress ?? 0,
+    transcode_error: film.transcode_error ?? null,
+    radarr_vo_id: null,
+    radarr_vf_id: null,
+    radarr_id: film.radarr_id ?? null,
+    file_path_vo_transcoded: film.file_path_vo_transcoded ?? null,
+    file_path_vf_transcoded: film.file_path_vf_transcoded ?? null,
+    is_available: film.is_available,
+  };
+}
+
+/**
+ * La visibilité du relevé l'emporte sur celle lue à l'ouverture : la fin de la préparation rend un film visible côté
+ * serveur, la liste et la fiche doivent le montrer. Une ligne inchangée garde son identité ; rend une copie.
+ */
+export function withStatusVisibility<T extends Pick<ApiFilm, 'id' | 'is_available'>>(films: readonly T[], statuses: ReadonlyMap<number, TranscodeStatus>): T[] {
+  return films.map((f) => {
+    const s = statuses.get(f.id);
+    return s && s.is_available !== f.is_available ? { ...f, is_available: s.is_available } : f;
+  });
+}
 
 /**
  * La liste filtrée et triée par titre : la recherche (titre ou titre original), le rayon et l'état se cumulent.
@@ -293,11 +336,11 @@ export function filterAdminFilms<T extends AdminFilmRow>(
         case 'invisibles':
           return !f.is_available;
         case 'preparation': {
-          const kind = preparationKind(statuses.get(f.id));
+          const kind = preparationKind(effectiveStatus(f, statuses.get(f.id)));
           return kind === 'attente' || kind === 'conversion';
         }
         case 'erreur': {
-          const kind = preparationKind(statuses.get(f.id));
+          const kind = preparationKind(effectiveStatus(f, statuses.get(f.id)));
           return kind === 'erreur' || kind === 'refusee';
         }
         default:
@@ -307,9 +350,24 @@ export function filterAdminFilms<T extends AdminFilmRow>(
     .sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' }) || a.id - b.id);
 }
 
-/** « Télécharger » pour un film jamais demandé, « Relancer le téléchargement » sinon. */
-export function downloadLabel(film: Pick<ApiFilm, 'radarr_id'>, status: TranscodeStatus | undefined): string {
-  return status || film.radarr_id != null ? ADMIN_FILMS_TEXTS.relancer : ADMIN_FILMS_TEXTS.telecharger;
+/**
+ * Le bouton de téléchargement selon l'état : « Télécharger » pour un film jamais demandé, « Relancer le
+ * téléchargement » après une erreur ou une version refusée, rien sinon — relancer un film en cours ou prêt ferait
+ * repartir une recherche Radarr (`addMovie`).
+ */
+export function downloadLabel(kind: PreparationKind): string | null {
+  if (kind === 'absent') return ADMIN_FILMS_TEXTS.telecharger;
+  if (kind === 'erreur' || kind === 'refusee') return ADMIN_FILMS_TEXTS.relancer;
+  return null;
+}
+
+/**
+ * Un appui sur « Visible ». Rendre invisible, ou visible un film « Prêt » : envoyé tout de suite. Rendre visible un film
+ * qui n'est pas prêt : le premier appui demande confirmation (`confirm`, avec `pasPret`), le second (`armed`) envoie.
+ */
+export function visibilityStep(kind: PreparationKind, isAvailable: boolean, armed: boolean): 'send' | 'confirm' {
+  if (isAvailable || kind === 'pret' || armed) return 'send';
+  return 'confirm';
 }
 
 /** Une modification réussie appliquée à sa ligne tout de suite, sans relire la liste. Rend une copie. */

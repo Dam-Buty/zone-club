@@ -46,9 +46,10 @@ const user = (admin = 0) => Number(db.prepare(
 const visitor = () => ({ id: user(), is_admin: false });
 let tmdbSeq = 5000;
 const movie = () => { const tmdbId = ++tmdbSeq; return { tmdbId, title: `Film ${tmdbId}`, posterUrl: '/api/poster/w342/p.jpg' }; };
-const addFilm = (tmdbId, available) => Number(db.prepare(
-  'INSERT INTO films (tmdb_id, title, is_available) VALUES (?, ?, ?)',
-).run(tmdbId, `Film ${tmdbId}`, available ? 1 : 0).lastInsertRowid);
+// Un film visible a, par défaut, sa version transcodée (il se loue) ; `transcoded` force l'un ou l'autre.
+const addFilm = (tmdbId, available, transcoded = available) => Number(db.prepare(
+  'INSERT INTO films (tmdb_id, title, is_available, file_path_vo_transcoded) VALUES (?, ?, ?, ?)',
+).run(tmdbId, `Film ${tmdbId}`, available ? 1 : 0, transcoded ? `Film ${tmdbId}/vo.mp4` : null).lastInsertRowid);
 const requesters = (requestId) => db.prepare(
   'SELECT user_id, notified_at FROM film_request_users WHERE request_id = ? ORDER BY id',
 ).all(requestId);
@@ -198,7 +199,7 @@ test('COMMANDES: le film devient disponible → un avis par demandeur, rien au s
   const m = movie();
   const r = Q.requestFilm(a, m).requestId;
   Q.requestFilm(b, m);
-  const filmId = addFilm(m.tmdbId, false);
+  const filmId = addFilm(m.tmdbId, false, true);
   assert.equal(Q.notifyRequestersOfFilm(filmId), 0, 'pas encore visible : personne');
   db.prepare('UPDATE films SET is_available = 1 WHERE id = ?').run(filmId);
   assert.equal(Q.notifyRequestersOfFilm(filmId), 2);
@@ -397,4 +398,20 @@ test('COMMANDES: une ancienne ligne dont l\'affiche sort de notre proxy est lue 
   assert.equal(all.find((r) => r.id === rOld).poster_url, null, 'file d\'administration : pas d\'image hors de notre serveur');
   assert.equal(all.find((r) => r.id === rGood).poster_url, '/api/poster/w342/p.jpg');
   assert.equal(Q.getFilmRequests('pending').find((r) => r.id === rOld).poster_url, null, 'filtre par statut aussi');
+});
+
+test('COMMANDES: un film rendu visible avant d\'être prêt ne prévient personne ; la fin de la préparation, si', () => {
+  const a = visitor();
+  const m = movie();
+  const r = Q.requestFilm(a, m).requestId;
+  // L'administrateur rend le film visible pendant sa préparation : aucune version transcodée, on ne peut pas le louer.
+  const filmId = addFilm(m.tmdbId, true, false);
+  assert.equal(Q.notifyRequestersOfFilm(filmId), 0, 'visible mais pas prêt : personne');
+  assert.deepEqual(noticesOf(a.id), []);
+  assert.ok(requesters(r).every((x) => x.notified_at === null), 'personne n\'est marqué prévenu');
+  // Fin de processFilm : la version arrive (VF seule suffit), les demandeurs sont prévenus une fois.
+  db.prepare("UPDATE films SET file_path_vf_transcoded = 'x/vf.mp4' WHERE id = ?").run(filmId);
+  assert.equal(Q.notifyRequestersOfFilm(filmId), 1);
+  assert.equal(noticesOf(a.id).length, 1);
+  assert.equal(noticesOf(a.id)[0].kind, 'commande-dispo');
 });

@@ -191,7 +191,8 @@ test('ADMIN FILMS: filtrer — titre sans casse ni accents, rayon, visibles, inv
   // Un film demandé que le relevé n'a pas encore vu : en préparation (en attente du téléchargement).
   const fresh = [film({ id: 6, title: 'Neuf', radarr_id: 3 })];
   assert.deepEqual(A.filterAdminFilms(fresh, A.indexStatuses([ts({ id: 6, transcode_status: 'pending' })]), { query: '', aisle: 'tous', filter: 'preparation' }).map((f) => f.id), [6]);
-  assert.deepEqual(A.filterAdminFilms(fresh, new Map(), { query: '', aisle: 'tous', filter: 'preparation' }), [], 'pas de statut : pas encore demandé');
+  assert.deepEqual(A.filterAdminFilms(fresh, new Map(), { query: '', aisle: 'tous', filter: 'preparation' }).map((f) => f.id), [6], 'hors relevé, demandé : sa ligne dit en attente');
+  assert.deepEqual(A.filterAdminFilms([film({ id: 7, radarr_id: null })], new Map(), { query: '', aisle: 'tous', filter: 'preparation' }), [], 'jamais demandé : pas en préparation');
   assert.deepEqual(films.map((f) => f.id), [1, 2, 3, 4, 5], 'la liste reçue n\'est pas modifiée');
 });
 
@@ -199,10 +200,62 @@ test('ADMIN FILMS: une page de 30 lignes, puis « Afficher plus »', () => {
   assert.equal(A.ADMIN_FILMS_PAGE, 30);
 });
 
-test('ADMIN FILMS: Télécharger, ou Relancer le téléchargement pour un film déjà demandé', () => {
-  assert.equal(A.downloadLabel(film({ radarr_id: null }), undefined), 'Télécharger');
-  assert.equal(A.downloadLabel(film({ radarr_id: 4 }), undefined), 'Relancer le téléchargement', 'demandé, pas encore relevé');
-  assert.equal(A.downloadLabel(film({ radarr_id: null }), ts({ transcode_status: 'error' })), 'Relancer le téléchargement');
+test('ADMIN FILMS: le bouton de téléchargement — Télécharger si jamais demandé, Relancer après un échec, rien sinon', () => {
+  assert.equal(A.downloadLabel('absent'), 'Télécharger');
+  assert.equal(A.downloadLabel('erreur'), 'Relancer le téléchargement');
+  assert.equal(A.downloadLabel('refusee'), 'Relancer le téléchargement');
+  // En cours ou prêt : relancer ferait repartir une recherche Radarr.
+  for (const kind of ['attente', 'conversion', 'pret']) assert.equal(A.downloadLabel(kind), null, kind);
+  // Du statut au bouton.
+  const label = (f, s) => A.downloadLabel(A.preparationKind(A.effectiveStatus(f, s)));
+  assert.equal(label(film({ radarr_id: null }), undefined), 'Télécharger');
+  assert.equal(label(film({ radarr_id: 4 }), undefined), null, 'demandé, pas encore relevé : en attente');
+  assert.equal(label(film({ radarr_id: 4 }), ts({ transcode_status: 'done' })), null);
+  assert.equal(label(film({ radarr_id: 4 }), ts({ transcode_status: 'transcoding_remote', transcode_progress: 20 })), null);
+  assert.equal(label(film({ radarr_id: 4 }), ts({ transcode_status: 'error' })), 'Relancer le téléchargement');
+  assert.equal(label(film({ radarr_id: 4 }), ts({ transcode_status: 'qc_failed' })), 'Relancer le téléchargement');
+});
+
+test('ADMIN FILMS: hors du relevé, la ligne complète du film dit son état', () => {
+  // Une version transcodée sans radarr_id (seed, import manuel) : prêt, pas « Pas encore demandé ».
+  const seeded = film({ radarr_id: null, file_path_vo_transcoded: 'X (1990)/vo.mp4', transcode_status: 'done' });
+  assert.equal(A.preparationLabel(A.effectiveStatus(seeded, undefined)), 'Prêt');
+  assert.equal(A.preparationLabel(A.effectiveStatus(film({ file_path_vf_transcoded: 'X/vf.mp4' }), undefined)), 'Prêt', 'une VF seule suffit');
+  // Demandé, le relevé ne l'a pas encore vu : sa propre ligne.
+  assert.equal(A.preparationLabel(A.effectiveStatus(film({ radarr_id: 4 }), undefined)), 'En attente du téléchargement');
+  assert.equal(A.preparationLabel(A.effectiveStatus(film({ radarr_id: 4, transcode_status: 'error', transcode_error: 'disque plein' }), undefined)), 'Erreur : disque plein');
+  // Jamais demandé.
+  assert.equal(A.effectiveStatus(film({ radarr_id: null }), undefined), undefined);
+  // Le relevé l'emporte quand il connaît le film.
+  const s = ts({ transcode_status: 'muxing', transcode_progress: 90 });
+  assert.equal(A.effectiveStatus(seeded, s), s);
+  // Les filtres suivent le même état.
+  const ids = (filter) => A.filterAdminFilms([seeded, film({ id: 2, title: 'B', radarr_id: 4 })], new Map(), { query: '', aisle: 'tous', filter }).map((f) => f.id);
+  assert.deepEqual(ids('preparation'), [2]);
+  assert.deepEqual(ids('erreur'), []);
+});
+
+test('ADMIN FILMS: rendre visible un film pas prêt demande un second appui ; rendre invisible, jamais', () => {
+  assert.equal(A.ADMIN_FILMS_TEXTS.pasPret,
+    "Ce film n'est pas encore prêt : il sera visible dans les rayons mais ne pourra pas être loué. Ses demandeurs seront prévenus quand il sera prêt. Appuyez de nouveau pour confirmer.");
+  for (const kind of ['absent', 'attente', 'conversion', 'erreur', 'refusee']) {
+    assert.equal(A.visibilityStep(kind, false, false), 'confirm', `${kind} : premier appui`);
+    assert.equal(A.visibilityStep(kind, false, true), 'send', `${kind} : second appui`);
+    assert.equal(A.visibilityStep(kind, true, false), 'send', `${kind} : rendre invisible reste immédiat`);
+  }
+  assert.equal(A.visibilityStep('pret', false, false), 'send', 'prêt : tout de suite');
+  assert.equal(A.visibilityStep('pret', true, false), 'send');
+});
+
+test('ADMIN FILMS: la visibilité du relevé l\'emporte sur celle lue à l\'ouverture', () => {
+  const films = [film({ id: 1, is_available: false }), film({ id: 2, is_available: true }), film({ id: 3, is_available: false })];
+  const statuses = A.indexStatuses([ts({ id: 1, is_available: true }), ts({ id: 2, is_available: true })]);
+  const merged = A.withStatusVisibility(films, statuses);
+  assert.deepEqual(merged.map((f) => f.is_available), [true, true, false], 'rendu visible par la fin de la préparation');
+  assert.equal(merged[1], films[1], 'ligne inchangée : même objet');
+  assert.equal(merged[2], films[2], 'absente du relevé : inchangée');
+  assert.equal(films[0].is_available, false, 'la liste reçue n\'est pas modifiée');
+  assert.deepEqual(A.filterAdminFilms(merged, statuses, { query: '', aisle: 'tous', filter: 'invisibles' }).map((f) => f.id), [3]);
 });
 
 test('ADMIN FILMS: une modification réussie s\'applique à la ligne sur place', () => {

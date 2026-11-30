@@ -12,12 +12,16 @@ import {
   adminFailure,
   applyFilmPatch,
   downloadLabel,
+  effectiveStatus,
   filterAdminFilms,
   indexStatuses,
   preparationKind,
   preparationLabel,
+  visibilityStep,
+  withStatusVisibility,
   type AdminAisleFilter,
   type AdminFilmFilter,
+  type PreparationKind,
 } from './kiosk-admin-logic';
 import { tabLabel } from './kiosk-logic';
 import adminStyles from './KioskAdmin.module.css';
@@ -26,7 +30,7 @@ import styles from './KioskPanels.module.css';
 // L'onglet « Films » de la page « Administration » (spec 2026-11-30-borne-commandes-reservations, § 7.2, point 3) :
 // recherche par titre, filtre par rayon et par état, puis une fiche par film — rayon, « Nouveauté », « Visible »,
 // téléchargement, état de préparation. Le relevé de préparation se relit toutes les 5 s tant que l'onglet est monté,
-// comme sur la télé du canapé. Une action à la fois, jamais de bouton désactivé (échec muet sur mobile) : un appui
+// comme sur la télé du canapé, une requête à la fois. Une action à la fois, jamais de bouton désactivé (échec muet sur mobile) : un appui
 // pendant une action est ignoré et le bouton en cours le dit.
 
 /** Le relevé de préparation : toutes les 5 s, comme la télé. */
@@ -66,6 +70,10 @@ export function KioskAdminFilms() {
   const rootRef = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
   const pollRef = useRef<() => void>(() => {});
+  // Premier appui sur « Visible » pour un film pas prêt : le second envoie.
+  const [armedVisible, setArmedVisible] = useState(false);
+  // Change à chaque visibilité modifiée ici : un relevé parti avant ne doit pas la défaire.
+  const visibilityEpoch = useRef(0);
 
   const alive = useRef(true);
   useEffect(() => {
@@ -93,34 +101,49 @@ export function KioskAdminFilms() {
     };
   }, [fetchMe]);
 
-  // Le relevé de préparation, toutes les 5 s pendant que l'onglet est monté ; une réponse arrivée après le démontage
-  // est ignorée. Un relevé en échec garde le précédent ; droits perdus → le compte se relit et la page se ferme.
+  // Le relevé de préparation pendant que l'onglet est monté : une requête à la fois, la suivante 5 s après la réponse
+  // (jamais de chevauchement sur un réseau lent) ; une réponse arrivée après le démontage est ignorée. Un relevé en échec
+  // garde le précédent ; droits perdus → le compte se relit et la page se ferme.
   useEffect(() => {
     let active = true;
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = () => {
-      api.admin.getTranscodeStatus().then(
-        (list) => {
+      if (!active || inFlight) return;
+      clearTimeout(timer);
+      inFlight = true;
+      const epoch = visibilityEpoch.current;
+      api.admin.getTranscodeStatus()
+        .then(
+          (list) => {
+            if (!active) return;
+            // Une visibilité changée ici pendant la requête : ce relevé la précède, le suivant la verra.
+            if (epoch === visibilityEpoch.current) setStatuses(indexStatuses(list));
+          },
+          (error) => {
+            if (!active) return;
+            if (adminFailure(error).recheck) void fetchMe();
+          },
+        )
+        .finally(() => {
+          inFlight = false;
           if (!active) return;
-          setStatuses(indexStatuses(list));
-        },
-        (error) => {
-          if (!active) return;
-          if (adminFailure(error).recheck) void fetchMe();
-        },
-      );
+          timer = setTimeout(poll, STATUS_POLL_MS);
+        });
     };
     pollRef.current = poll;
     poll();
-    const timer = setInterval(poll, STATUS_POLL_MS);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
       pollRef.current = () => {};
     };
   }, [fetchMe]);
 
-  const shown = useMemo(() => filterAdminFilms(films ?? [], statuses, { query, aisle, filter }), [films, statuses, query, aisle, filter]);
-  const film = openId === null ? undefined : films?.find((f) => f.id === openId);
+  // La visibilité du relevé l'emporte : un film rendu visible par la fin de sa préparation ne reste pas « Invisible ».
+  const merged = useMemo(() => withStatusVisibility(films ?? [], statuses), [films, statuses]);
+  const shown = useMemo(() => filterAdminFilms(merged, statuses, { query, aisle, filter }), [merged, statuses, query, aisle, filter]);
+  const film = openId === null ? undefined : merged.find((f) => f.id === openId);
 
   // La liste et la fiche partagent le même défilement : la fiche s'ouvre en haut, la liste revient où on l'a laissée.
   const pane = () => rootRef.current?.parentElement ?? null;
@@ -132,11 +155,13 @@ export function KioskAdminFilms() {
   const openFiche = (id: number) => {
     listScroll.current = pane()?.scrollTop ?? 0;
     setMessage(null);
+    setArmedVisible(false);
     setOpenId(id);
   };
   const closeFiche = () => {
     if (busyRef.current) return;
     setMessage(null);
+    setArmedVisible(false);
     setOpenId(null);
   };
 
@@ -166,6 +191,7 @@ export function KioskAdminFilms() {
     busyRef.current = true;
     setBusy(kind);
     setMessage(null);
+    setArmedVisible(false);
     try {
       const patch = await action();
       if (alive.current) {
@@ -195,17 +221,38 @@ export function KioskAdminFilms() {
       return { is_nouveaute: !target.is_nouveaute };
     }, null);
 
-  // Rendre un film visible prévient ses demandeurs (côté serveur, une seule fois).
-  const toggleVisible = (target: ApiFilm) =>
+  // Rendre visible un film prêt prévient ses demandeurs (côté serveur, une seule fois). Un film pas prêt : le premier
+  // appui avertit (il ne pourra pas être loué), le second envoie ; ses demandeurs seront prévenus à la fin de sa
+  // préparation. Rendre invisible reste immédiat.
+  const toggleVisible = (target: ApiFilm, kind: PreparationKind) => {
+    if (busyRef.current) return;
+    if (visibilityStep(kind, target.is_available, armedVisible) === 'confirm') {
+      setArmedVisible(true);
+      setMessage({ text: ADMIN_FILMS_TEXTS.pasPret, ok: false });
+      return;
+    }
+    const visible = !target.is_available;
     void run(target, 'visible', async () => {
-      await api.admin.setFilmAvailability(target.id, !target.is_available);
-      return { is_available: !target.is_available };
+      await api.admin.setFilmAvailability(target.id, visible);
+      if (alive.current) {
+        // Le relevé en main suit aussi, et un relevé parti avant ne défait pas ce changement.
+        visibilityEpoch.current += 1;
+        setStatuses((map) => {
+          const s = map.get(target.id);
+          if (!s) return map;
+          const next = new Map(map);
+          next.set(target.id, { ...s, is_available: visible });
+          return next;
+        });
+      }
+      return { is_available: visible };
     }, null);
+  };
 
   const download = (target: ApiFilm) =>
     void run(target, 'download', async () => {
       const { film: updated } = await api.admin.downloadFilm(target.id);
-      // Le relevé suivant dira « En attente du téléchargement » : on n'attend pas les 5 s.
+      // Le relevé suivant dira où en est le film : on n'attend pas les 5 s (sauf relevé déjà en cours).
       pollRef.current();
       return { radarr_id: updated?.radarr_id ?? target.radarr_id ?? null };
     }, ADMIN_FILMS_TEXTS.telechargementLance);
@@ -214,8 +261,10 @@ export function KioskAdminFilms() {
   if (films === null) return <p className={styles.kSearchHint}>{ADMIN_TEXTS.chargement}</p>;
 
   if (film) {
-    const status = statuses.get(film.id);
-    const label = downloadLabel(film, status);
+    const status = effectiveStatus(film, statuses.get(film.id));
+    const kind = preparationKind(status);
+    // Ni pendant la préparation ni une fois prêt : relancer ferait repartir une recherche Radarr.
+    const label = downloadLabel(kind);
     const busyLabel = label === ADMIN_FILMS_TEXTS.telecharger ? ADMIN_FILMS_TEXTS.telechargerEnCours : ADMIN_FILMS_TEXTS.relancerEnCours;
     return (
       <div ref={rootRef} className={adminStyles.kAdminFiche}>
@@ -270,20 +319,22 @@ export function KioskAdminFilms() {
           aria-checked={film.is_available}
           aria-busy={busy === 'visible'}
           className={`${styles.kNoticeBtn} ${adminStyles.kAdminSwitch}`}
-          onClick={() => toggleVisible(film)}
+          onClick={() => toggleVisible(film, kind)}
         >
           <span>{ADMIN_FILMS_TEXTS.visible}</span>
           <span className={adminStyles.kAdminSwitchTrack} aria-hidden="true" />
         </button>
 
-        <button
-          type="button"
-          className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${adminStyles.kAdminBtn}`}
-          aria-busy={busy === 'download'}
-          onClick={() => download(film)}
-        >
-          {busy === 'download' ? busyLabel : label}
-        </button>
+        {label && (
+          <button
+            type="button"
+            className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${adminStyles.kAdminBtn}`}
+            aria-busy={busy === 'download'}
+            onClick={() => download(film)}
+          >
+            {busy === 'download' ? busyLabel : label}
+          </button>
+        )}
 
         {message && (
           <p className={`${adminStyles.kAdminMsg} ${message.ok ? '' : adminStyles.kAdminMsgErr}`} role={message.ok ? 'status' : 'alert'}>
@@ -344,7 +395,7 @@ export function KioskAdminFilms() {
         {films.length === 0 && <p className={styles.kSearchHint}>{ADMIN_FILMS_TEXTS.filmsVide}</p>}
         {films.length > 0 && shown.length === 0 && <p className={styles.kSearchHint}>{ADMIN_FILMS_TEXTS.aucun}</p>}
         {shown.slice(0, limit).map((f) => {
-          const status = statuses.get(f.id);
+          const status = effectiveStatus(f, statuses.get(f.id));
           return (
             <button key={f.id} type="button" role="listitem" className={styles.kSearchRow} onClick={() => openFiche(f.id)}>
               <KioskPoster film={posterOf(f)} size="w185" className={styles.kSearchPoster} />

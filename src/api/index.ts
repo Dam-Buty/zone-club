@@ -46,6 +46,12 @@ export interface ApiFilm {
   radarr_vf_id?: number | null;
   radarr_id?: number | null;
   created_at?: string;
+  // Liste admin seulement (ligne complète) : l'état de préparation.
+  transcode_status?: string | null;
+  transcode_progress?: number | null;
+  transcode_error?: string | null;
+  file_path_vo_transcoded?: string | null;
+  file_path_vf_transcoded?: string | null;
 }
 
 export interface ApiRental {
