@@ -370,9 +370,9 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
           })}
         </div>
 
-        <KioskReservations key={authUser?.id ?? 0} onOpenFilm={onOpenFilm} onNotice={onNotice} />
+        <KioskReservations key={`reservations-${authUser?.id ?? 0}`} onOpenFilm={onOpenFilm} onNotice={onNotice} />
 
-        <KioskWatchlistSection key={authUser?.id ?? 0} watchlist={watchlist} onOpenFilm={onOpenFilm} onNotice={onNotice} />
+        <KioskWatchlistSection key={`liste-${authUser?.id ?? 0}`} watchlist={watchlist} onOpenFilm={onOpenFilm} onNotice={onNotice} />
 
         <button type="button" className={`${styles.kNoticeBtn} ${styles.kAccountLogout}`} onClick={onLogout}>
           Se déconnecter

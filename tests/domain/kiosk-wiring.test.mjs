@@ -1494,7 +1494,7 @@ test('MA LISTE: le hook lit la liste à chaque changement de compte, la vide à 
 test('À voir plus tard: la section suit « Mes commandes », relit à l\'ouverture, passe par le proxy d\'affiches et ouvre la fiche', () => {
   const acc = KIOSK('KioskAccount.tsx');
   assert.ok(acc.indexOf('<KioskWatchlistSection') > acc.indexOf('MY_ORDERS_TEXTS.titre'), 'après « Mes commandes »');
-  assert.match(acc, /<KioskWatchlistSection key=\{authUser\?\.id \?\? 0\} watchlist=\{watchlist\} onOpenFilm=\{onOpenFilm\}/, 'même rappel que « Mes commandes »');
+  assert.match(acc, /<KioskWatchlistSection key=\{`liste-\$\{authUser\?\.id \?\? 0\}`\} watchlist=\{watchlist\} onOpenFilm=\{onOpenFilm\}/, 'même rappel que « Mes commandes »');
   const sec = KIOSK('KioskWatchlistSection.tsx');
   assert.match(sec, /void refresh\(\)\.then\(/, 'une seule lecture à l\'ouverture, qui sert l\'ardoise et la section');
   assert.ok(!sec.includes('watchApi') && !/\.toggle\(/.test(sec), 'plus de seconde lecture ni de re-toggle');
@@ -1525,7 +1525,7 @@ test('MA LISTE: les commentaires de l\'étoile citent le rendu validé, plus « 
 
 test('Vague finale L3: la section se remonte par compte, aucun « 0 » parasite, « Retirer » grisé pendant l\'appel, hauteurs liées', () => {
   const acc = KIOSK('KioskAccount.tsx');
-  assert.match(acc, /<KioskWatchlistSection key=\{authUser\?\.id \?\? 0\}/, 'remontée au changement de compte');
+  assert.match(acc, /<KioskWatchlistSection key=\{`liste-\$\{authUser\?\.id \?\? 0\}`\}/, 'remontée au changement de compte');
   assert.ok(!acc.includes('{authUser?.is_admin &&'), 'is_admin arrive en entier : {!!authUser?.is_admin && (…)}');
   assert.match(acc, /\{!!authUser\?\.is_admin && \(/);
   assert.match(KIOSK('KioskWatchlist.module.css'), /\.kWatchRemove\[aria-busy="true"\] \{[^}]*opacity: 0\.6/);
@@ -1571,7 +1571,7 @@ test('RÉSERVATIONS: la section est entre « Mes commandes » et « À voir plus
   const acc = KIOSK('KioskAccount.tsx');
   const at = acc.indexOf('<KioskReservations');
   assert.ok(at > acc.indexOf('MY_ORDERS_TEXTS.titre') && at < acc.indexOf('<KioskWatchlistSection'), 'après « Mes commandes », avant « À voir plus tard »');
-  assert.match(acc, /<KioskReservations key=\{authUser\?\.id \?\? 0\} onOpenFilm=\{onOpenFilm\} onNotice=\{onNotice\}/, 'remontée au changement de compte, même rappel d\'ouverture');
+  assert.match(acc, /<KioskReservations key=\{`reservations-\$\{authUser\?\.id \?\? 0\}`\} onOpenFilm=\{onOpenFilm\} onNotice=\{onNotice\}/, 'remontée au changement de compte, même rappel d\'ouverture');
   const sec = KIOSK('KioskReservations.tsx');
   assert.match(sec, /reservations\s*\.list\(\)/, 'une lecture à l\'ouverture');
   assert.match(sec, /alive\.current/, 'garde de démontage');
@@ -1584,4 +1584,11 @@ test('RÉSERVATIONS: la section est entre « Mes commandes » et « À voir plus
   assert.match(sec, /aria-busy=\{busyId === item\.filmId\}/);
   assert.ok(!/\bdisabled\b/.test(sec), 'aucun bouton grisé');
   assert.match(KIOSK('KioskReservations.module.css'), /\.kResaCancel\.kResaCancel \{[^}]*min-height: max\(48px, 11cqw\);/, 'bouton ≥ 48 px');
+});
+
+test('RÉSERVATIONS: les sections de « Mon compte » remontées par compte ont chacune sa clé (frères à clé identique = copies empilées)', () => {
+  const acc = KIOSK('KioskAccount.tsx');
+  const keys = [...acc.matchAll(/<Kiosk(?:Reservations|WatchlistSection) key=\{([^}]*\}?[^}]*)\}/g)].map((m) => m[1]);
+  assert.equal(keys.length, 2, 'les deux sections portent une clé');
+  assert.equal(new Set(keys).size, keys.length, 'clés toutes différentes');
 });
