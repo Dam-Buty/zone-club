@@ -28,6 +28,8 @@ test('cible du clic par sorte de notification', () => {
   assert.equal(notificationTarget({ filmId: 7, action: 'castEnded' }), '/?castEnded=7')
   assert.equal(notificationTarget({ kind: 'cast-fin', filmId: 7 }), '/?castEnded=7')
   assert.equal(notificationTarget({ filmId: 7 }), '/?castEnded=7')
+  assert.equal(notificationTarget({ kind: 'futur', filmId: 5 }), '/?film=5')
+  assert.equal(notificationTarget({ kind: 'reservation-prete', filmId: null }), '/')
   assert.equal(notificationTarget({}), '/')
   assert.equal(notificationTarget(undefined), '/')
 })
