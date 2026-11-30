@@ -1,0 +1,303 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import Database from 'better-sqlite3';
+
+// Commandes de films (livraison 2, spec 2026-11-30-borne-commandes-reservations, § 5) : lib/requests.ts exécuté sur une
+// base en mémoire. Plusieurs demandeurs par film, états déduits, accepter, refuser, prévenir par un avis dans la borne.
+
+// Node charge les .ts de lib/ tels quels, mais pas leurs imports relatifs sans extension : ce crochet essaie `.ts` puis
+// `/index.ts`. Deux modules de lib/films.ts sont remplacés : ./radarr (le téléchargement échoue toujours, comme un
+// Radarr injoignable) et ./tmdb (fiche fabriquée, rien ne sort de la machine).
+const FAKE_RADARR = 'export const addMovie = async () => { throw new Error("Radarr injoignable"); };';
+const FAKE_TMDB = `export const fetchFullMovieData = async (id) => ({
+  tmdb_id: id, title: 'Film ' + id, title_original: null, original_language: 'en', synopsis: null, release_year: 1999,
+  poster_url: null, backdrop_url: null, genres: [], directors: [], actors: [], runtime: 100,
+});`;
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (context.parentURL?.endsWith('/lib/films.ts')) {
+      if (specifier === './radarr') return { url: `data:text/javascript,${encodeURIComponent(FAKE_RADARR)}`, shortCircuit: true };
+      if (specifier === './tmdb') return { url: `data:text/javascript,${encodeURIComponent(FAKE_TMDB)}`, shortCircuit: true };
+    }
+    try {
+      return nextResolve(specifier, context);
+    } catch (err) {
+      if (!specifier.startsWith('.')) throw err;
+      for (const suffix of ['.ts', '/index.ts']) {
+        try { return nextResolve(specifier + suffix, context); } catch { /* suivant */ }
+      }
+      throw err;
+    }
+  },
+});
+
+// Lu au chargement des modules : posé avant l'import, même si le shell du développeur le définit.
+process.env.DATABASE_PATH = ':memory:';
+const Q = await import('../../lib/requests.ts');
+const { db, migrateFilmRequestUsers } = await import('../../lib/db.ts');
+
+let seq = 0;
+const user = (admin = 0) => Number(db.prepare(
+  "INSERT INTO users (username, password_hash, recovery_phrase_hash, is_admin) VALUES (?, 'x', 'y', ?)",
+).run(`client-${++seq}`, admin).lastInsertRowid);
+const visitor = () => ({ id: user(), is_admin: false });
+let tmdbSeq = 5000;
+const movie = () => { const tmdbId = ++tmdbSeq; return { tmdbId, title: `Film ${tmdbId}`, posterUrl: '/p.jpg' }; };
+const addFilm = (tmdbId, available) => Number(db.prepare(
+  'INSERT INTO films (tmdb_id, title, is_available) VALUES (?, ?, ?)',
+).run(tmdbId, `Film ${tmdbId}`, available ? 1 : 0).lastInsertRowid);
+const requesters = (requestId) => db.prepare(
+  'SELECT user_id, notified_at FROM film_request_users WHERE request_id = ? ORDER BY id',
+).all(requestId);
+const statusOf = (requestId) => db.prepare('SELECT status FROM film_requests WHERE id = ?').get(requestId).status;
+const noticesOf = (userId) => db.prepare('SELECT kind, film_id, title, body FROM notices WHERE user_id = ? ORDER BY id').all(userId);
+const stateOf = (userId, requestId) => Q.getMyRequests(userId).find((r) => r.id === requestId)?.state;
+const rejectsWith = (fn, code) => assert.throws(fn, (e) => e instanceof Q.RequestError && e.code === code);
+
+test('COMMANDES: une demande, puis un second demandeur la rejoint', () => {
+  const a = visitor();
+  const b = visitor();
+  const m = movie();
+  const first = Q.requestFilm(a, m);
+  assert.equal(first.joined, false);
+  assert.equal(statusOf(first.requestId), 'pending');
+  const second = Q.requestFilm(b, m);
+  assert.deepEqual(second, { requestId: first.requestId, joined: true });
+  assert.deepEqual(requesters(first.requestId).map((r) => r.user_id), [a.id, b.id]);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM film_requests WHERE tmdb_id = ?').get(m.tmdbId).n, 1);
+  // Le Minitel (GET /api/requests) voit aussi la commande du second demandeur.
+  assert.deepEqual(Q.getUserRequests(b.id).map((r) => r.id), [first.requestId]);
+});
+
+test('COMMANDES: déjà demandeur → already-mine ; film disponible → in-catalogue avec filmId', () => {
+  const a = visitor();
+  const m = movie();
+  Q.requestFilm(a, m);
+  rejectsWith(() => Q.requestFilm(a, m), 'already-mine');
+
+  const dispo = movie();
+  const filmId = addFilm(dispo.tmdbId, true);
+  assert.throws(() => Q.requestFilm(visitor(), dispo), (e) => e instanceof Q.RequestError && e.code === 'in-catalogue' && e.filmId === filmId);
+  // L'ancienne fonction du Minitel délègue et garde ses messages.
+  assert.throws(() => Q.createFilmRequest(user(), dispo.tmdbId, dispo.title, null), { message: 'Ce film est déjà dans le catalogue' });
+});
+
+test('COMMANDES: film au catalogue mais indisponible → la commande le rejoint (statut added)', () => {
+  const m = movie();
+  const filmId = addFilm(m.tmdbId, false);
+  const a = visitor();
+  const r = Q.requestFilm(a, m);
+  assert.equal(r.joined, true);
+  assert.equal(statusOf(r.requestId), 'added');
+  const [mine] = Q.getMyRequests(a.id);
+  assert.equal(mine.state, 'en-preparation');
+  assert.equal(mine.filmId, filmId);
+});
+
+test('COMMANDES: 5 en attente → limit pour un visiteur, pas pour un administrateur ; une commande disponible ne compte pas', () => {
+  const v = visitor();
+  const admin = { id: user(1), is_admin: true };
+  const five = Array.from({ length: 5 }, () => movie());
+  for (const m of five) { Q.requestFilm(v, m); Q.requestFilm(admin, m); }
+  rejectsWith(() => Q.requestFilm(v, movie()), 'limit');
+  assert.equal(Q.requestFilm(admin, movie()).joined, false, "l'administrateur n'a pas de limite");
+
+  // Une commande acceptée et en préparation compte encore ; une fois le film disponible, elle ne compte plus.
+  const req = db.prepare('SELECT id FROM film_requests WHERE tmdb_id = ?').get(five[0].tmdbId).id;
+  db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(req);
+  const filmId = addFilm(five[0].tmdbId, false);
+  rejectsWith(() => Q.requestFilm(v, movie()), 'limit');
+  db.prepare('UPDATE films SET is_available = 1 WHERE id = ?').run(filmId);
+  assert.equal(Q.requestFilm(v, movie()).joined, false);
+  rejectsWith(() => Q.requestFilm(v, movie()), 'limit');
+  // Une commande refusée ne compte pas non plus.
+  const other = db.prepare('SELECT id FROM film_requests WHERE tmdb_id = ?').get(five[1].tmdbId).id;
+  Q.rejectRequest(other, 'Introuvable');
+  assert.equal(Q.requestFilm(v, movie()).joined, false);
+});
+
+test('COMMANDES: états déduits (en-attente, en-preparation, disponible, refusee) et disparition après 30 jours', () => {
+  const u = visitor();
+  const [m1, m2, m3, m4] = [movie(), movie(), movie(), movie()];
+  const r1 = Q.requestFilm(u, m1).requestId;
+  const r2 = Q.requestFilm(u, m2).requestId;
+  const r3 = Q.requestFilm(u, m3).requestId;
+  const r4 = Q.requestFilm(u, m4).requestId;
+  db.prepare("UPDATE film_requests SET status = 'approved' WHERE id = ?").run(r2);
+  db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(r3);
+  const f3 = addFilm(m3.tmdbId, true);
+  Q.rejectRequest(r4, 'Pas de copie en français');
+
+  assert.equal(stateOf(u.id, r1), 'en-attente');
+  assert.equal(stateOf(u.id, r2), 'en-preparation');
+  assert.equal(stateOf(u.id, r3), 'disponible');
+  assert.equal(stateOf(u.id, r4), 'refusee');
+  const mine = Q.getMyRequests(u.id);
+  assert.deepEqual(mine.map((r) => r.id), [r4, r3, r2, r1], 'plus récentes d\'abord');
+  const refused = mine.find((r) => r.id === r4);
+  assert.equal(refused.reason, 'Pas de copie en français');
+  assert.equal(refused.tmdbId, m4.tmdbId);
+  assert.equal(refused.title, m4.title);
+  assert.equal(refused.posterUrl, '/p.jpg');
+  assert.equal(typeof refused.requestedAt, 'string');
+  assert.equal(mine.find((r) => r.id === r3).filmId, f3);
+  assert.equal(mine.find((r) => r.id === r1).reason, null);
+
+  // Disponible prévenue, puis 31 jours plus tard : disparues, la refusée comme la disponible.
+  assert.equal(Q.notifyRequestersOfFilm(f3), 1);
+  db.prepare("UPDATE film_request_users SET notified_at = datetime('now', '-29 days') WHERE request_id = ?").run(r3);
+  assert.equal(stateOf(u.id, r3), 'disponible', 'encore là à 29 jours');
+  db.prepare("UPDATE film_request_users SET notified_at = datetime('now', '-31 days') WHERE request_id IN (?, ?)").run(r3, r4);
+  assert.deepEqual(Q.getMyRequests(u.id).map((r) => r.id), [r2, r1]);
+});
+
+test('COMMANDES: refuser prévient tous les demandeurs une fois, raison par défaut si absente', () => {
+  const [a, b] = [visitor(), visitor()];
+  const m = movie();
+  const r = Q.requestFilm(a, m).requestId;
+  Q.requestFilm(b, m);
+  assert.equal(Q.rejectRequest(r, null), 2);
+  assert.equal(statusOf(r), 'rejected');
+  const note = db.prepare('SELECT admin_note FROM film_requests WHERE id = ?').get(r).admin_note;
+  assert.equal(note, 'Le vidéoclub ne peut pas proposer ce film.');
+  for (const u of [a, b]) {
+    assert.deepEqual(noticesOf(u.id), [{
+      kind: 'commande-refusee', film_id: null, title: `« ${m.title} » ne viendra pas`, body: 'Le vidéoclub ne peut pas proposer ce film.',
+    }]);
+  }
+  assert.ok(requesters(r).every((x) => x.notified_at));
+  // Un second refus (raison corrigée) ne prévient personne de nouveau.
+  assert.equal(Q.rejectRequest(r, 'Hors catalogue'), 0);
+  assert.equal(noticesOf(a.id).length, 1);
+  assert.equal(Q.getMyRequests(a.id)[0].reason, 'Hors catalogue');
+  // Une raison donnée est le texte de l'avis.
+  const c = visitor();
+  const m2 = movie();
+  const r2 = Q.requestFilm(c, m2).requestId;
+  assert.equal(Q.rejectRequest(r2, '  Pas de version française  '), 1);
+  assert.equal(noticesOf(c.id)[0].body, 'Pas de version française');
+});
+
+test('COMMANDES: rejoindre une commande déjà refusée prévient aussitôt du refus, avec sa raison', () => {
+  const a = visitor();
+  const m = movie();
+  const r = Q.requestFilm(a, m).requestId;
+  Q.rejectRequest(r, 'Pas de version française');
+  const b = visitor();
+  assert.deepEqual(Q.requestFilm(b, m), { requestId: r, joined: true });
+  assert.deepEqual(noticesOf(b.id), [{
+    kind: 'commande-refusee', film_id: null, title: `« ${m.title} » ne viendra pas`, body: 'Pas de version française',
+  }]);
+  assert.equal(stateOf(b.id, r), 'refusee');
+  assert.equal(noticesOf(a.id).length, 1, 'le premier demandeur n\'est pas prévenu deux fois');
+});
+
+test('COMMANDES: le film devient disponible → un avis par demandeur, rien au second appel', () => {
+  const [a, b] = [visitor(), visitor()];
+  const m = movie();
+  const r = Q.requestFilm(a, m).requestId;
+  Q.requestFilm(b, m);
+  const filmId = addFilm(m.tmdbId, false);
+  assert.equal(Q.notifyRequestersOfFilm(filmId), 0, 'pas encore visible : personne');
+  db.prepare('UPDATE films SET is_available = 1 WHERE id = ?').run(filmId);
+  assert.equal(Q.notifyRequestersOfFilm(filmId), 2);
+  for (const u of [a, b]) {
+    assert.deepEqual(noticesOf(u.id), [{
+      kind: 'commande-dispo', film_id: filmId, title: `« ${m.title} » est arrivé au vidéoclub`, body: 'Votre commande vous attend dans les rayons.',
+    }]);
+  }
+  assert.ok(requesters(r).every((x) => x.notified_at));
+  // Retraitement du film : rien n'est renvoyé.
+  assert.equal(Q.notifyRequestersOfFilm(filmId), 0);
+  assert.equal(noticesOf(a.id).length, 1);
+  // Les demandeurs d'une commande refusée ne reçoivent pas « arrivé ».
+  const c = visitor();
+  const m2 = movie();
+  const r2 = Q.requestFilm(c, m2).requestId;
+  db.prepare("UPDATE film_requests SET status = 'rejected' WHERE id = ?").run(r2);
+  assert.equal(Q.notifyRequestersOfFilm(addFilm(m2.tmdbId, true)), 0);
+  assert.equal(Q.notifyRequestersOfFilm(999999), 0, 'film inconnu');
+});
+
+test('COMMANDES: accepter avec un téléchargement en échec rend downloadError et garde le film', async () => {
+  const a = visitor();
+  const m = movie();
+  const r = Q.requestFilm(a, m).requestId;
+  const res = await Q.acceptRequest(r);
+  const film = db.prepare('SELECT id, title FROM films WHERE tmdb_id = ?').get(m.tmdbId);
+  assert.ok(film, 'le film est ajouté au catalogue');
+  assert.equal(res.filmId, film.id);
+  assert.equal(res.downloadError, 'Radarr injoignable');
+  assert.equal(statusOf(r), 'added');
+  assert.equal(stateOf(a.id, r), 'en-preparation');
+  assert.deepEqual(noticesOf(a.id), [], 'accepter ne prévient pas : le film n\'est pas louable');
+  // Accepter une seconde fois (« relancer ») ne recrée pas le film.
+  const again = await Q.acceptRequest(r);
+  assert.equal(again.filmId, film.id);
+  await assert.rejects(Q.acceptRequest(999999));
+});
+
+test('COMMANDES: file d\'administration — en attente et acceptées d\'abord, plus anciennes d\'abord', () => {
+  const before = new Set(Q.getAdminRequests().map((r) => r.id));
+  const [m1, m2, m3] = [movie(), movie(), movie()];
+  const a = visitor();
+  const r1 = Q.requestFilm(a, m1).requestId;
+  const r2 = Q.requestFilm(a, m2).requestId;
+  const r3 = Q.requestFilm(a, m3).requestId;
+  Q.requestFilm(visitor(), m3);
+  db.prepare("UPDATE film_requests SET created_at = datetime('now', '-3 days') WHERE id = ?").run(r1);
+  db.prepare("UPDATE film_requests SET created_at = datetime('now', '-2 days') WHERE id = ?").run(r2);
+  db.prepare("UPDATE film_requests SET created_at = datetime('now', '-1 days') WHERE id = ?").run(r3);
+  Q.rejectRequest(r1, null);
+  db.prepare("UPDATE film_requests SET status = 'approved' WHERE id = ?").run(r3);
+  const rows = Q.getAdminRequests().filter((r) => !before.has(r.id));
+  assert.deepEqual(rows.map((r) => r.id), [r2, r3, r1]);
+  const third = rows.find((r) => r.id === r3);
+  assert.equal(third.requesters, 2);
+  assert.equal(third.tmdbId, m3.tmdbId);
+  assert.equal(third.title, m3.title);
+  assert.equal(third.status, 'approved');
+  assert.equal(typeof third.firstAt, 'string');
+});
+
+test('COMMANDES: migration — demandes existantes inscrites, refusées et disponibles déjà prévenues, user_version 2', () => {
+  // La base du module est neuve : la migration y est passée, la table existe.
+  assert.equal(db.pragma('user_version', { simple: true }), 2);
+
+  // Une base d'avant la livraison 2 : user_version 1, des demandes à un seul demandeur.
+  const old = new Database(':memory:');
+  old.pragma('foreign_keys = ON');
+  old.exec(readFileSync(path.join(process.cwd(), 'lib', 'schema.sql'), 'utf-8'));
+  old.exec('DROP TABLE IF EXISTS film_request_users');
+  old.pragma('user_version = 1');
+  const u = (name) => Number(old.prepare("INSERT INTO users (username, password_hash, recovery_phrase_hash) VALUES (?, 'x', 'y')").run(name).lastInsertRowid);
+  const [u1, u2, u3, u4] = [u('a'), u('b'), u('c'), u('d')];
+  const req = (userId, tmdbId, status) => Number(old.prepare(
+    "INSERT INTO film_requests (user_id, tmdb_id, title, status, created_at) VALUES (?, ?, 'T', ?, '2026-11-01 10:00:00')",
+  ).run(userId, tmdbId, status).lastInsertRowid);
+  const pending = req(u1, 1, 'pending');
+  const rejected = req(u2, 2, 'rejected');
+  const available = req(u3, 3, 'added');
+  const preparing = req(u4, 4, 'added');
+  old.prepare("INSERT INTO films (tmdb_id, title, is_available) VALUES (3, 'T', 1), (4, 'T', 0)").run();
+
+  migrateFilmRequestUsers(old);
+  migrateFilmRequestUsers(old); // une seule fois, même rejouée
+  const rows = old.prepare('SELECT request_id, user_id, created_at, notified_at FROM film_request_users ORDER BY request_id').all();
+  assert.deepEqual(rows, [
+    { request_id: pending, user_id: u1, created_at: '2026-11-01 10:00:00', notified_at: null },
+    { request_id: rejected, user_id: u2, created_at: '2026-11-01 10:00:00', notified_at: '2026-11-01 10:00:00' },
+    { request_id: available, user_id: u3, created_at: '2026-11-01 10:00:00', notified_at: '2026-11-01 10:00:00' },
+    { request_id: preparing, user_id: u4, created_at: '2026-11-01 10:00:00', notified_at: null },
+  ]);
+  assert.equal(old.pragma('user_version', { simple: true }), 2);
+
+  // Une base dont la migration 1 n'est pas passée ne saute pas à 2 : elle sera rejouée au démarrage suivant.
+  const stale = new Database(':memory:');
+  stale.exec(readFileSync(path.join(process.cwd(), 'lib', 'schema.sql'), 'utf-8'));
+  migrateFilmRequestUsers(stale);
+  assert.equal(stale.pragma('user_version', { simple: true }), 0);
+});

@@ -1,4 +1,11 @@
 import { db } from './db';
+import { createNotice } from './notices';
+import { addFilmFromTmdb, triggerDownload } from './films';
+
+// Commandes de films (spec 2026-11-30-borne-commandes-reservations, § 5). Une ligne par film dans `film_requests`
+// (statut `pending | approved | rejected | added`, lu tel quel par le Minitel, la télé et `/admin`), et ses demandeurs
+// dans `film_request_users` (migration `user_version` 2, lib/db.ts). L'état montré au visiteur se déduit du statut et
+// de la disponibilité du film (`films.is_available`, retrouvé par `tmdb_id`) ; il n'est jamais rangé.
 
 export interface FilmRequest {
     id: number;
@@ -15,28 +22,258 @@ export interface FilmRequestWithUser extends FilmRequest {
     username: string;
 }
 
+export type RequestState = 'en-attente' | 'en-preparation' | 'disponible' | 'refusee';
+
+export type RequestErrorCode = 'in-catalogue' | 'limit' | 'already-mine';
+
+const REQUEST_ERROR_MESSAGES: Record<RequestErrorCode, string> = {
+    'in-catalogue': 'Ce film est déjà dans le catalogue',
+    'already-mine': 'Vous avez déjà commandé ce film',
+    limit: "Vous avez déjà 5 commandes en attente. Attendez qu'une arrive avant d'en passer une autre.",
+};
+
+export class RequestError extends Error {
+    code: RequestErrorCode;
+    filmId?: number;
+
+    constructor(code: RequestErrorCode, filmId?: number) {
+        super(REQUEST_ERROR_MESSAGES[code]);
+        this.name = 'RequestError';
+        this.code = code;
+        if (filmId !== undefined) this.filmId = filmId;
+    }
+}
+
+/** Commandes *en attente* ou *en préparation* au-delà desquelles un visiteur (pas un administrateur) est refusé. */
+export const MAX_OPEN_REQUESTS = 5;
+
+/** Une commande disponible ou refusée disparaît de « Mes commandes » ce nombre de jours après l'avis. */
+const CLOSED_VISIBLE_DAYS = 30;
+
+const DEFAULT_REJECT_REASON = 'Le vidéoclub ne peut pas proposer ce film.';
+
+// Les deux avis des commandes : un seul endroit pour leurs textes.
+const arrivedNotice = (filmId: number, title: string) => ({
+    kind: 'commande-dispo' as const,
+    filmId,
+    title: `« ${title} » est arrivé au vidéoclub`,
+    body: 'Votre commande vous attend dans les rayons.',
+});
+const refusedNotice = (filmId: number | null, title: string, reason: string) => ({
+    kind: 'commande-refusee' as const,
+    filmId,
+    title: `« ${title} » ne viendra pas`,
+    body: reason,
+});
+
+/**
+ * État déduit, en SQL : `r` = film_requests, `f` = films joint par tmdb_id (absent possible). Un refus prime ; puis un
+ * film visible ; puis le statut.
+ */
+const STATE_SQL = `
+    CASE
+        WHEN r.status = 'rejected' THEN 'refusee'
+        WHEN f.is_available = 1 THEN 'disponible'
+        WHEN r.status = 'pending' THEN 'en-attente'
+        ELSE 'en-preparation'
+    END`;
+
+const filmByTmdb = (tmdbId: number) =>
+    db.prepare('SELECT id, is_available FROM films WHERE tmdb_id = ?').get(tmdbId) as
+        { id: number; is_available: number } | undefined;
+
+function countOpenRequests(userId: number): number {
+    return (db.prepare(`
+        SELECT COUNT(*) AS n
+        FROM film_request_users u
+        JOIN film_requests r ON r.id = u.request_id
+        LEFT JOIN films f ON f.tmdb_id = r.tmdb_id
+        WHERE u.user_id = ? AND ${STATE_SQL} IN ('en-attente', 'en-preparation')
+    `).get(userId) as { n: number }).n;
+}
+
+/**
+ * Commander un film, ou rejoindre la commande d'un autre (« me prévenir aussi »). Contrôles dans cet ordre : film
+ * déjà disponible, déjà demandeur, limite (sauf administrateur). Un film au catalogue mais pas encore visible ouvre une
+ * commande déjà `added` : le visiteur rejoint sa préparation. Rejoindre une commande déjà refusée prévient aussitôt du
+ * refus, avec sa raison : sans cela ce demandeur ne l'apprendrait jamais.
+ */
+export function requestFilm(
+    user: { id: number; is_admin: boolean },
+    f: { tmdbId: number; title: string; posterUrl: string | null },
+): { requestId: number; joined: boolean } {
+    return db.transaction(() => {
+        const film = filmByTmdb(f.tmdbId);
+        if (film?.is_available) throw new RequestError('in-catalogue', film.id);
+
+        const existing = db.prepare('SELECT id, title, status, admin_note FROM film_requests WHERE tmdb_id = ?')
+            .get(f.tmdbId) as { id: number; title: string; status: string; admin_note: string | null } | undefined;
+        if (existing && db.prepare('SELECT 1 FROM film_request_users WHERE request_id = ? AND user_id = ?')
+            .get(existing.id, user.id)) {
+            throw new RequestError('already-mine');
+        }
+
+        if (!user.is_admin && countOpenRequests(user.id) >= MAX_OPEN_REQUESTS) throw new RequestError('limit');
+
+        if (existing) {
+            const rejected = existing.status === 'rejected';
+            db.prepare(`
+                INSERT INTO film_request_users (request_id, user_id, notified_at)
+                VALUES (?, ?, CASE WHEN ? THEN CURRENT_TIMESTAMP END)
+            `).run(existing.id, user.id, rejected ? 1 : 0);
+            if (rejected) {
+                createNotice(user.id, refusedNotice(film?.id ?? null, existing.title, existing.admin_note || DEFAULT_REJECT_REASON));
+            }
+            return { requestId: existing.id, joined: true };
+        }
+
+        const requestId = Number(db.prepare(`
+            INSERT INTO film_requests (user_id, tmdb_id, title, poster_url, status)
+            VALUES (?, ?, ?, ?, ?)
+        `).run(user.id, f.tmdbId, f.title, f.posterUrl, film ? 'added' : 'pending').lastInsertRowid);
+        db.prepare('INSERT INTO film_request_users (request_id, user_id) VALUES (?, ?)').run(requestId, user.id);
+        return { requestId, joined: !!film };
+    })();
+}
+
+export interface MyRequest {
+    id: number;
+    tmdbId: number;
+    title: string;
+    posterUrl: string | null;
+    state: RequestState;
+    filmId: number | null;
+    reason: string | null;
+    requestedAt: string;
+}
+
+/** « Mes commandes » : les plus récentes d'abord ; disponibles et refusées disparaissent 30 jours après l'avis. */
+export function getMyRequests(userId: number): MyRequest[] {
+    const rows = db.prepare(`
+        SELECT * FROM (
+            SELECT r.id, r.tmdb_id AS tmdbId, r.title, r.poster_url AS posterUrl, ${STATE_SQL} AS state,
+                   f.id AS filmId, CASE WHEN r.status = 'rejected' THEN r.admin_note END AS reason,
+                   u.created_at AS requestedAt, u.notified_at AS notifiedAt, u.id AS rowId
+            FROM film_request_users u
+            JOIN film_requests r ON r.id = u.request_id
+            LEFT JOIN films f ON f.tmdb_id = r.tmdb_id
+            WHERE u.user_id = ?
+        )
+        WHERE state IN ('en-attente', 'en-preparation')
+           OR notifiedAt IS NULL
+           OR notifiedAt >= datetime('now', '-${CLOSED_VISIBLE_DAYS} days')
+        ORDER BY requestedAt DESC, rowId DESC
+    `).all(userId) as (MyRequest & { notifiedAt: string | null; rowId: number })[];
+    return rows.map(({ id, tmdbId, title, posterUrl, state, filmId, reason, requestedAt }) =>
+        ({ id, tmdbId, title, posterUrl, state, filmId, reason, requestedAt }));
+}
+
+export interface AdminRequest {
+    id: number;
+    tmdbId: number;
+    title: string;
+    posterUrl: string | null;
+    status: string;
+    requesters: number;
+    firstAt: string;
+}
+
+/** File de l'administrateur : en attente et acceptées d'abord, puis les autres ; les plus anciennes d'abord. */
+export function getAdminRequests(): AdminRequest[] {
+    return db.prepare(`
+        SELECT r.id, r.tmdb_id AS tmdbId, r.title, r.poster_url AS posterUrl, r.status,
+               (SELECT COUNT(*) FROM film_request_users u WHERE u.request_id = r.id) AS requesters,
+               r.created_at AS firstAt
+        FROM film_requests r
+        ORDER BY CASE WHEN r.status IN ('pending', 'approved') THEN 0 ELSE 1 END, r.created_at ASC, r.id ASC
+    `).all() as AdminRequest[];
+}
+
+/**
+ * Accepter = ajouter le film au catalogue s'il n'y est pas, puis lancer son téléchargement, pour tous les demandeurs.
+ * Un téléchargement qui ne part pas (Radarr injoignable) laisse le film ajouté et la commande `added` : son erreur est
+ * rendue pour être dite à l'écran, pas levée. Personne n'est prévenu ici : le film n'est pas encore louable
+ * (`notifyRequestersOfFilm` le fera quand il deviendra visible).
+ */
+export async function acceptRequest(requestId: number): Promise<{ filmId: number; downloadError: string | null }> {
+    const request = db.prepare('SELECT tmdb_id FROM film_requests WHERE id = ?').get(requestId) as
+        { tmdb_id: number } | undefined;
+    if (!request) throw new Error('Demande introuvable');
+
+    const filmId = filmByTmdb(request.tmdb_id)?.id ?? (await addFilmFromTmdb(request.tmdb_id)).id;
+    db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(requestId);
+
+    let downloadError: string | null = null;
+    try {
+        await triggerDownload(filmId);
+    } catch (err) {
+        downloadError = err instanceof Error ? err.message : String(err);
+    }
+    return { filmId, downloadError };
+}
+
+/**
+ * Refuser, pour tous les demandeurs : même raison pour tous (par défaut si absente), un avis à chacun de ceux qui n'ont
+ * pas encore été prévenus. Rend le nombre de demandeurs prévenus.
+ */
+export function rejectRequest(requestId: number, reason: string | null): number {
+    const note = reason?.trim() || DEFAULT_REJECT_REASON;
+    return db.transaction(() => {
+        const request = db.prepare('SELECT tmdb_id, title FROM film_requests WHERE id = ?').get(requestId) as
+            { tmdb_id: number; title: string } | undefined;
+        if (!request) throw new Error('Demande introuvable');
+        db.prepare("UPDATE film_requests SET status = 'rejected', admin_note = ? WHERE id = ?").run(note, requestId);
+
+        const filmId = filmByTmdb(request.tmdb_id)?.id ?? null;
+        const pending = db.prepare('SELECT id, user_id FROM film_request_users WHERE request_id = ? AND notified_at IS NULL')
+            .all(requestId) as { id: number; user_id: number }[];
+        const markNotified = db.prepare('UPDATE film_request_users SET notified_at = CURRENT_TIMESTAMP WHERE id = ?');
+        for (const row of pending) {
+            createNotice(row.user_id, refusedNotice(filmId, request.title, note));
+            markNotified.run(row.id);
+        }
+        return pending.length;
+    })();
+}
+
+/**
+ * Prévenir les demandeurs d'un film qui vient de devenir visible : à appeler partout où `is_available` passe à 1 (fin
+ * de `processFilm`, admin). Cherche par `tmdb_id`, quel que soit le chemin d'entrée du film ; seuls les demandeurs
+ * jamais prévenus d'une commande non refusée reçoivent l'avis, puis « prévenu le » est rempli : un retraitement ne
+ * renvoie rien. Un film absent ou pas visible ne prévient personne. Rend le nombre de demandeurs prévenus.
+ */
+export function notifyRequestersOfFilm(filmId: number): number {
+    return db.transaction(() => {
+        const film = db.prepare('SELECT tmdb_id, title, is_available FROM films WHERE id = ?').get(filmId) as
+            { tmdb_id: number; title: string; is_available: number } | undefined;
+        if (!film?.is_available) return 0;
+
+        const pending = db.prepare(`
+            SELECT u.id, u.user_id
+            FROM film_request_users u
+            JOIN film_requests r ON r.id = u.request_id
+            WHERE r.tmdb_id = ? AND r.status != 'rejected' AND u.notified_at IS NULL
+        `).all(film.tmdb_id) as { id: number; user_id: number }[];
+        const markNotified = db.prepare('UPDATE film_request_users SET notified_at = CURRENT_TIMESTAMP WHERE id = ?');
+        for (const row of pending) {
+            createNotice(row.user_id, arrivedNotice(filmId, film.title));
+            markNotified.run(row.id);
+        }
+        return pending.length;
+    })();
+}
+
+// --- Fonctions d'avant la livraison 2, gardées pour le Minitel, la télé et `/admin` ---
+
+/** Minitel : délègue à `requestFilm` (l'administrateur n'est pas connu ici, traité comme un visiteur). */
 export function createFilmRequest(
     userId: number,
     tmdbId: number,
     title: string,
     posterUrl: string | null
 ): FilmRequest {
-    const existingFilm = db.prepare('SELECT id FROM films WHERE tmdb_id = ?').get(tmdbId);
-    if (existingFilm) {
-        throw new Error('Ce film est déjà dans le catalogue');
-    }
-
-    const existingRequest = db.prepare('SELECT * FROM film_requests WHERE tmdb_id = ?').get(tmdbId);
-    if (existingRequest) {
-        throw new Error('Ce film a déjà été demandé');
-    }
-
-    db.prepare(`
-        INSERT INTO film_requests (user_id, tmdb_id, title, poster_url)
-        VALUES (?, ?, ?, ?)
-    `).run(userId, tmdbId, title, posterUrl);
-
-    return db.prepare('SELECT * FROM film_requests WHERE tmdb_id = ?').get(tmdbId) as FilmRequest;
+    const { requestId } = requestFilm({ id: userId, is_admin: false }, { tmdbId, title, posterUrl });
+    return db.prepare('SELECT * FROM film_requests WHERE id = ?').get(requestId) as FilmRequest;
 }
 
 export function getFilmRequests(status?: string): FilmRequestWithUser[] {
@@ -56,11 +293,13 @@ export function getFilmRequests(status?: string): FilmRequestWithUser[] {
     return db.prepare(query).all() as FilmRequestWithUser[];
 }
 
+/** Les commandes dont ce compte est demandeur, premier ou non. */
 export function getUserRequests(userId: number): FilmRequest[] {
     return db.prepare(`
-        SELECT * FROM film_requests
-        WHERE user_id = ?
-        ORDER BY created_at DESC
+        SELECT r.* FROM film_requests r
+        JOIN film_request_users u ON u.request_id = r.id
+        WHERE u.user_id = ?
+        ORDER BY u.created_at DESC, u.id DESC
     `).all(userId) as FilmRequest[];
 }
 

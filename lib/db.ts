@@ -188,6 +188,54 @@ try {
   console.error("[db] migration des exemplaires (user_version 1) en échec :", e);
 }
 
+/**
+ * Plusieurs demandeurs par film commandé (spec 2026-11-30-borne-commandes-reservations, § 5.2, lib/requests.ts).
+ * `film_requests` garde une ligne par film ; `film_request_users` liste ses demandeurs, le premier compris. La table
+ * est créée à chaque démarrage (base neuve comme ancienne) ; l'inscription des demandes existantes est UNIQUE, guidée
+ * par PRAGMA user_version : « prévenu le » est déjà rempli pour les demandes refusées et celles dont le film est
+ * disponible, pour qu'aucun ancien demandeur ne reçoive d'avis parasite. Exportée pour être rejouée par les tests sur
+ * une base d'avant la livraison 2.
+ */
+export function migrateFilmRequestUsers(database: Database.Database): void {
+  try {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS film_request_users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        request_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        notified_at DATETIME,
+        FOREIGN KEY (request_id) REFERENCES film_requests(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        UNIQUE(request_id, user_id)
+      )
+    `);
+    database.exec(
+      "CREATE INDEX IF NOT EXISTS idx_film_request_users_user ON film_request_users(user_id)",
+    );
+    const version = database.pragma("user_version", { simple: true }) as number;
+    // Seulement après la migration 1 : si elle a échoué, la sauter ici la perdrait pour toujours (elle est rejouée au
+    // démarrage suivant, puis celle-ci).
+    if (version === 1) {
+      database.transaction(() => {
+        database.prepare(`
+          INSERT OR IGNORE INTO film_request_users (request_id, user_id, created_at, notified_at)
+          SELECT r.id, r.user_id, r.created_at,
+                 CASE WHEN r.status = 'rejected'
+                        OR EXISTS (SELECT 1 FROM films f WHERE f.tmdb_id = r.tmdb_id AND f.is_available = 1)
+                      THEN r.created_at END
+          FROM film_requests r
+        `).run();
+        database.pragma("user_version = 2");
+      })();
+    }
+  } catch (e) {
+    console.error("[db] migration des demandeurs de commandes (user_version 2) en échec :", e);
+  }
+}
+
+migrateFilmRequestUsers(db);
+
 // Return requests table
 try {
   db.exec(`
