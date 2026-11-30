@@ -10,6 +10,8 @@ import { MY_ORDERS_TEXTS, myOrderLine } from './kiosk-orders-logic';
 import { accountHistoryRows, creditsLabel, dayLabel, rentalRows, reviewStateFor, type KioskReviewState } from './kiosk-logic';
 import type { KioskNoticeSpec } from './KioskNotice';
 import { KioskAdmin } from './KioskAdmin';
+import { KioskWatchlistSection } from './KioskWatchlistSection';
+import type { Watchlist } from './useWatchlist';
 import { ADMIN_TEXTS } from './kiosk-admin-logic';
 import adminStyles from './KioskAdmin.module.css';
 import orderStyles from './KioskOrder.module.css';
@@ -35,6 +37,8 @@ interface KioskAccountProps {
   adminOpen: boolean;
   onAdminOpen: (open: boolean) => void;
   onWatch: (filmId: number) => void;
+  /** La liste « À voir plus tard » de la borne (un seul `useWatchlist`, dans KioskView). */
+  watchlist: Watchlist;
   onReview: (filmId: number) => void;
   /** Le retour en cours (bouton « Retour… ») et la demande de rendre : le parcours est celui de `useKioskReturn`. */
   returningId: number | null;
@@ -86,7 +90,7 @@ function ReviewLine({ state, onWrite }: { state: KioskReviewState; onWrite: () =
   return <span className={styles.kAccountReason}>{state.reason}</span>;
 }
 
-export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
+export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, watchlist, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
   const authUser = useStore((state) => state.authUser);
   const rentals = useStore((state) => state.rentals);
   const history = useStore((state) => state.rentalHistory);
@@ -364,6 +368,8 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
             );
           })}
         </div>
+
+        <KioskWatchlistSection watchlist={watchlist} onOpenFilm={onOpenFilm} onNotice={onNotice} />
 
         <button type="button" className={`${styles.kNoticeBtn} ${styles.kAccountLogout}`} onClick={onLogout}>
           Se déconnecter

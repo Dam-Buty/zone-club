@@ -1481,9 +1481,40 @@ test('MA LISTE: le texte puis l\'étoile dessinée ; connexion demandée ; l\'ap
 
 test('MA LISTE: le hook lit la liste à chaque changement de compte, la vide à la déconnexion, un appel à la fois par film', () => {
   const hook = KIOSK('useWatchlist.ts');
-  assert.match(hook, /export function useWatchlist\(\{ isAuthenticated, userId \}/);
+  assert.match(hook, /export function useWatchlist\(\{ isAuthenticated, userId(, onRequestAuth)? \}/);
   assert.match(hook, /\}, \[isAuthenticated, userId\]\);/, 'relu à chaque changement de compte');
   assert.match(hook, /setIds\(new Set\(\)\)/, 'vidé');
   assert.match(hook, /const pending = inflight\.current\.get\(filmId\);\s*if \(pending\) return pending;/, 'un seul appel à la fois par film');
   assert.match(hook, /mergeWatchIds\(/, 'la lecture garde les bascules arrivées après son départ');
+});
+
+// ===== Livraison 3, tâche 3 : « À voir plus tard » dans « Mon compte » + corrections de la relecture de la tâche 2 =====
+test('À voir plus tard: la section suit « Mes commandes », relit à l\'ouverture, passe par le proxy d\'affiches et ouvre la fiche', () => {
+  const acc = KIOSK('KioskAccount.tsx');
+  assert.ok(acc.indexOf('<KioskWatchlistSection') > acc.indexOf('MY_ORDERS_TEXTS.titre'), 'après « Mes commandes »');
+  assert.match(acc, /<KioskWatchlistSection watchlist=\{watchlist\} onOpenFilm=\{onOpenFilm\}/, 'même rappel que « Mes commandes »');
+  const sec = KIOSK('KioskWatchlistSection.tsx');
+  assert.match(sec, /void refresh\(\);/, 'ouvrir le compte relit la liste de l\'ardoise');
+  assert.match(sec, /let alive = true;[\s\S]*alive = false;/, 'garde de démontage');
+  assert.match(sec, /extractTmdbPath\(item\.posterUrl\)/, 'jaquette par le proxy, jamais l\'URL TMDB');
+  assert.ok(!/<img/.test(sec), 'aucune image brute');
+  assert.match(sec, /watchRow\(item\)/);
+  assert.match(sec, /WATCH_TEXTS\.erreurListe/);
+  assert.match(sec, /WATCH_TEXTS\.vide/);
+  assert.match(sec, /onClick=\{\(\) => onOpenFilm\(item\.filmId\)\}/);
+  assert.ok(!/\bdisabled[={]/.test(sec), 'jamais d\'attribut disabled');
+  assert.match(KIOSK('KioskView.tsx'), /<KioskAccount[\s\S]*?watchlist=\{watchlist\}/, 'branchée dans la borne');
+  assert.match(KIOSK('KioskWatchlist.module.css'), /\.kWatchRemove\.kWatchRemove \{[^}]*min-height: max\(48px/, '« Retirer » : 48 px au moins');
+});
+
+test('À voir plus tard: un 401 sur la bascule redemande la connexion puis repart', () => {
+  const hook = KIOSK('useWatchlist.ts');
+  assert.match(hook, /isSessionExpired\(error\) && requestAuthRef\.current/);
+  assert.match(hook, /requestAuthRef\.current\(\(\) => void toggleRef\.current\?\.\(filmId\)\);\s*return 'login';/);
+  assert.match(KIOSK('KioskView.tsx'), /useWatchlist\(\{ isAuthenticated, userId: authUser\?\.id \?\? null, onRequestAuth: requestAuth \}\)/);
+});
+
+test('MA LISTE: les commentaires de l\'étoile citent le rendu validé, plus « 10 % plus haute »', () => {
+  assert.ok(!KIOSK('KioskWatchStar.tsx').includes('10 %'));
+  assert.ok(!KIOSK('KioskWatchlist.module.css').includes('10 %'));
 });

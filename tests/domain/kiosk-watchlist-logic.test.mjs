@@ -59,3 +59,17 @@ test('MA LISTE: là où la place suffisait, l\'ardoise ne bouge pas', () => {
     assert.ok(Math.abs(L.metaGap - (1.7 + Math.max(0, L.cardH - 80) / 6)) < 1e-9, `${q} px par cqw : écart d'avant`);
   }
 });
+
+// Livraison 3, tâche 3 : la section « À voir plus tard » de « Mon compte ».
+test('Mon compte: une ligne disponible s\'ouvre, une ligne retirée du catalogue est grisée avec son étiquette', () => {
+  assert.deepEqual(W.watchRow({ available: true }), { opens: true, tag: null });
+  assert.deepEqual(W.watchRow({ available: false }), { opens: false, tag: 'Plus disponible' });
+});
+
+test('Session expirée: seul un 401 est reconnu', () => {
+  assert.equal(W.isSessionExpired({ status: 401 }), true);
+  assert.equal(W.isSessionExpired(Object.assign(new Error('x'), { status: 401 })), true);
+  assert.equal(W.isSessionExpired({ status: 500 }), false);
+  assert.equal(W.isSessionExpired(new Error('réseau')), false);
+  assert.equal(W.isSessionExpired(null), false);
+});

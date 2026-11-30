@@ -46,3 +46,13 @@ export function mergeWatchIds(serverIds: readonly number[], overrides: Iterable<
   }
   return ids;
 }
+
+/** Ce que la section de « Mon compte » fait d'une ligne : s'ouvre-t-elle, et quelle étiquette porte-t-elle. */
+export function watchRow(item: { available: boolean }): { opens: boolean; tag: string | null } {
+  return item.available ? { opens: true, tag: null } : { opens: false, tag: WATCH_TEXTS.plusDispo };
+}
+
+/** La session a expiré (le serveur répond 401) : la borne redemande la connexion au lieu d'annoncer un échec. */
+export function isSessionExpired(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 401;
+}

@@ -82,8 +82,7 @@
   border-radius: 0.6cqw;
 }
 
-/* L'étoile : 10 % plus haute que le texte de l'étiquette (1,36 em, comme sur le rendu validé : 15 px sur le
-   Pixel 9a), en contour hors de la liste, pleine dedans. */
+/* L'étoile : la taille du rendu validé par Rusmir (15 px sur un téléphone de 412 px, 1,36 em), en contour hors de la liste, pleine dedans. */
 .kStar {
   flex: none;
   height: 1.36em;
@@ -129,4 +128,39 @@
   .kWatch[aria-busy="true"] .kStar {
     animation: kWatchFade 1.6s ease-in-out infinite alternate;
   }
+}
+
+/* « À voir plus tard » dans « Mon compte » : une ligne = la zone d'ouverture (jaquette, titre, année) puis « Retirer ».
+   Le reste de la ligne reprend les classes des panneaux (KioskPanels.module.css). */
+.kWatchOpen {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 3cqw;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Film qui n'est plus au catalogue : grisé, rien à ouvrir. */
+.kWatchGone {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.kWatchTag {
+  font-weight: 700;
+  color: #f0641e;
+}
+
+/* Classe doublée : elle l'emporte sur `.kNoticeBtn` d'un autre module quel que soit l'ordre des feuilles. */
+.kWatchRemove.kWatchRemove {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.2cqw;
 }

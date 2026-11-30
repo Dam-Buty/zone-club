@@ -751,7 +751,7 @@ export function KioskView() {
     then?.();
   }, [pendingAction]);
   // « MA LISTE ☆ » sur l'ardoise du parcours et de la fiche (livraison 3) : la liste « À voir plus tard » du compte.
-  const watchlist = useWatchlist({ isAuthenticated, userId: authUser?.id ?? null });
+  const watchlist = useWatchlist({ isAuthenticated, userId: authUser?.id ?? null, onRequestAuth: requestAuth });
   const watchStar = (film: Film) => <KioskWatchStar film={film} watchlist={watchlist} isAuthenticated={isAuthenticated} onRequestAuth={requestAuth} onNotice={setNotice} />;
   const openAccount = () => {
     if (authVisible) return;
@@ -1082,6 +1082,7 @@ export function KioskView() {
                       adminOpen={adminOpen}
                       onAdminOpen={setAdminOpen}
                       onWatch={watch}
+                      watchlist={watchlist}
                       onReview={(filmId) => setReviewFilmId(filmId)}
                       returningId={returningId}
                       onAskReturn={askReturn}
