@@ -104,10 +104,12 @@ test('MES COMMANDES: titre, texte vide et erreur de chargement, mot pour mot', (
 });
 
 test('MES COMMANDES: « Voir la fiche » a sa propre classe, 48 px au moins', () => {
-  const css = readFileSync(new URL('../../src/components/kiosk/KioskPanels.module.css', import.meta.url), 'utf8');
-  const rule = css.match(/\.kNoticeBtn\.kOrderSee\s*\{([^}]*)\}/);
-  assert.ok(rule, 'règle .kNoticeBtn.kOrderSee');
+  // Dans la feuille de la commande (KioskPanels ne porte aucune classe kOrder*, kiosk-wiring le vérifie).
+  const css = readFileSync(new URL('../../src/components/kiosk/KioskOrder.module.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.kOrderSee\.kOrderSee\s*\{([^}]*)\}/);
+  assert.ok(rule, 'règle .kOrderSee.kOrderSee');
   assert.match(rule[1], /min-height:\s*max\(48px,/);
   const tsx = readFileSync(new URL('../../src/components/kiosk/KioskAccount.tsx', import.meta.url), 'utf8');
-  assert.ok(tsx.includes('styles.kOrderSee'), 'le bouton utilise kOrderSee');
+  assert.ok(tsx.includes('orderStyles.kOrderSee'), 'le bouton utilise kOrderSee');
+  assert.ok(tsx.includes("import orderStyles from './KioskOrder.module.css';"), 'KioskAccount importe la feuille de la commande');
 });

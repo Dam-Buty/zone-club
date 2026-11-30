@@ -9,6 +9,10 @@ import { bonusButtonLabel, bonusLine, bonusLineText, canRewind, rewindBusyText }
 import { MY_ORDERS_TEXTS, myOrderLine } from './kiosk-orders-logic';
 import { accountHistoryRows, creditsLabel, dayLabel, rentalRows, reviewStateFor, type KioskReviewState } from './kiosk-logic';
 import type { KioskNoticeSpec } from './KioskNotice';
+import { KioskAdmin } from './KioskAdmin';
+import { ADMIN_TEXTS } from './kiosk-admin-logic';
+import adminStyles from './KioskAdmin.module.css';
+import orderStyles from './KioskOrder.module.css';
 import styles from './KioskPanels.module.css';
 
 // « Mon compte » : ouvert par « Compte » à tout moment, sans avoir à louer d'abord
@@ -24,6 +28,12 @@ interface KioskAccountProps {
    */
   prefOpen: boolean;
   onPrefOpen: (open: boolean) => void;
+  /**
+   * La page « Administration » remplace elle aussi le contenu de l'écran, pour un compte administrateur seulement. La
+   * borne tient cet état (`kioskBackAction`, « close-admin ») et le referme quand le compte perd ses droits.
+   */
+  adminOpen: boolean;
+  onAdminOpen: (open: boolean) => void;
   onWatch: (filmId: number) => void;
   onReview: (filmId: number) => void;
   /** Le retour en cours (bouton « Retour… ») et la demande de rendre : le parcours est celui de `useKioskReturn`. */
@@ -76,7 +86,7 @@ function ReviewLine({ state, onWrite }: { state: KioskReviewState; onWrite: () =
   return <span className={styles.kAccountReason}>{state.reason}</span>;
 }
 
-export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
+export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
   const authUser = useStore((state) => state.authUser);
   const rentals = useStore((state) => state.rentals);
   const history = useStore((state) => state.rentalHistory);
@@ -169,6 +179,10 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
   const past = useMemo(() => accountHistoryRows(history, reviewed, eligibility), [history, reviewed, eligibility]);
   const filmById = useMemo(() => new Map(films.map((f) => [f.id, f])), [films]);
 
+  if (adminOpen && authUser?.is_admin) {
+    return <KioskAdmin onBack={() => onAdminOpen(false)} />;
+  }
+
   if (prefOpen) {
     return (
       <div className={styles.kSearchPane}>
@@ -233,6 +247,11 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
           ) : versionPref === null ? 'Automatique' : versionName(versionPref)}
         </span>
       </button>
+      {authUser?.is_admin && (
+        <button type="button" className={`${styles.kPrefLine} ${adminStyles.kAdminLine}`} onClick={() => onAdminOpen(true)}>
+          <span>{ADMIN_TEXTS.ligne}</span>
+        </button>
+      )}
 
       <div className={styles.kSearchResults}>
         <h3 className={styles.kAccountSection}>En cours</h3>
@@ -331,7 +350,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
                 </span>
                 {line.voir && order.filmId !== null && (
                   <span className={styles.kRentalActions}>
-                    <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${styles.kOrderSee}`} onClick={() => onOpenFilm(order.filmId as number)}>
+                    <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${orderStyles.kOrderSee}`} onClick={() => onOpenFilm(order.filmId as number)}>
                       Voir la fiche
                     </button>
                   </span>

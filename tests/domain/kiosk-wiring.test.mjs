@@ -1278,3 +1278,60 @@ test('COMMANDE BORNE: « Voir la fiche » n\'ouvre jamais la fiche d\'un autre f
   assert.match(hook, /loadFilmsFromApi\(\)\.then\(settle, settle\)/, 'rechargement en échec : le message, pas la fiche');
   assert.ok(hook.includes('ORDER_FILM_PENDING'), 'le message quand le film manque encore');
 });
+
+// ===== Livraison 2, tâche 6 : la page « Administration », ouverte depuis « Mon compte » =====
+test('ADMIN BORNE: la ligne « Administration » n\'existe que pour un compte administrateur', () => {
+  const src = KIOSK('KioskAccount.tsx');
+  const line = src.indexOf('{ADMIN_TEXTS.ligne}');
+  assert.ok(line > 0, 'la ligne est dans « Mon compte »');
+  assert.equal(src.indexOf('{ADMIN_TEXTS.ligne}', line + 1), -1, 'une seule ligne');
+  // La ligne est rendue derrière la garde, et la garde ne couvre qu'elle.
+  const guard = src.lastIndexOf('{authUser?.is_admin && (', line);
+  assert.ok(guard > 0 && line - guard < 400, 'la ligne est derrière authUser?.is_admin');
+  assert.doesNotMatch(src.slice(guard, line), /\n\s*\)\}/, 'la garde n\'est pas refermée avant la ligne');
+  assert.ok(/adminOpen: boolean;/.test(src) && /onAdminOpen: \(open: boolean\) => void;/.test(src), 'la page ouverte est tenue par la borne (geste retour)');
+  assert.match(src, /onClick=\{\(\) => onAdminOpen\(true\)\}/, 'la ligne ouvre la page');
+  // La page elle-même n'est rendue qu'à un administrateur, même si l'état est resté ouvert.
+  assert.match(src, /if \(adminOpen && authUser\?\.is_admin\) \{\s*return <KioskAdmin onBack=\{\(\) => onAdminOpen\(false\)\} \/>;/, 'la page remplace le compte, pour un administrateur seulement');
+  // Sous la version préférée, hors de la zone qui défile.
+  assert.ok(line > src.indexOf('styles.kPrefLine') && line < src.indexOf('styles.kSearchResults'), 'sous « Version préférée »');
+});
+
+test('ADMIN BORNE: la borne tient la page ouverte, le geste la ferme avant le compte, déconnexion ou droits perdus la ferment', () => {
+  const view = KIOSK('KioskView.tsx');
+  assert.match(view, /const \[adminOpen, setAdminOpen\] = useState\(false\);/);
+  const back = view.slice(view.indexOf('const action = kioskBackAction({'), view.indexOf('});', view.indexOf('const action = kioskBackAction({')));
+  assert.match(back, /adminOpen: accountOpen && adminOpen && !!authUser\?\.is_admin/, 'kioskBackAction sait que la page est ouverte');
+  assert.match(view, /action === 'close-admin'\) setAdminOpen\(false\)/, '« close-admin » referme la page, le compte reste');
+  const account = view.slice(view.indexOf('<KioskAccount'), view.indexOf('/>', view.indexOf('<KioskAccount')));
+  assert.ok(account.includes('adminOpen={adminOpen}') && account.includes('onAdminOpen={setAdminOpen}'), 'la borne passe l\'état de la page à « Mon compte »');
+  assert.match(view, /if \(!accountOpen \|\| !authUser\?\.is_admin\) setAdminOpen\(false\);/, 'compte fermé, déconnexion ou droits perdus : la page se ferme');
+});
+
+test('ADMIN BORNE: la page — onglets, tableau de bord par /api/admin/stats, demandes', () => {
+  const page = KIOSK('KioskAdmin.tsx');
+  assert.ok(page.includes('ADMIN_TABS'), 'les onglets suivent la table testée');
+  assert.ok(page.includes('role="tablist"') && page.includes('aria-selected='), 'des onglets accessibles');
+  assert.ok(page.includes('api.admin.getStats()'), 'le tableau de bord lit /api/admin/stats');
+  assert.ok(page.includes('adminStatsRows('), 'ses lignes suivent la table testée');
+  assert.ok(page.includes('<KioskAdminRequests'), 'l\'onglet « Demandes »');
+  const req = KIOSK('KioskAdminRequests.tsx');
+  for (const call of ['api.admin.getRequests()', 'api.admin.acceptRequest(', 'api.admin.rejectRequest(', 'api.admin.downloadFilm(']) {
+    assert.ok(req.includes(call), `${call} appelé`);
+  }
+  for (const fn of ['sortAdminRequests(', 'adminRequestStatus(', 'acceptOutcome(', 'rejectReasonError(', 'rejectOutcome(', 'adminFailure(', 'reasonCounter(', 'requestersLabel(', 'firstRequestLabel(']) {
+    assert.ok(req.includes(fn), `${fn} utilisé`);
+  }
+  assert.match(req, /<textarea[\s\S]{0,400}maxLength=\{REJECT_REASON_MAX\}/, 'la raison : un champ de 300 caractères au plus');
+  assert.match(req, /busyRef\.current/, 'un appui pendant une action est ignoré');
+  assert.match(req, /fetchMe\(\)/, 'droits perdus : le compte se relit, et la page se ferme');
+  for (const [name, src] of [['KioskAdmin.tsx', page], ['KioskAdminRequests.tsx', req]]) {
+    assert.ok(!/\bdisabled\b/.test(src), `${name} : aucun disabled`);
+    assert.ok(src.includes("import adminStyles from './KioskAdmin.module.css';"), `${name} : la feuille de l'administration`);
+  }
+  const css = KIOSK('KioskAdmin.module.css');
+  for (const cls of ['kAdminTab', 'kAdminBtn', 'kAdminLine']) {
+    assert.match(css, new RegExp(`\\.${cls}\\.${cls} \\{[^}]*min-height: max\\(48px,`), `${cls} : 48 px au moins`);
+  }
+  assert.ok(!KIOSK('KioskPanels.module.css').includes('kAdmin'), 'les classes de l\'administration vivent dans leur propre feuille');
+});

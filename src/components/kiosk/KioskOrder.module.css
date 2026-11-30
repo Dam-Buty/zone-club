@@ -1,5 +1,5 @@
 /* Borne de location — commander un film absent (KioskOrder, et son entrée dans KioskSearch). Le reste de l'écran
-   reprend les classes des panneaux (KioskPanels.module.css) ; seules les trois classes propres à la commande vivent ici.
+   reprend les classes des panneaux (KioskPanels.module.css) ; seules les classes propres à la commande vivent ici.
 
    Ces classes se posent à côté de `.kNoticeBtn` de KioskPanels, un autre module : l'ordre de chargement des deux
    feuilles n'est pas garanti, d'où la classe doublée, qui l'emporte sur `.kNoticeBtn` quel que soit cet ordre. */
@@ -30,4 +30,12 @@
   font-weight: 700;
   line-height: 1.15;
   color: #6fe39a;
+}
+
+/* « Voir la fiche » d'une commande arrivée (« Mes commandes ») : 48 px au moins (kRentalWatch, 44 px, reste celui de
+   « Regarder »). */
+.kOrderSee.kOrderSee {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.4cqw;
 }

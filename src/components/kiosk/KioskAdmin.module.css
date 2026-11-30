@@ -1,0 +1,141 @@
+/* Borne de location — la page « Administration » (KioskAdmin, KioskAdminRequests) et sa ligne dans « Mon compte ».
+   Le reste de l'écran reprend les classes des panneaux (KioskPanels.module.css) ; seules les classes propres à
+   l'administration vivent ici (KioskPanels approche son budget de 1000 lignes).
+
+   Plusieurs de ces classes se posent à côté d'une classe de KioskPanels (`.kNoticeBtn`, `.kPrefLine`), un autre module :
+   l'ordre de chargement des deux feuilles n'est pas garanti, d'où la classe doublée, qui l'emporte quel que soit cet ordre. */
+
+/* « Administration › » dans « Mon compte » : la ligne de « Version préférée », 48 px au moins, flèche dessinée. */
+.kAdminLine.kAdminLine {
+  min-height: max(48px, 12cqw);
+}
+
+.kAdminLine::after {
+  content: "";
+  flex: none;
+  margin-left: auto;
+  width: 2cqw;
+  height: 3cqw;
+  background: #ffb347;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+/* Les onglets : une rangée de boutons qui se partagent la largeur, l'onglet ouvert en clair. */
+.kAdminTabs {
+  flex: none;
+  display: flex;
+  gap: 1.4cqw;
+  margin-top: 3cqw;
+}
+
+.kAdminTab.kAdminTab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: max(48px, 11cqw);
+  padding: 0.8cqw 1cqw;
+  font-size: 3.8cqw;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #e3f1ff;
+  text-shadow: var(--k-text-shadow);
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.8) 0%, rgba(2, 12, 50, 0.8) 100%);
+}
+
+.kAdminTabOn.kAdminTabOn {
+  color: #e4501d;
+  text-shadow: none;
+  background: linear-gradient(180deg, #fbfdff 0%, #eef2f6 55%, #dde4ea 100%);
+}
+
+/* Tableau de bord : une ligne par chiffre, le nom à gauche, le chiffre à droite. */
+.kAdminStat {
+  display: flex;
+  align-items: baseline;
+  gap: 3cqw;
+  margin-bottom: 1.4cqw;
+  padding: 2.4cqw 3cqw;
+  font-size: 4.9cqw;
+  font-weight: 700;
+  color: #e3f1ff;
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.8) 0%, rgba(2, 12, 50, 0.8) 100%);
+}
+
+.kAdminStatValue {
+  margin-left: auto;
+  font-size: 6cqw;
+  font-weight: 800;
+  color: #ffb347;
+  white-space: nowrap;
+}
+
+/* « Demandes en attente » quand il y en a : une pastille orange autour du chiffre. */
+.kAdminStatHot {
+  min-width: 9cqw;
+  padding: 0 2cqw;
+  text-align: center;
+  color: #fff;
+  border-radius: 99cqw;
+  background: var(--k-skin-orange);
+}
+
+/* Les boutons d'une demande (Accepter, Refuser, Confirmer le refus, Relancer) : 48 px au moins. */
+.kAdminBtn.kAdminBtn {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.2cqw;
+  line-height: 1.1;
+}
+
+/* Le champ « Raison du refus », sous la carte de la demande. */
+.kAdminRefuse {
+  margin: -0.4cqw 0 2.4cqw;
+  padding: 1cqw 3cqw 3cqw;
+  border: 0.4cqw solid var(--k-frame);
+  border-top: 0;
+  border-radius: 0 0 var(--k-radius) var(--k-radius);
+  background: rgba(2, 12, 50, 0.8);
+}
+
+.kAdminReason.kAdminReason {
+  height: auto;
+  min-height: 26cqw;
+  padding: 2cqw 3cqw;
+  resize: none;
+  line-height: 1.3;
+}
+
+.kAdminCounter {
+  margin-top: 1cqw;
+  text-align: right;
+  font-size: 3.8cqw;
+  color: #bfe3ff;
+}
+
+.kAdminActions {
+  display: flex;
+  gap: 2cqw;
+  margin-top: 2.4cqw;
+}
+
+.kAdminActions > button {
+  flex: 1 1 0;
+}
+
+/* Ce que dit l'écran après une action : vert si elle a abouti, orange sinon. */
+.kAdminMsg {
+  font-family: var(--k-font-text);
+  font-size: 4cqw;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #6fe39a;
+}
+
+.kAdminMsgErr {
+  color: #ffb347;
+}

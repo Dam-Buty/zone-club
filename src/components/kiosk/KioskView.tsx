@@ -343,6 +343,8 @@ export function KioskView() {
   const [accountOpen, setAccountOpen] = useState(false);
   // La liste « Version préférée », ouverte depuis « Mon compte » à la place de son contenu.
   const [prefOpen, setPrefOpen] = useState(false);
+  // La page « Administration », ouverte depuis « Mon compte » à la place de son contenu (comptes administrateurs).
+  const [adminOpen, setAdminOpen] = useState(false);
   // Film dont la critique s'écrit (formulaire de la tâche 6 du plan « Mon compte »).
   const [reviewFilmId, setReviewFilmId] = useState<number | null>(null);
   const onRenting = useCallback((filmId: number | null) => {
@@ -758,6 +760,10 @@ export function KioskView() {
       requestAuth(() => setAccountOpen(true));
     }
   }, [accountOpen, isAuthenticated, requestAuth]);
+  // Compte fermé, déconnexion ou droits perdus (relecture du compte) : la page « Administration » se ferme.
+  useEffect(() => {
+    if (!accountOpen || !authUser?.is_admin) setAdminOpen(false);
+  }, [accountOpen, authUser?.is_admin]);
 
   // ----- « Location terminée » / « Vous êtes déconnecté » (refonte du Cast, spec 2026-11-18, § 5.2 bis) -----
   // La location du film qui passait sur la TV a disparu (échéance, retour), ou le compte s'est déconnecté (la location
@@ -832,6 +838,7 @@ export function KioskView() {
       accountOpen,
       reviewOpen: reviewFilmId !== null,
       prefOpen: accountOpen && prefOpen,
+      adminOpen: accountOpen && adminOpen && !!authUser?.is_admin,
       noticeClosable: catalog !== 'unavailable',
       authOpen,
       phrasePending: pendingPhrase !== null,
@@ -852,6 +859,7 @@ export function KioskView() {
     else if (action === 'close-ready') closeReady();
     else if (action === 'close-review') setReviewFilmId(null);
     else if (action === 'close-pref') setPrefOpen(false);
+    else if (action === 'close-admin') setAdminOpen(false);
     else if (action === 'close-account') setAccountOpen(false);
     else if (action === 'cancel-auth') cancelAuth();
     else if (action === 'close-trailer') setDetailTab('resume');
@@ -1056,6 +1064,8 @@ export function KioskView() {
                       films={catalogue}
                       prefOpen={prefOpen}
                       onPrefOpen={setPrefOpen}
+                      adminOpen={adminOpen}
+                      onAdminOpen={setAdminOpen}
                       onWatch={watch}
                       onReview={(filmId) => setReviewFilmId(filmId)}
                       returningId={returningId}

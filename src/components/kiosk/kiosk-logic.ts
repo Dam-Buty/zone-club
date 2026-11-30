@@ -499,6 +499,7 @@ export type KioskBackAction =
   | 'close-ready'
   | 'close-review'
   | 'close-pref'
+  | 'close-admin'
   | 'close-account'
   | 'cancel-auth'
   | 'close-trailer'
@@ -541,6 +542,8 @@ export function kioskBackAction(s: {
   reviewOpen?: boolean;
   /** La liste « Version préférée » remplace le contenu de « Mon compte » : le geste ramène au compte. */
   prefOpen?: boolean;
+  /** La page « Administration » remplace le contenu de « Mon compte » : le geste ramène au compte. */
+  adminOpen?: boolean;
   /** L'écran « Commander un film », ouvert depuis la recherche : le geste ramène à la recherche. */
   orderOpen?: boolean;
 }): KioskBackAction {
@@ -553,6 +556,7 @@ export function kioskBackAction(s: {
   if (s.readyOpen) return 'close-ready';
   if (s.reviewOpen) return 'close-review';
   if (s.prefOpen) return 'close-pref';
+  if (s.adminOpen) return 'close-admin';
   if (s.accountOpen) return 'close-account';
   if (s.phrasePending) return 'none';
   if (s.authOpen) return 'cancel-auth';
