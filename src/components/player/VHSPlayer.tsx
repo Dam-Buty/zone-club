@@ -93,10 +93,6 @@ export function VHSPlayer() {
   // « Regarder sur TV » alors qu'un autre film passe sur la TV : la question « Remplacer … ? » est posée.
   const [confirmReplace, setConfirmReplace] = useState(false);
 
-  // Rien ne lit cet état ; l'abonnement aux notifications vit dans src/utils/push-client.ts.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- non branché
-  const [pushPromptDismissed, setPushPromptDismissed] = useState(false);
-
   // Overlay auto-hide (4s inactivity)
   const [overlayVisible, setOverlayVisible] = useState(true);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

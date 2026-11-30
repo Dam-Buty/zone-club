@@ -439,7 +439,8 @@ function App() {
   }, [currentScene, startCast]);
   // Filet de sécurité : entrer dans la boutique ouvre la vanne des préchargements de
   // l'intérieur, au cas où l'on arriverait ici sans être passé par la devanture (lien
-  // « castEnded » d'une notification). Idempotent.
+  // « castEnded »). Ce lien est gardé tel quel, mais le serveur ne le produit plus depuis le
+  // retrait des notifications (30/11/2026). Idempotent.
   useEffect(() => {
     if (currentScene === 'interior') releaseInteriorPreload();
   }, [currentScene]);
@@ -509,7 +510,7 @@ function App() {
     if (!webgpuSupported && currentScene === 'interior') setScene('exterior');
   }, [webgpuSupported, currentScene, setScene]);
 
-  // ===== Deep link: ?castEnded=filmId (from push notification) =====
+  // ===== Deep link: ?castEnded=filmId (lien gardé, plus produit par le serveur depuis le retrait des notifications le 30/11/2026) =====
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const castEndedFilmId = params.get('castEnded');
