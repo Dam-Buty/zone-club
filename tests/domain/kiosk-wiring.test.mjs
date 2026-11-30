@@ -1286,7 +1286,7 @@ test('ADMIN BORNE: la ligne « Administration » n\'existe que pour un compte ad
   assert.ok(line > 0, 'la ligne est dans « Mon compte »');
   assert.equal(src.indexOf('{ADMIN_TEXTS.ligne}', line + 1), -1, 'une seule ligne');
   // La ligne est rendue derrière la garde, et la garde ne couvre qu'elle.
-  const guard = src.lastIndexOf('{authUser?.is_admin && (', line);
+  const guard = src.lastIndexOf('{!!authUser?.is_admin && (', line);
   assert.ok(guard > 0 && line - guard < 400, 'la ligne est derrière authUser?.is_admin');
   assert.doesNotMatch(src.slice(guard, line), /\n\s*\)\}/, 'la garde n\'est pas refermée avant la ligne');
   assert.ok(/adminOpen: boolean;/.test(src) && /onAdminOpen: \(open: boolean\) => void;/.test(src), 'la page ouverte est tenue par la borne (geste retour)');
@@ -1493,7 +1493,7 @@ test('MA LISTE: le hook lit la liste à chaque changement de compte, la vide à 
 test('À voir plus tard: la section suit « Mes commandes », relit à l\'ouverture, passe par le proxy d\'affiches et ouvre la fiche', () => {
   const acc = KIOSK('KioskAccount.tsx');
   assert.ok(acc.indexOf('<KioskWatchlistSection') > acc.indexOf('MY_ORDERS_TEXTS.titre'), 'après « Mes commandes »');
-  assert.match(acc, /<KioskWatchlistSection watchlist=\{watchlist\} onOpenFilm=\{onOpenFilm\}/, 'même rappel que « Mes commandes »');
+  assert.match(acc, /<KioskWatchlistSection key=\{authUser\?\.id \?\? 0\} watchlist=\{watchlist\} onOpenFilm=\{onOpenFilm\}/, 'même rappel que « Mes commandes »');
   const sec = KIOSK('KioskWatchlistSection.tsx');
   assert.match(sec, /void refresh\(\)\.then\(/, 'une seule lecture à l\'ouverture, qui sert l\'ardoise et la section');
   assert.ok(!sec.includes('watchApi') && !/\.toggle\(/.test(sec), 'plus de seconde lecture ni de re-toggle');
