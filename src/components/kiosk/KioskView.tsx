@@ -43,6 +43,7 @@ import {
   lcdPitchInDevicePixels,
   phoneLayout,
   phoneLayoutVars,
+  QUIT_CONFIRM,
   readyLaunchStep,
   readyVersionRow,
   castEndNotice,
@@ -591,6 +592,13 @@ export function KioskView() {
   // « quitter » est la SEULE sortie de la borne (avec ses deux relais : « Quitter » du message
   // « Catalogue indisponible » et de l'invitation à redresser le téléphone).
   const quit = useCallback(() => setScene('exterior'), [setScene]);
+  // Le « Quitter » du haut demande d'abord confirmation (« Rester » ferme le message ; le geste retour aussi).
+  const askQuit = useCallback(() => setNotice({
+    title: QUIT_CONFIRM.title,
+    body: QUIT_CONFIRM.body,
+    primary: { label: QUIT_CONFIRM.confirm, onPress: quit },
+    secondary: { label: QUIT_CONFIRM.stay, onPress: () => setNotice(null) },
+  }), [quit]);
 
   // ----- Catalogue : jamais un écran vide -----
   const catalogue = useMemo(() => allFilms(films), [films]);
@@ -993,7 +1001,7 @@ export function KioskView() {
                         </>
                       )}
                     </button>
-                    <button type="button" className={`${styles.kNavBtn} ${quitHint ? styles.kNavHint : ''}`} onClick={quit}>
+                    <button type="button" className={`${styles.kNavBtn} ${quitHint ? styles.kNavHint : ''}`} onClick={askQuit}>
                       Quitter
                       <svg className={styles.kNavTri} viewBox="0 0 9 12" aria-hidden="true">
                         <path d="M8 1 1 6l7 5z" />

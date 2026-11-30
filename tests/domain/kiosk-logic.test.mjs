@@ -871,3 +871,18 @@ test('BORNE: un refus du serveur n\'est jamais revérifié', async () => {
   assert.equal(res.message, 'Crédits insuffisants');
   assert.equal(appels, 0, 'le serveur a répondu : sa réponse fait foi');
 });
+
+// Rusmir, 30/11/2026 : « le bouton quitter devrait demander une confirmation ».
+test('BORNE: « Quitter » du haut demande confirmation (textes exacts), les autres sorties restent directes', () => {
+  assert.deepEqual(K.QUIT_CONFIRM, {
+    title: 'Quitter la borne ?',
+    body: 'Vous revenez devant le vidéoclub. Vos locations et vos commandes restent dans votre compte.',
+    confirm: 'Quitter',
+    stay: 'Rester',
+  });
+  const view = readText(path.join(process.cwd(), 'src/components/kiosk/KioskView.tsx'));
+  const navBtn = view.slice(view.indexOf('kNavHint : \'\'}`}'), view.indexOf('Quitter', view.indexOf('kNavHint : \'\'}`}')));
+  assert.ok(navBtn.includes('onClick={askQuit}'), 'le bouton du haut ouvre la confirmation');
+  assert.ok(!navBtn.includes('onClick={quit}'), 'le bouton du haut n\'appelle plus quit directement');
+  assert.ok(view.includes('onQuit={quit}'), 'accueil et « tournez le téléphone » quittent toujours directement');
+});

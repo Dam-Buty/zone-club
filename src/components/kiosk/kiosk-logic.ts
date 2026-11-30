@@ -945,3 +945,15 @@ export function steppedScroll(from: number, to: number, durationMs: number, fps:
     return Math.round(from + (to - from) * (1 - (1 - t) ** 3));
   });
 }
+
+/**
+ * Le « Quitter » de la barre du haut demande d'abord confirmation (Rusmir, 30/11/2026). Les autres
+ * sorties (accueil, « tournez le téléphone », boutons déjà présents dans des messages) sont des choix
+ * explicites et restent directes.
+ */
+export const QUIT_CONFIRM = {
+  title: 'Quitter la borne ?',
+  body: 'Vous revenez devant le vidéoclub. Vos locations et vos commandes restent dans votre compte.',
+  confirm: 'Quitter',
+  stay: 'Rester',
+} as const;
