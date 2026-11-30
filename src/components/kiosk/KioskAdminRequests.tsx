@@ -7,6 +7,7 @@ import {
   acceptOutcome,
   adminFailure,
   adminRequestStatus,
+  applyDecision,
   clampReason,
   firstRequestLabel,
   reasonCounter,
@@ -94,7 +95,12 @@ export function KioskAdminRequests() {
     void run(
       row.id,
       'accept',
-      async () => ({ ...acceptOutcome(await api.admin.acceptRequest(row.id)), ok: true }),
+      async () => {
+        const res = await api.admin.acceptRequest(row.id);
+        // La carte change tout de suite (plus d'Accepter / Refuser) ; la relecture suit.
+        if (alive.current) setRows((list) => list && applyDecision(list, row.id, { status: 'added' }));
+        return acceptOutcome(res);
+      },
       (text) => ({ text, ok: false, retryFilmId: null }),
     );
 
@@ -105,9 +111,9 @@ export function KioskAdminRequests() {
       'retry',
       async () => {
         await api.admin.downloadFilm(filmId);
-        return { ...acceptOutcome({ filmId, downloadError: null }), ok: true };
+        return acceptOutcome({ filmId, downloadError: null });
       },
-      (text) => ({ ...acceptOutcome({ filmId, downloadError: text }), ok: false }),
+      (text) => acceptOutcome({ filmId, downloadError: text }),
     );
 
   const openRefuse = (id: number) => {
@@ -126,8 +132,12 @@ export function KioskAdminRequests() {
       id,
       'reject',
       async () => {
-        const { notified } = await api.admin.rejectRequest(id, reason.trim());
-        if (alive.current) setRefusing(null);
+        const note = reason.trim();
+        const { notified } = await api.admin.rejectRequest(id, note);
+        if (alive.current) {
+          setRefusing(null);
+          setRows((list) => list && applyDecision(list, id, { status: 'rejected', admin_note: note }));
+        }
         return { text: rejectOutcome(notified), ok: true, retryFilmId: null };
       },
       // Le champ reste ouvert avec son texte : rien n'est à retaper.

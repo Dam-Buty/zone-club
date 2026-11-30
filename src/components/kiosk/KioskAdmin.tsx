@@ -35,15 +35,12 @@ function AdminDashboard() {
   if (!stats) return <p className={styles.kSearchHint}>{ADMIN_TEXTS.chargement}</p>;
   return (
     <div role="list">
-      {adminStatsRows(stats).map((row) => {
-        const hot = row.label === 'Demandes en attente' && stats.pendingRequests > 0;
-        return (
-          <div key={row.label} role="listitem" className={adminStyles.kAdminStat}>
-            <span>{row.label}</span>
-            <span className={`${adminStyles.kAdminStatValue} ${hot ? adminStyles.kAdminStatHot : ''}`}>{row.value}</span>
-          </div>
-        );
-      })}
+      {adminStatsRows(stats).map((row) => (
+        <div key={row.label} role="listitem" className={adminStyles.kAdminStat}>
+          <span>{row.label}</span>
+          <span className={`${adminStyles.kAdminStatValue} ${row.hot ? adminStyles.kAdminStatHot : ''}`}>{row.value}</span>
+        </div>
+      ))}
     </div>
   );
 }

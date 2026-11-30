@@ -30,11 +30,13 @@ test('ADMIN BORNE: les textes, mot pour mot', () => {
 test('ADMIN BORNE: tableau de bord — Membres, Films disponibles (x / y), Locations en cours, Demandes en attente', () => {
   const stats = { totalUsers: 12, totalFilms: 300, availableFilms: 280, activeRentals: 7, pendingRequests: 3 };
   assert.deepEqual(A.adminStatsRows(stats), [
-    { label: 'Membres', value: '12' },
-    { label: 'Films disponibles', value: '280 / 300' },
-    { label: 'Locations en cours', value: '7' },
-    { label: 'Demandes en attente', value: '3' },
+    { label: 'Membres', value: '12', hot: false },
+    { label: 'Films disponibles', value: '280 / 300', hot: false },
+    { label: 'Locations en cours', value: '7', hot: false },
+    { label: 'Demandes en attente', value: '3', hot: true },
   ]);
+  // La pastille ne vaut que pour des demandes en attente, et seulement s'il y en a.
+  assert.deepEqual(A.adminStatsRows({ ...stats, pendingRequests: 0 }).map((r) => r.hot), [false, false, false, false]);
 });
 
 test('ADMIN BORNE: demandes triées — en attente, puis acceptées, puis les autres ; plus anciennes d\'abord', () => {
@@ -72,11 +74,25 @@ test('ADMIN BORNE: nombre de demandeurs et date de la première demande', () => 
 });
 
 test('ADMIN BORNE: accepter — téléchargement lancé, ou parti en échec avec la relance', () => {
-  assert.deepEqual(A.acceptOutcome({ filmId: 4, downloadError: null }), { text: 'Ajouté au catalogue, téléchargement lancé.', retryFilmId: null });
+  assert.deepEqual(A.acceptOutcome({ filmId: 4, downloadError: null }), { text: 'Ajouté au catalogue, téléchargement lancé.', ok: true, retryFilmId: null });
+  // Téléchargement pas parti : un échec (orange, role="alert"), avec la relance.
   assert.deepEqual(A.acceptOutcome({ filmId: 4, downloadError: 'Radarr injoignable' }), {
     text: 'Ajouté au catalogue, mais le téléchargement n\'est pas parti : Radarr injoignable',
+    ok: false,
     retryFilmId: 4,
   });
+});
+
+test('ADMIN BORNE: une décision réussie met la carte à jour sur place, sans attendre la relecture', () => {
+  const rows = [row({ id: 1 }), row({ id: 2, status: 'approved' })];
+  const added = A.applyDecision(rows, 1, { status: 'added' });
+  assert.equal(added[0].status, 'added');
+  assert.equal(A.adminRequestStatus(added[0]).decide, false, 'Accepter / Refuser disparaissent');
+  assert.equal(added[1], rows[1], 'les autres cartes ne bougent pas');
+  assert.equal(rows[0].status, 'pending', 'la liste reçue n\'est pas modifiée');
+  const refused = A.applyDecision(rows, 2, { status: 'rejected', admin_note: 'Pas de VF' });
+  assert.deepEqual(A.adminRequestStatus(refused[1]), { label: 'Refusée', reason: 'Pas de VF', decide: false });
+  assert.deepEqual(A.applyDecision(rows, 9, { status: 'added' }), rows, 'carte inconnue : rien ne change');
 });
 
 test('ADMIN BORNE: refuser — raison obligatoire, 300 caractères au plus, compteur', () => {

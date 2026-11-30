@@ -37,15 +37,18 @@ export const ADMIN_TABS: readonly { id: AdminTab; label: string }[] = [
   { id: 'ajouter', label: 'Ajouter' },
 ];
 
-/** Le tableau de bord : quatre lignes, dans l'ordre de la spec (§ 7.2). */
+/**
+ * Le tableau de bord : quatre lignes, dans l'ordre de la spec (§ 7.2). `hot` : la pastille orange, sur les demandes en
+ * attente quand il y en a.
+ */
 export function adminStatsRows(
   s: Pick<AdminStats, 'totalUsers' | 'totalFilms' | 'availableFilms' | 'activeRentals' | 'pendingRequests'>,
-): { label: string; value: string }[] {
+): { label: string; value: string; hot: boolean }[] {
   return [
-    { label: 'Membres', value: String(s.totalUsers) },
-    { label: 'Films disponibles', value: `${s.availableFilms} / ${s.totalFilms}` },
-    { label: 'Locations en cours', value: String(s.activeRentals) },
-    { label: 'Demandes en attente', value: String(s.pendingRequests) },
+    { label: 'Membres', value: String(s.totalUsers), hot: false },
+    { label: 'Films disponibles', value: `${s.availableFilms} / ${s.totalFilms}`, hot: false },
+    { label: 'Locations en cours', value: String(s.activeRentals), hot: false },
+    { label: 'Demandes en attente', value: String(s.pendingRequests), hot: s.pendingRequests > 0 },
   ];
 }
 
@@ -93,10 +96,29 @@ export function firstRequestLabel(firstAt: string, timeZone?: string): string | 
   return `Première demande le ${new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone })}`;
 }
 
-/** Ce que dit l'écran après « Accepter » (ou une relance réussie) ; un téléchargement en échec offre sa relance. */
-export function acceptOutcome(res: { filmId: number; downloadError: string | null }): { text: string; retryFilmId: number | null } {
-  if (res.downloadError === null) return { text: ADMIN_TEXTS.accepte, retryFilmId: null };
-  return { text: ADMIN_TEXTS.accepteSansTelechargement.replace('{erreur}', () => res.downloadError as string), retryFilmId: res.filmId };
+/**
+ * Ce que dit l'écran après « Accepter » ou une relance. `ok` : vert (role="status") ; un téléchargement pas parti est un
+ * échec (orange, role="alert") et offre sa relance.
+ */
+export function acceptOutcome(res: { filmId: number; downloadError: string | null }): { text: string; ok: boolean; retryFilmId: number | null } {
+  if (res.downloadError === null) return { text: ADMIN_TEXTS.accepte, ok: true, retryFilmId: null };
+  return {
+    text: ADMIN_TEXTS.accepteSansTelechargement.replace('{erreur}', () => res.downloadError as string),
+    ok: false,
+    retryFilmId: res.filmId,
+  };
+}
+
+/**
+ * Une décision réussie appliquée à sa carte tout de suite (Accepter / Refuser disparaissent), avant que la relecture de
+ * la liste n'arrive. Rend une copie ; une carte inconnue ne change rien.
+ */
+export function applyDecision<T extends Pick<ApiAdminRequest, 'id' | 'status' | 'admin_note'>>(
+  rows: readonly T[],
+  id: number,
+  decision: { status: 'added' } | { status: 'rejected'; admin_note: string },
+): T[] {
+  return rows.map((r) => (r.id === id ? { ...r, ...decision } : r));
 }
 
 /** La raison d'un refus : obligatoire dans la borne, 300 caractères au plus (la route coupe au même endroit). */

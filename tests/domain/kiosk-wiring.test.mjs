@@ -1319,6 +1319,11 @@ test('ADMIN BORNE: la page — onglets, tableau de bord par /api/admin/stats, de
   for (const call of ['api.admin.getRequests()', 'api.admin.acceptRequest(', 'api.admin.rejectRequest(', 'api.admin.downloadFilm(']) {
     assert.ok(req.includes(call), `${call} appelé`);
   }
+  assert.ok(!page.includes("row.label === 'Demandes en attente'"), 'la pastille ne dépend pas du libellé');
+  assert.ok(page.includes('row.hot'), 'la pastille suit adminStatsRows');
+  assert.doesNotMatch(req, /\.\.\.acceptOutcome\([^)]*\)\), ok: true/, 'ok vient de acceptOutcome, jamais forcé à vrai');
+  assert.match(req, /setRows\(\(list\) => list && applyDecision\(list, row\.id, \{ status: 'added' \}\)\)/, 'accepter : la carte change sur place');
+  assert.match(req, /setRows\(\(list\) => list && applyDecision\(list, id, \{ status: 'rejected', admin_note: [^}]+\}\)\)/, 'refuser : la carte change sur place');
   for (const fn of ['sortAdminRequests(', 'adminRequestStatus(', 'acceptOutcome(', 'rejectReasonError(', 'rejectOutcome(', 'adminFailure(', 'reasonCounter(', 'requestersLabel(', 'firstRequestLabel(']) {
     assert.ok(req.includes(fn), `${fn} utilisé`);
   }
