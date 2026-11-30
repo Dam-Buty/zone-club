@@ -16,7 +16,7 @@ test('LIEN FILM: sceneAtLoad mène à la borne', () => {
 
 test("LIEN FILM: App nettoie l'adresse, un numéro invalide ne pose rien", () => {
   const app = lire('src/App.tsx');
-  assert.match(app, /film: new URLSearchParams\(window\.location\.search\)\.has\('film'\)/);
+  assert.match(app, /film: loadParams\.current\?\.has\('film'\)/);
   assert.match(app, /searchParams\.delete\('film'\)/);
   const i = app.indexOf("searchParams.delete('film')");
   const bloc = app.slice(i, i + 600);
@@ -39,4 +39,12 @@ test('LIEN FILM: KioskView ouvre la fiche puis remet kioskOpenFilmId à null', (
   assert.match(h, /setKioskOpenFilmId\(null\)/);
   assert.match(h, /onOpen\(/);
   assert.match(h, /ready/);
+});
+
+test('LIEN FILM: sceneAtLoad et l\'effet film lisent la même adresse, capturée une fois (StrictMode)', () => {
+  const app = lire('src/App.tsx');
+  assert.match(app, /loadParams = useRef<URLSearchParams \| null>\(null\)/);
+  assert.match(app, /castEnded: loadParams\.current\?\.has\('castEnded'\)/);
+  assert.match(app, /raw = loadParams\.current\?\.get\('film'\)/);
+  assert.doesNotMatch(app, /URLSearchParams\(window\.location\.search\)\.(has|get)\('film'\)/);
 });

@@ -488,6 +488,10 @@ function App() {
   const fetchMe = useStore(state => state.fetchMe);
   const fetchBoardNotes = useStore(state => state.fetchBoardNotes);
   const openPlayer = useStore(state => state.openPlayer);
+  // L'adresse d'arrivée, lue UNE fois par chargement de page : les effets qui suivent nettoient l'adresse, et
+  // StrictMode (dev) les rejoue — une relecture donnerait alors un autre résultat à la seconde passe.
+  const loadParams = useRef<URLSearchParams | null>(null);
+  if (loadParams.current === null && typeof window !== 'undefined') loadParams.current = new URLSearchParams(window.location.search);
   const setKioskOpenFilmId = useStore(state => state.setKioskOpenFilmId);
   useEffect(() => {
     fetchMe();
@@ -501,8 +505,8 @@ function App() {
     const persisted = useStore.getState().currentScene;
     const scene = sceneAtLoad({
       persisted,
-      castEnded: new URLSearchParams(window.location.search).has('castEnded'),
-      film: new URLSearchParams(window.location.search).has('film'),
+      castEnded: loadParams.current?.has('castEnded') ?? false,
+      film: loadParams.current?.has('film') ?? false,
       wasDiscarded: (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true,
     });
     if (scene !== persisted) setScene(scene);
@@ -541,7 +545,7 @@ function App() {
   // `id` est l'identifiant interne (films.id), celui de la borne. Un numéro invalide : l'adresse est
   // seulement nettoyée, la borne ne s'ouvre pas sur un film (sceneAtLoad l'a pourtant menée à la borne).
   useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get('film');
+    const raw = loadParams.current?.get('film') ?? null;
     if (raw === null) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('film');
