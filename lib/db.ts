@@ -369,4 +369,27 @@ try {
   `);
 } catch { /* idempotent: column/index already exists */ }
 
+// Réservations d'un film loué (spec 2026-11-30-borne-commandes-reservations, § 8, lib/reservations.ts) : une file par
+// film, servie dans l'ordre. Une seule réservation `en-file`/`tenue` par compte et par film, contrôlée par `reserve`
+// sous transaction (les lignes finies restent, pour l'historique).
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS reservations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      film_id INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      state TEXT NOT NULL DEFAULT 'en-file'
+        CHECK (state IN ('en-file', 'tenue', 'utilisee', 'tombee', 'annulee')),
+      held_until DATETIME,
+      notified_at DATETIME,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (film_id) REFERENCES films(id) ON DELETE CASCADE
+    )
+  `);
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_reservations_film_state ON reservations(film_id, state)",
+  );
+} catch { /* idempotent: column/index already exists */ }
+
 export default db;
