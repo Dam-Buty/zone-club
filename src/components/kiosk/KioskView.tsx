@@ -53,6 +53,7 @@ import { followView, viewingAngle, type EyeDirection } from './viewing-angle';
 import states from './KioskStates.module.css';
 import { useFilmTap, useLiftHold, useRentalEnd, useWaitingBonus } from './kiosk-hooks';
 import { useOpenFilmFromLink } from './useOpenFilmFromLink';
+import { useArrivalNotices } from './useArrivalNotices';
 import styles from './KioskView.module.css';
 
 // La vidéo de distribution, écrite par tools/devanture-borne/distribution_sorties.py, et ce qui l'accompagne
@@ -768,11 +769,19 @@ export function KioskView() {
       : notice ?? rentalOverNotice;
 
   // La proposition de rendre un film vu, une fois par ouverture de la borne, quand rien d'autre n'est ouvert.
-  useReturnPrompt({
-    active: !welcome && isAuthenticated && !isPlayerOpen && overlay === null && !busy && reviewFilmId === null && !authVisible,
+  const atRest = !welcome && isAuthenticated && !isPlayerOpen && overlay === null && !busy && reviewFilmId === null && !authVisible;
+  const { settled: returnSettled } = useReturnPrompt({
+    active: atRest,
     startReturn,
     onAsk: returnFilm.want,
     onNotice: setNotice,
+    films: catalogue,
+  });
+  // Les avis de l'arrivée (commande arrivée, film réservé revenu) : après la proposition, quand aucun message n'est ouvert.
+  useArrivalNotices({
+    active: atRest && returnSettled && notice === null,
+    onNotice: setNotice,
+    onOpenFilm: (film) => { setSelectedId(film.id); setMode('browse'); openDetail(); },
     films: catalogue,
   });
 

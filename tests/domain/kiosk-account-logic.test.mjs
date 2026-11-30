@@ -159,3 +159,27 @@ test('NOTIFICATIONS: les boutons et les messages de retour', () => {
   assert.equal(K.NOTIF_MESSAGES.testFailed, "L'essai n'est pas parti. Réessayez dans un instant.");
   assert.equal(K.NOTIF_MESSAGES.enableFailed, "L'activation n'a pas abouti. Réessayez.");
 });
+
+// ----- L'avis à l'arrivée (spec 2026-11-30, § 4) -----
+const avis = (o = {}) => ({ id: 1, kind: 'commande_disponible', filmId: 7, title: 'Alien est arrivé', body: 'Il est au catalogue.', createdAt: '2026-11-30 10:00:00', ...o });
+
+test('AVIS BORNE: essai', () => {
+  assert.deepEqual(K.noticeView(avis({ kind: 'essai', filmId: null }), false), {
+    title: "Notification d'essai",
+    body: 'Elle est bien arrivée. Cet avis ne s\'affiche qu\'une fois.',
+    primary: 'fermer',
+    secondary: false,
+  });
+  // Même avec un film au catalogue, l'essai n'a qu'un bouton.
+  assert.equal(K.noticeView(avis({ kind: 'essai', filmId: 7 }), true).secondary, false);
+});
+
+test('AVIS BORNE: film au catalogue → Voir la fiche / Plus tard', () => {
+  assert.deepEqual(K.noticeView(avis(), true), { title: 'Alien est arrivé', body: 'Il est au catalogue.', primary: 'voir', secondary: true });
+  assert.deepEqual(K.NOTICE_LABELS, { voir: 'Voir la fiche', later: 'Plus tard', fermer: 'Fermer' });
+});
+
+test('AVIS BORNE: film absent → Fermer', () => {
+  assert.deepEqual(K.noticeView(avis(), false), { title: 'Alien est arrivé', body: 'Il est au catalogue.', primary: 'fermer', secondary: false });
+  assert.equal(K.noticeView(avis({ filmId: null }), true).primary, 'fermer');
+});

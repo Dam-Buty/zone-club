@@ -2,6 +2,7 @@
 // magasin ; seul import de valeur : une règle partagée, avec son extension `.ts` (Node la charge telle quelle dans les tests).
 import type { KioskReviewState } from './kiosk-logic.ts';
 import type { PushState } from '../../utils/push-state';
+import type { ApiNotice } from '../../api';
 import { isEarlyReturn } from '../../utils/rental-rules.ts';
 
 /** « 1 crédit », « 3 crédits » — même écriture que `creditsLabel` de kiosk-logic. */
@@ -206,3 +207,19 @@ export const NOTIF_MESSAGES = {
   // Un appui sur « Activer » qui laisse les notifications désactivées : autorisation fermée du doigt, ou serveur qui refuse.
   enableFailed: "L'activation n'a pas abouti. Réessayez.",
 } as const;
+
+// ===== L'avis à l'arrivée (spec 2026-11-30, § 4) =====
+
+export const NOTICE_LABELS = { voir: 'Voir la fiche', later: 'Plus tard', fermer: 'Fermer' } as const;
+
+/**
+ * Ce que la borne montre d'un avis : l'essai a son texte à lui et un seul bouton ; les autres reprennent le titre et
+ * le texte du serveur, avec « Voir la fiche » seulement si le film est au catalogue.
+ */
+export function noticeView(n: ApiNotice, filmInCatalogue: boolean): { title: string; body: string; primary: 'voir' | 'fermer'; secondary: boolean } {
+  if (n.kind === 'essai') {
+    return { title: "Notification d'essai", body: "Elle est bien arrivée. Cet avis ne s'affiche qu'une fois.", primary: 'fermer', secondary: false };
+  }
+  const voir = n.filmId !== null && filmInCatalogue;
+  return { title: n.title, body: n.body, primary: voir ? 'voir' : 'fermer', secondary: voir };
+}
