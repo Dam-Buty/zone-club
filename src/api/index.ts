@@ -491,6 +491,15 @@ export interface MeResponse {
   reviewEligibility?: ApiReviewEligibility[];
 }
 
+export interface ApiNotice {
+  id: number;
+  kind: string;
+  filmId: number | null;
+  title: string;
+  body: string;
+  createdAt: string;
+}
+
 export const me = {
   async get(): Promise<MeResponse> {
     return request('/api/me');
@@ -498,6 +507,20 @@ export const me = {
 
   async getNotifications(): Promise<{ notifications: ApiReturnRequest[] }> {
     return request('/api/me/notifications');
+  },
+
+  // Les avis non vus du compte (commande disponible, réservation prête…) ; la borne les affiche puis les marque vus.
+  async getNotices(): Promise<{ notices: ApiNotice[] }> {
+    return request('/api/me/notices');
+  },
+
+  async markNoticeSeen(id: number): Promise<{ ok: boolean }> {
+    return request(`/api/me/notices/${id}/seen`, { method: 'POST' });
+  },
+
+  // Un avis d'essai (un par minute) : prouve que la notification arrive sur cet appareil.
+  async sendTestNotice(): Promise<{ ok: boolean }> {
+    return request('/api/me/notices/test', { method: 'POST' });
   },
 
   async getWeeklyBonus(): Promise<WeeklyBonusStatus> {
@@ -611,6 +634,13 @@ export const pushSubscribe = {
     return request('/api/push-subscribe', {
       method: 'POST',
       body: JSON.stringify({ subscription }),
+    });
+  },
+
+  async unsubscribe(endpoint: string): Promise<{ ok: boolean }> {
+    return request('/api/push-subscribe', {
+      method: 'DELETE',
+      body: JSON.stringify({ endpoint }),
     });
   },
 };
