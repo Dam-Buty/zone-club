@@ -91,14 +91,34 @@ function holdCount(filmId: number, exceptUserId: number | null): number {
     ).get(filmId, exceptUserId) as { n: number }).n;
 }
 
+/** Réservations `en-file` des autres comptes qui seraient servies avant `userId` (toutes s'il n'est pas en file). */
+function queueAhead(filmId: number, userId: number | null): number {
+    const mine = userId === null ? undefined : db.prepare(
+        "SELECT id, created_at FROM reservations WHERE user_id = ? AND film_id = ? AND state = 'en-file' ORDER BY id DESC LIMIT 1",
+    ).get(userId, filmId) as { id: number; created_at: string } | undefined;
+    if (!mine) {
+        return (db.prepare(
+            "SELECT COUNT(*) AS n FROM reservations WHERE film_id = ? AND state = 'en-file' AND user_id IS NOT ?",
+        ).get(filmId, userId) as { n: number }).n;
+    }
+    return rankOf(filmId, mine) - 1;
+}
+
 /**
  * Exemplaires que `userId` peut louer : stock − locations en cours − tenues valables des autres comptes (la sienne ne
- * le prive pas). Minimum 0 ; 0 pour un film inconnu.
+ * le prive pas), moins — sans rien écrire — les copies libres pour personne que la file servirait avant lui (une
+ * location expirée avant le passage du nettoyage revient au premier de la file, pas au passant). Après `advanceQueue`
+ * ce dernier terme vaut 0 : s'il reste une copie libre pour personne, plus personne n'attend. Minimum 0 ; 0 pour un
+ * film inconnu.
  */
 export function freeCopiesFor(filmId: number, userId: number | null): number {
     const stock = filmStock(filmId);
     if (stock === null) return 0;
-    return Math.max(0, stock - activeRentalCount(filmId) - holdCount(filmId, userId));
+    const rented = activeRentalCount(filmId);
+    const forMe = stock - rented - holdCount(filmId, userId);
+    // Copies libres pour personne (toutes les tenues retirées, la sienne comprise : elle est à lui, pas à la file).
+    const unheld = Math.max(0, stock - rented - holdCount(filmId, null));
+    return Math.max(0, forMe - Math.min(unheld, queueAhead(filmId, userId)));
 }
 
 /**

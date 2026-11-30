@@ -90,6 +90,11 @@ test('RÉSA+LOC: un passant ne loue pas l\'exemplaire d\'une location expirée q
   expire(x, f); // la K7 n'est plus louée, le nettoyage n'est pas encore passé
   const passant = user();
   const before = credits(passant);
+  // La fiche ne la lui montre pas libre (sans rien écrire) ; le premier de la file, si.
+  assert.equal(R.getFilmRentalStatus(f, passant).available_copies, 0);
+  assert.equal(R.getFilmRentalStatus(f, null).is_rented, true);
+  assert.equal(R.getFilmRentalStatus(f, a).available_copies, 1);
+  assert.equal(row(a, f).state, 'en-file', 'le statut n\'écrit rien');
   // rentFilm avance la file d'abord : l'exemplaire va au premier de la file, et le passant est refusé.
   const err = await R.rentFilm(passant, f).then(() => null, (e) => e);
   const held = row(a, f);
@@ -264,10 +269,9 @@ test('RÉSA+LOC: le stock et la visibilité changés par l\'admin servent la fil
   assert.ok(aisle.indexOf('advanceQueue(') > aisle.indexOf('setFilmStock('), 'après setFilmStock');
   assert.ok(aisle.indexOf('advanceQueue(') > aisle.indexOf('setFilmNouveaute('), 'après setFilmNouveaute (qui change le stock)');
   const avail = read('app/api/admin/films/[filmId]/availability/route.ts');
-  const tryBlock = avail.slice(avail.indexOf('try {'), avail.indexOf('} catch'));
-  assert.ok(tryBlock.indexOf('advanceQueue(filmId)') > tryBlock.indexOf('notifyRequestersOfFilm(filmId)'),
-    'advanceQueue juste après notifyRequestersOfFilm, dans le même try');
-  assert.ok(tryBlock.indexOf('notifyRequestersOfFilm(filmId)') !== -1);
+  // Deux try/catch distincts, le second pour la file : un avis des commandes qui échoue ne l'empêche pas.
+  assert.match(avail,
+    /try \{\s*notifyRequestersOfFilm\(filmId\);\s*\} catch \(err\) \{[^}]*\}\s*try \{\s*advanceQueue\(filmId\);\s*\} catch \(err\) \{\s*console\.warn\('\[réservations\] file non avancée'/);
 });
 
 test('RÉSA+LOC: client — reservations.reserve / cancel / list et les champs du statut', () => {

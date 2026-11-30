@@ -356,3 +356,37 @@ test('RÉSA: une tenue échue ne s\'annule plus et ne s\'utilise plus (déjà to
   assert.deepEqual(R.advanceQueue(f), []);
   assert.equal(row(a, f).state, 'tombee');
 });
+
+test('RÉSA: freeCopiesFor compte, sans écrire, la file qui passerait avant le visiteur', () => {
+  // Une copie revenue (location close sans avancement de la file : nettoyage pas encore passé), deux en file.
+  const { f, rentals } = fullyRented();
+  const a = user();
+  const b = user();
+  R.reserve(a, f, false);
+  R.reserve(b, f, false);
+  giveBack(rentals[0]);
+  const passant = user();
+  const states = () => db.prepare('SELECT user_id, state, held_until FROM reservations WHERE film_id = ? ORDER BY id').all(f);
+  const before = states();
+  assert.equal(R.freeCopiesFor(f, passant), 0, 'passant : la file passe avant lui');
+  assert.equal(R.freeCopiesFor(f, null), 0, 'invité : de même');
+  assert.equal(R.freeCopiesFor(f, a), 1, 'le 1er de la file : la copie est pour lui');
+  assert.equal(R.freeCopiesFor(f, b), 0, 'le 2e, une seule copie revenue : rien');
+  assert.deepEqual(states(), before, 'aucune écriture');
+  assert.deepEqual(N.listUnseenNotices(a), []);
+  // Après advanceQueue : mêmes réponses (la tenue de a remplace sa place en tête de file).
+  assert.deepEqual(R.advanceQueue(f), [a]);
+  assert.equal(R.freeCopiesFor(f, passant), 0);
+  assert.equal(R.freeCopiesFor(f, null), 0);
+  assert.equal(R.freeCopiesFor(f, a), 1);
+  assert.equal(R.freeCopiesFor(f, b), 0);
+  // Deux copies revenues sur un film à deux exemplaires, trois en file : les deux premiers ont chacun la leur.
+  const two = fullyRented(2);
+  const [c, d, e] = [user(), user(), user()];
+  for (const u of [c, d, e]) R.reserve(u, two.f, false);
+  two.rentals.forEach(giveBack);
+  assert.deepEqual([c, d, e, null].map((u) => R.freeCopiesFor(two.f, u)), [2, 1, 0, 0],
+    'c : 2 copies − 0 devant ; d : 2 − 1 devant ; e : 2 − 2 devant');
+  R.advanceQueue(two.f);
+  assert.deepEqual([c, d, e, null].map((u) => R.freeCopiesFor(two.f, u)), [1, 1, 0, 0], 'servis : chacun sa tenue');
+});
