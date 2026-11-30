@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { setFilmAvailability } from '@/lib/films';
+import { notifyRequestersOfFilm } from '@/lib/requests';
 import { getUserFromSession } from '@/lib/session';
 
 export async function PATCH(
@@ -19,5 +20,7 @@ export async function PATCH(
     const { available } = await request.json();
 
     setFilmAvailability(filmId, available);
+    // Le film devient visible : ses demandeurs en sont prévenus (une seule fois, voir lib/requests.ts).
+    if (available === true) notifyRequestersOfFilm(filmId);
     return NextResponse.json({ success: true });
 }

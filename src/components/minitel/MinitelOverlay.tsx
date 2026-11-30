@@ -55,8 +55,8 @@ export function MinitelOverlay() {
   // Load existing requested film IDs when entering commander mode
   useEffect(() => {
     if (minitelMode !== 'commander' || !isAuthenticated) return
-    api.filmRequests.getAll()
-      .then((requests) => setRequestedIds(new Set(requests.map((r: { tmdb_id: number }) => r.tmdb_id))))
+    api.filmRequests.mine()
+      .then((requests) => setRequestedIds(new Set(requests.map((r) => r.tmdbId))))
       .catch(() => {})
   }, [minitelMode, isAuthenticated, setRequestedIds])
 
@@ -163,7 +163,7 @@ export function MinitelOverlay() {
       // Arrow nav already skips them, but a stale mouse-hover index could
       // route here — keep the POST guarded.
       if (commanderLocalTmdbIds.has(r.id) || requestedIds.has(r.id)) return
-      api.filmRequests.create({
+      api.filmRequests.order({
         tmdb_id: r.id,
         title: r.title,
         poster_url: r.poster_path ? tmdb.posterUrl(r.poster_path, 'w342') : null,

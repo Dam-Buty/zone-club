@@ -234,10 +234,39 @@ test('COMMANDES: accepter avec un téléchargement en échec rend downloadError 
   assert.equal(statusOf(r), 'added');
   assert.equal(stateOf(a.id, r), 'en-preparation');
   assert.deepEqual(noticesOf(a.id), [], 'accepter ne prévient pas : le film n\'est pas louable');
-  // Accepter une seconde fois (« relancer ») ne recrée pas le film.
-  const again = await Q.acceptRequest(r);
-  assert.equal(again.filmId, film.id);
+  // Une seconde fois : la demande est déjà traitée, rien n'est relancé ni recréé.
+  await assert.rejects(Q.acceptRequest(r), (e) => e instanceof Q.RequestError && e.code === 'not-pending');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM films WHERE tmdb_id = ?').get(m.tmdbId).n, 1);
   await assert.rejects(Q.acceptRequest(999999));
+});
+
+test('COMMANDES: accepter une demande refusée est refusé (not-pending)', async () => {
+  const r = Q.requestFilm(visitor(), movie()).requestId;
+  Q.rejectRequest(r, null);
+  await assert.rejects(Q.acceptRequest(r), (e) => e instanceof Q.RequestError && e.code === 'not-pending');
+  assert.equal(statusOf(r), 'rejected');
+});
+
+test('COMMANDES: accepter un film déjà visible ne relance pas le téléchargement', async () => {
+  const m = movie();
+  const r = Q.requestFilm(visitor(), m).requestId;
+  const filmId = addFilm(m.tmdbId, true); // le film devient visible après la commande
+  const res = await Q.acceptRequest(r);
+  assert.equal(res.filmId, filmId);
+  assert.equal(res.downloadError, null, 'pas de téléchargement tenté (le faux Radarr échouerait)');
+  assert.equal(statusOf(r), 'added');
+});
+
+test('COMMANDES: getFilmRequests ajoute requesters et first_at sans toucher aux champs existants', () => {
+  const m = movie();
+  const r = Q.requestFilm(visitor(), m).requestId;
+  Q.requestFilm(visitor(), m);
+  const row = Q.getFilmRequests().find((x) => x.id === r);
+  assert.equal(row.requesters, 2);
+  assert.equal(typeof row.first_at, 'string');
+  for (const k of ['user_id', 'tmdb_id', 'title', 'poster_url', 'status', 'admin_note', 'created_at', 'username']) {
+    assert.ok(k in row, k);
+  }
 });
 
 test('COMMANDES: file d\'administration — en attente et acceptées d\'abord, plus anciennes d\'abord', () => {
@@ -300,4 +329,20 @@ test('COMMANDES: migration — demandes existantes inscrites, refusées et dispo
   stale.exec(readFileSync(path.join(process.cwd(), 'lib', 'schema.sql'), 'utf-8'));
   migrateFilmRequestUsers(stale);
   assert.equal(stale.pragma('user_version', { simple: true }), 0);
+});
+
+test('COMMANDES: lookupRequests dit catalogue, disponible, commandé, à moi', () => {
+  const a = visitor();
+  const free = movie();
+  const ordered = movie();
+  const inShop = movie();
+  Q.requestFilm(a, ordered);
+  Q.requestFilm(visitor(), free); // commandé par un autre
+  const filmId = addFilm(inShop.tmdbId, true);
+  const none = movie();
+  const res = Q.lookupRequests(a.id, [free.tmdbId, ordered.tmdbId, inShop.tmdbId, none.tmdbId]);
+  assert.deepEqual(res[free.tmdbId], { filmId: null, available: false, requested: true, mine: false });
+  assert.deepEqual(res[ordered.tmdbId], { filmId: null, available: false, requested: true, mine: true });
+  assert.deepEqual(res[inShop.tmdbId], { filmId, available: true, requested: false, mine: false });
+  assert.deepEqual(res[none.tmdbId], { filmId: null, available: false, requested: false, mine: false });
 });

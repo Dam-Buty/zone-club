@@ -20,15 +20,20 @@ export interface FilmRequest {
 
 export interface FilmRequestWithUser extends FilmRequest {
     username: string;
+    /** Nombre de demandeurs de ce film. */
+    requesters: number;
+    /** Date de la première demande (celle de la ligne). */
+    first_at: string;
 }
 
 export type RequestState = 'en-attente' | 'en-preparation' | 'disponible' | 'refusee';
 
-export type RequestErrorCode = 'in-catalogue' | 'limit' | 'already-mine';
+export type RequestErrorCode = 'in-catalogue' | 'limit' | 'already-mine' | 'not-pending';
 
 const REQUEST_ERROR_MESSAGES: Record<RequestErrorCode, string> = {
     'in-catalogue': 'Ce film est déjà dans le catalogue',
     'already-mine': 'Vous avez déjà commandé ce film',
+    'not-pending': 'Cette demande a déjà été traitée.',
     limit: "Vous avez déjà 5 commandes en attente. Attendez qu'une arrive avant d'en passer une autre.",
 };
 
@@ -168,6 +173,29 @@ export function getMyRequests(userId: number): MyRequest[] {
         ({ id, tmdbId, title, posterUrl, state, filmId, reason, requestedAt }));
 }
 
+export interface RequestLookup {
+    filmId: number | null;
+    available: boolean;
+    requested: boolean;
+    mine: boolean;
+}
+
+/**
+ * Pour des films TMDB (résultats d'une recherche) : au catalogue ? visible ? déjà commandé ? par ce compte ? Sert à
+ * griser ou orienter le bouton « Commander » avant l'appui.
+ */
+export function lookupRequests(userId: number, tmdbIds: number[]): Record<number, RequestLookup> {
+    const out: Record<number, RequestLookup> = {};
+    for (const tmdbId of tmdbIds) {
+        const film = filmByTmdb(tmdbId);
+        const request = db.prepare('SELECT id FROM film_requests WHERE tmdb_id = ?').get(tmdbId) as { id: number } | undefined;
+        const mine = !!request && !!db.prepare('SELECT 1 FROM film_request_users WHERE request_id = ? AND user_id = ?')
+            .get(request.id, userId);
+        out[tmdbId] = { filmId: film?.id ?? null, available: !!film?.is_available, requested: !!request, mine };
+    }
+    return out;
+}
+
 export interface AdminRequest {
     id: number;
     tmdbId: number;
@@ -196,12 +224,18 @@ export function getAdminRequests(): AdminRequest[] {
  * (`notifyRequestersOfFilm` le fera quand il deviendra visible).
  */
 export async function acceptRequest(requestId: number): Promise<{ filmId: number; downloadError: string | null }> {
-    const request = db.prepare('SELECT tmdb_id FROM film_requests WHERE id = ?').get(requestId) as
-        { tmdb_id: number } | undefined;
+    const request = db.prepare('SELECT tmdb_id, status FROM film_requests WHERE id = ?').get(requestId) as
+        { tmdb_id: number; status: string } | undefined;
     if (!request) throw new Error('Demande introuvable');
+    // Une demande déjà acceptée, ajoutée ou refusée ne s'accepte plus : un second appui ne relance rien.
+    if (request.status !== 'pending' && request.status !== 'approved') throw new RequestError('not-pending');
 
-    const filmId = filmByTmdb(request.tmdb_id)?.id ?? (await addFilmFromTmdb(request.tmdb_id)).id;
+    const existing = filmByTmdb(request.tmdb_id);
+    const filmId = existing?.id ?? (await addFilmFromTmdb(request.tmdb_id)).id;
     db.prepare("UPDATE film_requests SET status = 'added' WHERE id = ?").run(requestId);
+
+    // Un film déjà visible n'a rien à télécharger.
+    if (existing?.is_available) return { filmId, downloadError: null };
 
     let downloadError: string | null = null;
     try {
@@ -278,7 +312,9 @@ export function createFilmRequest(
 
 export function getFilmRequests(status?: string): FilmRequestWithUser[] {
     let query = `
-        SELECT r.*, u.username
+        SELECT r.*, u.username,
+               (SELECT COUNT(*) FROM film_request_users ru WHERE ru.request_id = r.id) AS requesters,
+               r.created_at AS first_at
         FROM film_requests r
         JOIN users u ON r.user_id = u.id
     `;

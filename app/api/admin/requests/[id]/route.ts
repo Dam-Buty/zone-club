@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { updateRequestStatus } from '@/lib/requests';
-import { addFilmFromTmdb } from '@/lib/films';
-import { db } from '@/lib/db';
+import { acceptRequest, rejectRequest, updateRequestStatus, RequestError } from '@/lib/requests';
 import { getUserFromSession } from '@/lib/session';
+
+const MAX_REASON_LENGTH = 300;
+
+const NOT_PENDING = { code: 'not-pending', error: 'Cette demande a déjà été traitée.' };
 
 export async function PATCH(
     request: NextRequest,
@@ -25,18 +27,37 @@ export async function PATCH(
     }
 
     if (status === 'added') {
-        const filmRequest = db.prepare('SELECT * FROM film_requests WHERE id = ?').get(requestId) as { tmdb_id: number } | undefined;
-        if (!filmRequest) {
-            return NextResponse.json({ error: 'Demande non trouvée' }, { status: 404 });
-        }
-
         try {
-            await addFilmFromTmdb(filmRequest.tmdb_id);
+            return NextResponse.json(await acceptRequest(requestId));
         } catch (err) {
-            return NextResponse.json({ error: (err as Error).message }, { status: 400 });
+            if (err instanceof RequestError && err.code === 'not-pending') {
+                return NextResponse.json(NOT_PENDING, { status: 409 });
+            }
+            const message = err instanceof Error ? err.message : '';
+            if (message === 'Demande introuvable') {
+                return NextResponse.json({ error: 'Demande non trouvée' }, { status: 404 });
+            }
+            // Double appui : l'autre requête a ajouté le film entre-temps (films.tmdb_id est UNIQUE).
+            if (message.includes('UNIQUE')) {
+                return NextResponse.json(NOT_PENDING, { status: 409 });
+            }
+            return NextResponse.json(
+                { error: "TMDB ne répond pas : le film n'a pas été ajouté. Réessayez." },
+                { status: 502 },
+            );
         }
     }
 
+    if (status === 'rejected') {
+        const reason = typeof admin_note === 'string' ? admin_note.slice(0, MAX_REASON_LENGTH) : null;
+        try {
+            return NextResponse.json({ notified: rejectRequest(requestId, reason) });
+        } catch {
+            return NextResponse.json({ error: 'Demande non trouvée' }, { status: 404 });
+        }
+    }
+
+    // `approved` : ancien comportement, pour la télé.
     updateRequestStatus(requestId, status, admin_note);
     return NextResponse.json({ success: true });
 }

@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+// Routes des commandes (livraison 2, tâche 2) : analyse statique, comme notices-routes.test.mjs. Le comportement de
+// lib/requests.ts est couvert par requests.test.mjs.
+
+const root = resolve(import.meta.dirname, '../..');
+const read = (p) => readFileSync(resolve(root, p), 'utf8');
+
+const VISITOR = ['app/api/requests/route.ts', 'app/api/requests/lookup/route.ts'];
+const ADMIN = ['app/api/admin/requests/route.ts', 'app/api/admin/requests/[id]/route.ts'];
+
+test('ROUTES COMMANDES: session lue et 401 côté visiteur', () => {
+  for (const p of VISITOR) {
+    const src = read(p);
+    assert.match(src, /getUserFromSession\(/, `${p} : session non lue`);
+    assert.match(src, /status:\s*401/, `${p} : pas de 401`);
+  }
+});
+
+test('ROUTES COMMANDES: is_admin vérifié et 403 côté administration', () => {
+  for (const p of [...ADMIN, 'app/api/admin/films/[filmId]/availability/route.ts']) {
+    const src = read(p);
+    assert.match(src, /user\?\.is_admin/, `${p} : is_admin non vérifié`);
+    assert.match(src, /status:\s*403/, `${p} : pas de 403`);
+  }
+});
+
+test('ROUTES COMMANDES: POST traduit chaque RequestError en 409 ou 429 avec son code', () => {
+  const src = read('app/api/requests/route.ts');
+  assert.match(src, /requestFilm\(/);
+  assert.match(src, /getMyRequests\(/);
+  assert.match(src, /instanceof RequestError/);
+  assert.match(src, /'in-catalogue'/);
+  assert.match(src, /filmId:\s*err\.filmId/);
+  assert.match(src, /'limit' \? 429 : 409/);
+  assert.match(src, /code:\s*err\.code/);
+});
+
+test('ROUTES COMMANDES: lookup refuse plus de 20 identifiants', () => {
+  const src = read('app/api/requests/lookup/route.ts');
+  assert.match(src, /searchParams\.get\('ids'\)/);
+  assert.match(src, /MAX_LOOKUP_IDS\s*=\s*20/);
+  assert.match(src, /status:\s*400/);
+});
+
+test('ROUTES COMMANDES: PATCH admin — added, rejected (300 caractères), approved gardé pour la télé', () => {
+  const src = read('app/api/admin/requests/[id]/route.ts');
+  assert.match(src, /acceptRequest\(/);
+  assert.match(src, /rejectRequest\(/);
+  assert.match(src, /MAX_REASON_LENGTH\s*=\s*300/);
+  assert.match(src, /slice\(0,\s*MAX_REASON_LENGTH\)/);
+  assert.match(src, /updateRequestStatus\(/);
+  assert.match(src, /status:\s*409/);
+  assert.match(src, /status:\s*502/);
+  assert.match(src, /UNIQUE/);
+  assert.match(src, /TMDB ne répond pas : le film n'a pas été ajouté\. Réessayez\./);
+});
+
+test('ROUTES COMMANDES: la disponibilité ne prévient les demandeurs que pour available === true', () => {
+  const src = read('app/api/admin/films/[filmId]/availability/route.ts');
+  assert.match(src, /available === true/);
+  assert.match(src, /notifyRequestersOfFilm\(filmId\)/);
+  assert.ok(src.indexOf('setFilmAvailability(') < src.indexOf('notifyRequestersOfFilm('), 'prévenir après le changement');
+});
+
+test('ROUTES COMMANDES: le client expose mine, order, lookup, acceptRequest, rejectRequest et le corps des erreurs', () => {
+  const src = read('src/api/index.ts');
+  for (const name of ['mine', 'order', 'lookup', 'acceptRequest', 'rejectRequest']) {
+    assert.match(src, new RegExp(`async ${name}\\(`), `${name} absent`);
+  }
+  assert.match(src, /export interface ApiMyRequest/);
+  assert.match(src, /requesters: number;[^}]*first_at: string;/);
+  assert.match(src, /code\?: string;[^}]*filmId\?: number;/, 'ApiError sans code ni filmId');
+  assert.match(src, /new ApiError\(response\.status, msg, errorData\)/);
+});

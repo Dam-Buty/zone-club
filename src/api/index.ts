@@ -97,10 +97,16 @@ export interface ApiGenre {
 // Error handling
 export class ApiError extends Error {
   status: number;
+  /** Code lisible par la machine (`in-catalogue`, `limit`, `already-mine`, `not-pending`…), quand la route en donne un. */
+  code?: string;
+  /** Film concerné (`in-catalogue` : le film est déjà au catalogue). */
+  filmId?: number;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body?: { code?: unknown; filmId?: unknown } | null) {
     super(message);
     this.status = status;
+    if (typeof body?.code === 'string') this.code = body.code;
+    if (typeof body?.filmId === 'number') this.filmId = body.filmId;
     this.name = 'ApiError';
   }
 }
@@ -145,7 +151,7 @@ async function request<T>(
     // as fallback for compat with any drift.
     const errorData = await response.json().catch(() => null);
     const msg = errorData?.error || errorData?.message || (response.status >= 500 ? SERVER_BROKEN : `Erreur ${response.status}`);
-    throw new ApiError(response.status, msg);
+    throw new ApiError(response.status, msg, errorData);
   }
 
   // Handle empty responses (204)
@@ -314,16 +320,49 @@ export interface ApiFilmRequest {
   created_at: string;
 }
 
+/** État d'une commande tel que la borne le montre (déduit côté serveur, jamais rangé). */
+export type ApiRequestState = 'en-attente' | 'en-preparation' | 'disponible' | 'refusee';
+
+/** Une ligne de « Mes commandes » (`GET /api/requests`). */
+export interface ApiMyRequest {
+  id: number;
+  tmdbId: number;
+  title: string;
+  posterUrl: string | null;
+  state: ApiRequestState;
+  filmId: number | null;
+  reason: string | null;
+  requestedAt: string;
+}
+
+/** Réponse de `GET /api/requests/lookup`, par identifiant TMDB. */
+export interface ApiRequestLookup {
+  filmId: number | null;
+  available: boolean;
+  requested: boolean;
+  mine: boolean;
+}
+
 export const filmRequests = {
-  async getAll(): Promise<ApiFilmRequest[]> {
+  /** « Mes commandes » : les plus récentes d'abord. */
+  async mine(): Promise<ApiMyRequest[]> {
     return request('/api/requests');
   },
 
-  async create(data: FilmRequestData): Promise<{ request: ApiFilmRequest }> {
+  /**
+   * Commander, ou rejoindre la commande d'un autre. Erreurs (`ApiError.code`) : 409 `in-catalogue` (avec `filmId`) ou
+   * `already-mine`, 429 `limit`.
+   */
+  async order(data: FilmRequestData): Promise<{ requestId: number; joined: boolean }> {
     return request('/api/requests', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  },
+
+  /** 20 identifiants TMDB au plus. */
+  async lookup(tmdbIds: number[]): Promise<Record<number, ApiRequestLookup>> {
+    return request(`/api/requests/lookup?ids=${tmdbIds.join(',')}`);
   },
 };
 
@@ -653,7 +692,14 @@ export interface TranscodeStatus {
 
 export interface FilmRequestWithUser extends ApiFilmRequest {
   username: string;
+  /** Nombre de demandeurs de ce film. */
+  requesters: number;
+  /** Date de la première demande. */
+  first_at: string;
 }
+
+/** Ligne de la file d'administration (`GET /api/admin/requests`) : la forme de la télé et de `/admin`, plus les demandeurs. */
+export type ApiAdminRequest = FilmRequestWithUser;
 
 export const admin = {
   async getStats(): Promise<AdminStats> {
@@ -664,7 +710,7 @@ export const admin = {
     return request('/api/films?all=true');
   },
 
-  async getRequests(status?: string): Promise<FilmRequestWithUser[]> {
+  async getRequests(status?: string): Promise<ApiAdminRequest[]> {
     const url = status ? `/api/admin/requests?status=${status}` : '/api/admin/requests';
     return request(url);
   },
@@ -673,6 +719,22 @@ export const admin = {
     await request(`/api/admin/requests/${requestId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status, admin_note: adminNote }),
+    });
+  },
+
+  /** Accepter : ajoute le film et lance son téléchargement. 409 `not-pending` si déjà traitée, 502 si TMDB ne répond pas. */
+  async acceptRequest(requestId: number): Promise<{ filmId: number; downloadError: string | null }> {
+    return request(`/api/admin/requests/${requestId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'added' }),
+    });
+  },
+
+  /** Refuser pour tous les demandeurs ; la raison est coupée à 300 caractères côté serveur. */
+  async rejectRequest(requestId: number, reason: string): Promise<{ notified: number }> {
+    return request(`/api/admin/requests/${requestId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'rejected', admin_note: reason }),
     });
   },
 
