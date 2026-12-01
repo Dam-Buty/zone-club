@@ -6,7 +6,8 @@ import * as K from '../../src/components/kiosk/kiosk-logic.ts';
 // Livraison 3, tâche 2 : « MA LISTE ☆ » dans l'ardoise de la vignette (décision de Rusmir du 30/11/2026).
 
 test('MA LISTE: les textes de la liste, mot pour mot', () => {
-  assert.ok(!('maListe' in W.WATCH_TEXTS), 'plus de texte « MA LISTE » : une étoile seule (Rusmir, 01/12)');
+  assert.ok(!('maListe' in W.WATCH_TEXTS), 'plus de texte « MA LISTE » (Rusmir, 01/12)');
+  assert.equal(W.WATCH_TEXTS.liste, 'LISTE');
   assert.equal(W.WATCH_TEXTS.titre, 'À voir plus tard');
   assert.equal(W.WATCH_TEXTS.vide, 'Votre liste est vide. Touchez l\'étoile d\'un film pour l\'y ranger.');
   assert.equal(W.WATCH_TEXTS.plusDispo, 'Plus disponible');
@@ -46,17 +47,22 @@ test('MA LISTE: la ligne a sa place entre « VF · VO » et « TITRE » sur tous
   for (const [name, q] of Object.entries(PHONES)) {
     const L = K.phoneLayout(q);
     assert.ok(L.metaGap >= 0, `${name} : écart des étiquettes jamais négatif`);
-    assert.ok(K.slateWatchGap(L.cardH, L.metaGap) >= K.WATCH_ROW_ROOM - 1e-9, `${name} : place de la ligne « MA LISTE »`);
+    assert.ok(K.slateWatchGap(L.cardH, L.metaGap) >= K.watchRowRoom(q) - 1e-9, `${name} : place de la ligne « MA LISTE »`);
   }
   // Mesuré sur le Pixel 9a (412 × 915, 4 px par cqw) le 30/11 : 34 px entre « VF · VO » et « TITRE ».
+  // (mesure prise avec l'écart d'origine des étiquettes)
   const pixel = K.phoneLayout(4);
-  assert.ok(Math.abs(K.slateWatchGap(pixel.cardH, pixel.metaGap) * 4 - 34) < 1, 'le calcul suit la mesure');
+  const roomy = 1.7 + Math.max(0, pixel.cardH - 80) / 6;
+  assert.ok(Math.abs(K.slateWatchGap(pixel.cardH, roomy) * 4 - 34) < 1, 'le calcul suit la mesure');
 });
 
-test('MA LISTE: là où la place suffisait, l\'ardoise ne bouge pas', () => {
+test('MA LISTE: sur les téléphones courants, les étiquettes se resserrent d\'un pixel au plus pour le mot « LISTE »', () => {
+  // Avant le mot « LISTE » (01/12/2026), l'ardoise de ces téléphones ne bougeait pas ; le mot couché demande un peu
+  // plus de hauteur que l'étoile : chacun des quatre écarts perd au plus un pixel.
   for (const q of [3.48, 3.56, 3.81, 3.99, 4]) {
     const L = K.phoneLayout(q);
-    assert.ok(Math.abs(L.metaGap - (1.7 + Math.max(0, L.cardH - 80) / 6)) < 1e-9, `${q} px par cqw : écart d'avant`);
+    const roomy = 1.7 + Math.max(0, L.cardH - 80) / 6;
+    assert.ok(L.metaGap <= roomy + 1e-9 && (roomy - L.metaGap) * q <= 1 + 1e-9, `${q} px par cqw : ${((roomy - L.metaGap) * q).toFixed(2)} px de moins par écart`);
   }
 });
 

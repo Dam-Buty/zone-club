@@ -8,7 +8,9 @@ import styles from './KioskWatchlist.module.css';
 // « MA LISTE » : une étoile seule, grande et centrée, dans la colonne de gauche de l'ardoise, entre la valeur de
 // « VERSION » et le filet du titre. Rusmir, 30/11/2026 : une ligne « MA LISTE » suivie de l'étoile, dans le style des étiquettes ; puis le
 // 01/12/2026, après l'essai sur son téléphone : « supprime le texte de ma liste et mets l'étoile à la place, centre-la et
-// agrandis-la ». Grise en contour hors de la liste, orange et pleine dedans. Son nom accessible dit ce que fera l'appui.
+// agrandis-la » ; puis le mot « LISTE », à la verticale, collé au bord gauche de la colonne, l'étoile centrée dans la
+// place qui reste. Étoile grise en contour hors de la liste, orange et pleine dedans ; le mot reste gris. Le nom
+// accessible du bouton dit ce que fera l'appui.
 // Un appui range le film dans la liste « À voir plus tard » ou l'en retire ; il n'ouvre jamais la fiche (la jaquette est
 // à côté).
 
@@ -54,6 +56,7 @@ export function KioskWatchStar({ film, watchlist, isAuthenticated, onRequestAuth
         aria-busy={busy}
         onClick={press}
       >
+        <span className={styles.kWatchWord} aria-hidden="true">{WATCH_TEXTS.liste}</span>
         <svg className={styles.kStar} viewBox="0.4 0.4 23.2 21.9" aria-hidden="true">
           <path d={STAR} />
         </svg>

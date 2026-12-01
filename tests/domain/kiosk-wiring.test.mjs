@@ -1463,7 +1463,8 @@ test('MA LISTE: la ligne est rendue par l\'ardoise, entre les valeurs et la zone
 
 test('MA LISTE: une étoile dessinée seule ; connexion demandée ; l\'appui n\'ouvre jamais la fiche ; jamais disabled', () => {
   const star = KIOSK('KioskWatchStar.tsx');
-  assert.ok(star.includes('<svg') && !star.includes('WATCH_TEXTS.maListe'), 'l\'étoile seule, sans texte visible (Rusmir, 01/12)');
+  assert.ok(star.includes('<svg') && !star.includes('WATCH_TEXTS.maListe'), 'plus de « MA LISTE » (Rusmir, 01/12)');
+  assert.ok(star.indexOf('WATCH_TEXTS.liste') > 0 && star.indexOf('WATCH_TEXTS.liste') < star.indexOf('<svg'), 'le mot « LISTE », puis l\'étoile (Rusmir, 01/12)');
   assert.ok(!star.includes('☆') && !star.includes('★'), 'une étoile dessinée, pas un caractère d\'une police');
   assert.match(star, /event\.stopPropagation\(\)/, 'l\'appui s\'arrête à la ligne');
   assert.match(star, /if \(!isAuthenticated\) \{\s*onRequestAuth\(run\);\s*return;\s*\}/, 'non connecté : la connexion, puis la bascule');
@@ -1477,7 +1478,9 @@ test('MA LISTE: une étoile dessinée seule ; connexion demandée ; l\'appui n\'
   assert.match(css, /\.kWatch::after \{[^}]*height: max\(48px, 100%\)/, 'zone d\'appui de 48 px au moins');
   assert.match(css, /right: calc\(2cqw \+ var\(--k-poster-w\) \+ 8px\)/, 'la colonne s\'arrête 8 px avant la jaquette');
   assert.match(css, /\.kWatch::after \{[^}]*left: 0;\s*right: 0;/, 'la zone d\'appui couvre la colonne et s\'arrête avec elle');
-  assert.match(css, /\.kWatch \{[^}]*width: 100%;[^}]*justify-content: center;/, 'l\'étoile centrée dans la colonne (Rusmir, 01/12)');
+  assert.match(css, /\.kWatch \{[^}]*width: 100%;[^}]*justify-content: flex-start;/, 'le mot collé à gauche de la colonne');
+  assert.match(css, /\.kStar \{[^}]*margin: 0 auto;/, 'l\'étoile centrée dans la place qui reste');
+  assert.match(css, /\.kWatchWord \{[^}]*writing-mode: vertical-rl;[^}]*transform: rotate\(180deg\);[^}]*font-size: min\(2\.8cqw, 12px\);/, '« LISTE » couché à 90°, lu de bas en haut, au corps des étiquettes plafonné à 12 px (Rusmir, 01/12)');
   assert.match(css, /\.kStar \{[^}]*height: 7cqw;/, 'l\'étoile agrandie : 7cqw, WATCH_STAR_H');
   assert.match(css, /bottom: calc\(1\.4cqw \+ var\(--k-title-h\) - 3\.08cqw\);/, 'la colonne descend jusqu\'au filet du titre : TITLE_WORD_H');
   assert.ok(KIOSK('KioskBrowse.tsx').includes("<span className={styles.kTitleLabel} aria-hidden=\"true\">{'\\u00a0'}</span>"), 'le filet du titre reste, sans le mot « TITRE » (Rusmir, 01/12)');

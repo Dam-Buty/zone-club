@@ -4,6 +4,8 @@
 
 /** Les textes de la liste, mot pour mot. */
 export const WATCH_TEXTS = {
+  /** Le mot posé à la verticale à gauche de l'étoile (Rusmir, 01/12/2026). */
+  liste: 'LISTE',
   titre: 'À voir plus tard',
   vide: 'Votre liste est vide. Touchez l\'étoile d\'un film pour l\'y ranger.',
   plusDispo: 'Plus disponible',
@@ -12,7 +14,7 @@ export const WATCH_TEXTS = {
   erreurBascule: 'La liste n\'a pas pu être mise à jour. Réessayez dans un instant.',
 } as const;
 
-/** Le nom accessible de l'étoile : ce que fera l'appui (l'étoile n'a pas de texte visible). */
+/** Le nom accessible de l'étoile : ce que fera l'appui (le mot « LISTE » visible ne le dit pas). */
 export function watchLabel(inList: boolean): string {
   return inList ? 'Retirer de ma liste « À voir plus tard »' : 'Ajouter à ma liste « À voir plus tard »';
 }

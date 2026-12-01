@@ -817,11 +817,21 @@ export const WATCH_STAR_H = 7;
 /** La ligne de l'ancien mot « TITRE » (2,8cqw × 1,1), vide depuis le 01/12/2026 : la colonne de l'étoile y descend. */
 export const TITLE_WORD_H = 3.08;
 /**
- * La place que demande l'étoile entre la valeur de « VERSION » et le haut de la zone du titre (ce que mesure
- * slateWatchGap), en cqw : l'étoile et 1cqw de vide au-dessus et au-dessous, moins la ligne vide de l'ancien
- * « TITRE », où la colonne descend (KioskWatchlist.module.css, .kSlateLeft).
+ * Le mot « LISTE » à gauche de l'étoile, couché à 90° (Rusmir, 01/12/2026) : sa hauteur en cqw au corps des étiquettes
+ * (2,8cqw), mesurée dans Chrome (8,41cqw sur un téléphone de 412 px, 8,40 sur PC). Le corps est plafonné à 12 px
+ * (KioskWatchlist.module.css, .kWatchWord).
  */
-export const WATCH_ROW_ROOM = WATCH_STAR_H + 2 - TITLE_WORD_H;
+export const WATCH_WORD_H = 8.4;
+/**
+ * La place que demande la ligne « MA LISTE » entre la valeur de « VERSION » et le haut de la zone du titre (ce que
+ * mesure slateWatchGap), en cqw, pour un écran de `pxPerCqw` pixels par cqw : le plus haut du mot (son corps plafonné
+ * à 12 px) et de l'étoile, et 1cqw de vide au-dessus et au-dessous, moins la ligne vide de l'ancien « TITRE », où la
+ * colonne descend (KioskWatchlist.module.css, .kSlateLeft).
+ */
+export function watchRowRoom(pxPerCqw: number): number {
+  const word = WATCH_WORD_H * Math.min(1, 12 / (2.8 * pxPerCqw));
+  return Math.max(WATCH_STAR_H, word) + 2 - TITLE_WORD_H;
+}
 /**
  * Le vide entre la valeur de « VERSION » et l'étiquette « TITRE » de l'ardoise d'un téléphone, en cqw. Hauteurs de
  * KioskBrowse.module.css : l'ardoise commence 6,6cqw sous le haut de la fiche ; la liste des valeurs 1,4cqw plus
@@ -878,7 +888,7 @@ export function phoneLayout(pxPerCqw: number, castBar = false): KioskLayout {
   // Les étiquettes de l'ardoise s'écartent quand la fiche est haute ; quand elle est basse (grand téléphone,
   // tablette), elles se resserrent juste assez pour laisser sa place à l'étoile « MA LISTE ».
   const metaGapRoomy = 1.7 + Math.max(0, cardH - 80) / 6;
-  const metaGap = Math.max(0, Math.min(metaGapRoomy, metaGapRoomy - (WATCH_ROW_ROOM - slateWatchGap(cardH, metaGapRoomy)) / 4));
+  const metaGap = Math.max(0, Math.min(metaGapRoomy, metaGapRoomy - (watchRowRoom(q) - slateWatchGap(cardH, metaGapRoomy)) / 4));
   return {
     navH,
     cardTop,

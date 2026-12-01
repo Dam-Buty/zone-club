@@ -5,7 +5,7 @@
    l'étiquette « TITRE ». Le 01/12/2026, après l'essai sur son téléphone : plus de mot « TITRE » (son filet reste), puis
    « supprime le texte de ma liste et mets l'étoile à la place, centre-la et agrandis-la ». La colonne de gauche de
    l'ardoise est une pile : la liste des valeurs en haut, l'étoile centrée dans le vide qui reste jusqu'au filet du
-   titre. Ce vide est garanti sur téléphone par phoneLayout (WATCH_ROW_ROOM : les étiquettes se resserrent sur une
+   titre. Ce vide est garanti sur téléphone par phoneLayout (watchRowRoom : les étiquettes se resserrent sur une
    fiche basse) ; sur PC, la mise en page fixe le laisse déjà. */
 
 .kSlateLeft {
@@ -39,13 +39,14 @@
   align-items: center;
 }
 
-/* Le bouton : toute la largeur de la colonne, l'étoile centrée ; le gris des étiquettes de l'ardoise (.kMeta dt). */
+/* Le bouton : toute la largeur de la colonne ; le mot « LISTE » collé à gauche, l'étoile centrée dans la place qui reste
+   (Rusmir, 01/12/2026) ; le gris des étiquettes de l'ardoise (.kMeta dt). */
 .kWatch {
   position: relative;
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   padding: 0;
   border: 0;
   background: none;
@@ -74,10 +75,31 @@
   border-radius: 0.6cqw;
 }
 
+/* « LISTE », à la verticale, couché à 90° et lu de bas en haut comme le dos d'un livre (Rusmir, 01/12/2026 : essai
+   des lettres droites empilées, puis retour à cette version, « meilleure ») : la police, le corps, la graisse,
+   l'interlettrage et le gris des étiquettes de l'ardoise, sans leur filet ; gris aussi quand le film est dans la liste.
+   Le corps est plafonné à 12 px : sans effet sur un téléphone (2,8cqw y font 12 px au plus), il garde au mot la place
+   de l'ardoise d'une tablette, plus basse en cqw. Sa hauteur, 8,4cqw au corps de 2,8cqw (mesurée), est WATCH_WORD_H
+   de kiosk-logic.ts (watchRowRoom) : les changer ensemble. */
+.kWatchWord {
+  flex: none;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-family: var(--k-font-label);
+  font-size: min(2.8cqw, 12px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  color: #5a6068;
+}
+
 /* L'étoile : 7cqw de haut (29 px sur un téléphone de 412 px, le double de la ligne « MA LISTE ☆ » d'avant ; WATCH_STAR_H
    de kiosk-logic.ts : les changer ensemble), grise en contour hors de la liste, orange et pleine dedans. */
 .kStar {
   flex: none;
+  /* Centrée dans la place que laisse le mot « LISTE ». */
+  margin: 0 auto;
   height: 7cqw;
   width: auto;
   aspect-ratio: 23.2 / 21.9;

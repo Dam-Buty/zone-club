@@ -83,7 +83,7 @@ async function fermerCompte(page) {
     dit((await etoiles.count()) === 1, 'une seule ligne « MA LISTE » sur le parcours');
     const etoile = etoiles.first();
     dit((await etoile.getAttribute('aria-label')) === AJOUTER, `hors de la liste : « ${AJOUTER} »`);
-    dit((await etoile.textContent()).trim() === '', 'pas de texte visible : une étoile seule (Rusmir, 01/12)');
+    dit((await etoile.textContent()).trim() === 'LISTE', 'le texte visible est « LISTE », à gauche de l\'étoile (Rusmir, 01/12)');
     const gris = await couleur(etoile);
     dit(gris !== ORANGE, `hors de la liste, l'étoile n'est pas orange (${gris})`);
 
