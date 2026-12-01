@@ -29,10 +29,8 @@ export const RESERVATION_TEXTS = {
     const at = until(atMs, timeZone);
     return at ? `réservé · jusqu'au ${at}` : 'réservé';
   },
-  ligneMoi: (atMs: number, timeZone?: string) => {
-    const at = until(atMs, timeZone);
-    return at ? `réservé pour vous · jusqu'au ${at}` : 'réservé pour vous';
-  },
+  // Sans date : la ligne d'état de la fiche (`pourMoi`, au-dessus des exemplaires) la donne déjà — une seule fois.
+  ligneMoi: 'réservé pour vous',
   okTitre: 'Réservation enregistrée',
   okTexte: (rank: number) =>
     `Vous êtes ${ordinal(rank)} dans la file. Quand un exemplaire reviendra, il vous sera gardé 6 heures : la borne vous le dira à votre prochaine visite.`,

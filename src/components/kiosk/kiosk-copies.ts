@@ -32,7 +32,8 @@ export function copyLines(
         ? known ? `loué par vous · jusqu'au ${formatUntil(r.atMs, timeZone)}` : 'loué par vous'
         : known ? `loué · retour prévu le ${formatUntil(r.atMs, timeZone)}` : 'loué';
     } else if (h) {
-      text = h.mine ? RESERVATION_TEXTS.ligneMoi(h.atMs, timeZone) : RESERVATION_TEXTS.ligneAutre(h.atMs, timeZone);
+      // Tenu pour moi : sans date, la ligne d'état « Réservé pour vous jusqu'au … » la donne (R3 de la revue finale).
+      text = h.mine ? RESERVATION_TEXTS.ligneMoi : RESERVATION_TEXTS.ligneAutre(h.atMs, timeZone);
     }
     lines.push({ n: k + 1, available: !r && !h, text });
   }

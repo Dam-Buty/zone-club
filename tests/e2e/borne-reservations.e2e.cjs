@@ -203,6 +203,8 @@ async function reserver(page, nom, rang, T) {
     const pourMoi = T.pourMoi(finB, FUSEAU);
     const cadreB = await cadreApres(B.page, pourMoi);
     dit(cadreB.includes(pourMoi), `B : la fiche dit « ${pourMoi} »`);
+    // R3 : la ligne d'exemplaire dit « réservé pour vous » sans répéter l'échéance (elle n'apparaît qu'une fois).
+    dit(cadreB.includes(T.ligneMoi) && cadreB.split(heure).length - 1 === 1, `B : la ligne d'exemplaire dit « ${T.ligneMoi} », l'échéance n'apparaît qu'une fois (${JSON.stringify(cadreB)})`);
     const louer = await boutonApres(B.page, 'Louer');
     dit(louer.startsWith('Louer'), `B : le bouton dit « Louer » (${louer.replace(/\s+/g, ' ')})`);
 

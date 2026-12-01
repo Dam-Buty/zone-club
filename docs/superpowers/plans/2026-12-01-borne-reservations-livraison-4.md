@@ -47,7 +47,7 @@ compte » gagne « Mes réservations ».
 | rang | `Vous êtes ${ordinal} dans la file` — ordinal : `1er`, puis `2e`, `3e`… |
 | pourMoi | `Réservé pour vous jusqu'au ${formatUntil}` |
 | ligneAutre | `réservé · jusqu'au ${formatUntil}` (ligne d'exemplaire) |
-| ligneMoi | `réservé pour vous · jusqu'au ${formatUntil}` (ligne d'exemplaire) |
+| ligneMoi | `réservé pour vous` (ligne d'exemplaire ; sans date : la ligne `pourMoi`, au-dessus, la donne — revue finale, R3) |
 | okTitre | `Réservation enregistrée` |
 | okTexte | `Vous êtes ${ordinal} dans la file. Quand un exemplaire reviendra, il vous sera gardé 6 heures : la borne vous le dira à votre prochaine visite.` |
 | annulerTitre | `Annuler la réservation ?` |

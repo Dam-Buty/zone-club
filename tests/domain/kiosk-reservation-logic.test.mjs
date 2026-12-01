@@ -24,7 +24,8 @@ test('RÉSERVATION: les textes, mot pour mot', () => {
   assert.equal(T.rang(3), 'Vous êtes 3e dans la file');
   assert.equal(T.pourMoi(at, tz), 'Réservé pour vous jusqu\'au 27 novembre à 21:40');
   assert.equal(T.ligneAutre(at, tz), 'réservé · jusqu\'au 27 novembre à 21:40');
-  assert.equal(T.ligneMoi(at, tz), 'réservé pour vous · jusqu\'au 27 novembre à 21:40');
+  // R3 : sans date — la ligne d'état « Réservé pour vous jusqu'au … » la donne déjà, au-dessus des exemplaires.
+  assert.equal(T.ligneMoi, 'réservé pour vous');
   assert.equal(T.okTitre, 'Réservation enregistrée');
   assert.equal(T.okTexte(2), 'Vous êtes 2e dans la file. Quand un exemplaire reviendra, il vous sera gardé 6 heures : la borne vous le dira à votre prochaine visite.');
   assert.equal(T.annulerTitre, 'Annuler la réservation ?');
