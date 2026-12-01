@@ -9,6 +9,7 @@ import type { RentalHistoryEntry, ReviewEligibilityMap } from '../../store';
 import type { CastPhase, CastView } from '../../cast/cast-machine';
 import { NO_PLAYABLE_VERSION, resolvedVersion, versionLine } from '../../utils/version-choice.ts';
 import type { VersionDecision, VersionOffer } from '../../utils/version-choice.ts';
+import { untilText } from '../../utils/server-date.ts';
 
 // ===== Onglets =====
 
@@ -367,15 +368,13 @@ export async function rentFlow(
 /** Ajouté au message quand on ne sait pas si la location a été enregistrée. */
 export const RENT_UNKNOWN_HINT = 'Avant de réessayer, regardez « Mon compte » : la location y est peut-être déjà.';
 
-/** « 19 novembre à 18:42 » — l'échéance d'une location. `timeZone` ne sert qu'aux tests. */
+/**
+ * « 19 novembre à 18:42 », « 1er décembre à 09:05 » — l'échéance d'une location, à l'heure de Paris quel que soit
+ * l'appareil (la même que dans un avis écrit par le serveur), espaces insécables comprises (`untilText`).
+ * `timeZone` ne sert qu'aux tests.
+ */
 export function formatUntil(expiresAt: number, timeZone?: string): string {
-  return new Date(expiresAt).toLocaleString('fr-FR', {
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone,
-  });
+  return untilText(expiresAt, timeZone);
 }
 
 // ===== Distribution de la K7 =====

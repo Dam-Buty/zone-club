@@ -8,8 +8,8 @@ test('FICHE: l\'état de chaque exemplaire, jamais deviné', () => {
   assert.deepEqual(C.copyLines({ stock: 2, returns: [] }, tz), [
     { n: 1, available: true, text: 'disponible' }, { n: 2, available: true, text: 'disponible' }]);
   assert.deepEqual(C.copyLines({ stock: 2, returns: [{ atMs: at, mine: false }] }, tz), [
-    { n: 1, available: false, text: 'loué · retour prévu le 27 novembre à 21:00' }, { n: 2, available: true, text: 'disponible' }]);
-  assert.equal(C.copyLines({ stock: 1, returns: [{ atMs: at, mine: true }] }, tz)[0].text, 'loué par vous · jusqu\'au 27 novembre à 21:00');
+    { n: 1, available: false, text: 'loué · retour prévu le 27\u00A0novembre à\u00A021:00' }, { n: 2, available: true, text: 'disponible' }]);
+  assert.equal(C.copyLines({ stock: 1, returns: [{ atMs: at, mine: true }] }, tz)[0].text, 'loué par vous · jusqu\'au 27\u00A0novembre à\u00A021:00');
   assert.equal(C.copyLines({ stock: 1, returns: [{ atMs: at, mine: false }, { atMs: at + 1, mine: true }] }, tz).length, 2, 'aucune location cachée');
   assert.equal(C.copyLines({ stock: 1, returns: [{ atMs: NaN, mine: false }] }, tz)[0].text, 'loué');
   assert.equal(C.copyLines(null), null);
@@ -18,9 +18,9 @@ test('FICHE: l\'état de chaque exemplaire, jamais deviné', () => {
 test('FICHE: les exemplaires tenus pour une réservation, après les locations et avant les disponibles', () => {
   const lines = C.copyLines({ stock: 4, returns: [{ atMs: at, mine: false }], holds: [{ atMs: at, mine: true }, { atMs: at + 3600_000, mine: false }] }, tz);
   assert.deepEqual(lines, [
-    { n: 1, available: false, text: 'loué · retour prévu le 27 novembre à 21:00' },
+    { n: 1, available: false, text: 'loué · retour prévu le 27\u00A0novembre à\u00A021:00' },
     { n: 2, available: false, text: 'réservé pour vous' },
-    { n: 3, available: false, text: 'réservé · jusqu\'au 27 novembre à 22:00' },
+    { n: 3, available: false, text: 'réservé · jusqu\'au 27\u00A0novembre à\u00A022:00' },
     { n: 4, available: true, text: 'disponible' },
   ]);
   // Stock baissé sous le nombre d'exemplaires sortis ou tenus : aucune ligne cachée.

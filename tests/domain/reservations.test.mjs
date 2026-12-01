@@ -262,12 +262,18 @@ test('RÉSA: compte supprimé → sa réservation disparaît, file avancée au p
 });
 
 test('RÉSA: heldUntilText = formatUntil de la borne', () => {
-  for (const utc of ['2026-11-27 20:40:00', '2026-07-14 08:05:00', '2026-03-29 00:30:00', '2026-12-31 23:59:00']) {
+  for (const utc of ['2026-11-27 20:40:00', '2026-07-14 08:05:00', '2026-03-29 00:30:00', '2026-12-31 23:59:00',
+    '2026-11-30 23:30:00', '2026-12-01 20:40:00', '2026-12-02 08:05:00']) {
     const ms = Date.parse(utc.replace(' ', 'T') + 'Z');
     assert.equal(R.heldUntilText(utc), K.formatUntil(ms, 'Europe/Paris'), utc);
+    assert.equal(R.heldUntilText(utc), K.formatUntil(ms), `${utc} : formatUntil sans fuseau = Paris`);
   }
-  assert.equal(R.heldUntilText('2026-11-27 20:40:00'), '27 novembre à 21:40');
-  assert.equal(R.heldUntilText('2026-07-14 08:05:00'), '14 juillet à 10:05', 'heure d\'été');
+  // R4 : espaces insécables entre le jour et le mois, et entre « à » et l'heure ; « 1er » le premier du mois.
+  assert.equal(R.heldUntilText('2026-11-27 20:40:00'), '27 novembre à 21:40');
+  assert.equal(R.heldUntilText('2026-07-14 08:05:00'), '14 juillet à 10:05', 'heure d\'été');
+  assert.equal(R.heldUntilText('2026-12-01 20:40:00'), '1er décembre à 21:40');
+  assert.equal(R.heldUntilText('2026-11-30 23:30:00'), '1er décembre à 00:30', 'le 1er à Paris, la veille en UTC');
+  assert.equal(R.heldUntilText('2026-12-02 08:05:00'), '2 décembre à 09:05');
 });
 
 test('RÉSA: freeCopiesFor ne retire pas sa propre tenue', () => {

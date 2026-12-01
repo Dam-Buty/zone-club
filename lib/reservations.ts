@@ -1,6 +1,7 @@
 import { db } from './db';
 import { createNotice, markNoticesSeenFor } from './notices';
 import { COPIES_AUTRE } from '../src/utils/rental-rules';
+import { CLUB_TIME_ZONE, parseServerDate, untilText } from '../src/utils/server-date';
 
 // Réserver un film loué (spec 2026-11-30-borne-commandes-reservations, § 8). Une file par film, servie dans l'ordre :
 // quand un exemplaire revient, le premier de la file le tient 6 h et la borne le prévient par un avis (lib/notices.ts,
@@ -51,17 +52,12 @@ export interface ReservationItem {
 }
 
 /**
- * « 27 novembre à 21:40 » : l'échéance d'une tenue, au format de la borne (`formatUntil` de
- * src/components/kiosk/kiosk-logic.ts), à l'heure de Paris — le texte part dans un avis écrit par le serveur.
+ * « 27 novembre à 21:40 », « 1er décembre à 09:05 » : l'échéance d'une tenue, au format de la borne (`formatUntil` de
+ * src/components/kiosk/kiosk-logic.ts, même fonction `untilText`), à l'heure de Paris — le texte part dans un avis
+ * écrit par le serveur.
  */
 export function heldUntilText(utc: string): string {
-    return new Date(Date.parse(utc.replace(' ', 'T') + 'Z')).toLocaleString('fr-FR', {
-        day: 'numeric',
-        month: 'long',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: 'Europe/Paris',
-    });
+    return untilText(parseServerDate(utc), CLUB_TIME_ZONE);
 }
 
 const readyText = (heure: string) =>

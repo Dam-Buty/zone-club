@@ -145,7 +145,28 @@ test('BORNE: « crédit » s\'accorde — 0 et 1 au singulier', () => {
 });
 test('BORNE: échéance d\'une location, en français', () => {
   const expiresAt = Date.UTC(2026, 10, 19, 17, 42); // 19/11/2026 18:42 à Paris
-  assert.equal(K.formatUntil(expiresAt, 'Europe/Paris'), '19 novembre à 18:42');
+  // R4 (revue finale) : espaces insécables entre le jour et le mois, et entre « à » et l'heure.
+  assert.equal(K.formatUntil(expiresAt, 'Europe/Paris'), '19 novembre à 18:42');
+});
+test('BORNE R4: « 1er » pour le premier du mois, espaces insécables, heure de Paris par défaut', () => {
+  const premier = Date.UTC(2026, 11, 1, 20, 40); // 1/12/2026 21:40 à Paris
+  const deux = Date.UTC(2026, 11, 2, 8, 5); // 2/12/2026 09:05 à Paris
+  assert.equal(K.formatUntil(premier, 'Europe/Paris'), '1er décembre à 21:40');
+  assert.equal(K.formatUntil(deux, 'Europe/Paris'), '2 décembre à 09:05');
+  // Minuit à Paris le 1er (23:30 UTC la veille) : le jour est celui de Paris.
+  assert.equal(K.formatUntil(Date.UTC(2026, 10, 30, 23, 30), 'Europe/Paris'), '1er décembre à 00:30');
+  assert.ok(K.formatUntil(premier, 'Europe/Paris').includes(' décembre à '), 'insécables présentes');
+  // Sans fuseau : Europe/Paris, quel que soit celui de l'appareil (même heure sur la fiche et dans l'avis).
+  const before = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    assert.equal(new Date(premier).getHours(), 15, 'l\'appareil est bien à New York');
+    assert.equal(K.formatUntil(premier), '1er décembre à 21:40');
+  } finally {
+    if (before === undefined) delete process.env.TZ; else process.env.TZ = before;
+  }
+  // Un fuseau explicite reste honoré.
+  assert.equal(K.formatUntil(premier, 'America/New_York'), '1er décembre à 15:40');
 });
 
 // ===== Recherche (partagée avec le Minitel) =====
@@ -560,7 +581,7 @@ test('DALLE: l\'angle de vue se répartit jusqu\'à 60°, et la position de face
 const H = 3600_000, D = 24 * H, M = 60_000;
 test('DISTRIBUTION: échéance du panneau « Votre K7 est prête »', () => {
   const t = Date.UTC(2026, 10, 19, 17, 42);
-  assert.equal(K.readyUntilText(t, 'Europe/Paris'), 'À rendre avant le 19 novembre à 18:42');
+  assert.equal(K.readyUntilText(t, 'Europe/Paris'), 'À rendre avant le 19\u00A0novembre à\u00A018:42');
 });
 test('DISTRIBUTION: temps restant d\'une location', () => {
   const now = Date.UTC(2026, 10, 17, 12, 0);

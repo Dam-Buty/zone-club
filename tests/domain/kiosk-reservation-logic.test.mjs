@@ -22,8 +22,8 @@ test('RÉSERVATION: les textes, mot pour mot', () => {
   assert.equal(T.annuler, 'Annuler ma réservation');
   assert.equal(T.rang(1), 'Vous êtes 1er dans la file');
   assert.equal(T.rang(3), 'Vous êtes 3e dans la file');
-  assert.equal(T.pourMoi(at, tz), 'Réservé pour vous jusqu\'au 27 novembre à 21:40');
-  assert.equal(T.ligneAutre(at, tz), 'réservé · jusqu\'au 27 novembre à 21:40');
+  assert.equal(T.pourMoi(at, tz), 'Réservé pour vous jusqu\'au 27\u00A0novembre à\u00A021:40');
+  assert.equal(T.ligneAutre(at, tz), 'réservé · jusqu\'au 27\u00A0novembre à\u00A021:40');
   // R3 : sans date — la ligne d'état « Réservé pour vous jusqu'au … » la donne déjà, au-dessus des exemplaires.
   assert.equal(T.ligneMoi, 'réservé pour vous');
   assert.equal(T.okTitre, 'Réservation enregistrée');
@@ -34,7 +34,7 @@ test('RÉSERVATION: les textes, mot pour mot', () => {
   assert.equal(T.annulerNon, 'Garder');
   assert.equal(T.compteTitre, 'Mes réservations');
   assert.equal(T.compteVide, 'Aucune réservation. Quand toutes les cassettes d\'un film sont louées, « Réserver » vous place dans la file.');
-  assert.equal(T.compteTenue(at, tz), 'À louer avant le 27 novembre à 21:40');
+  assert.equal(T.compteTenue(at, tz), 'À louer avant le 27\u00A0novembre à\u00A021:40');
   assert.equal(T.compteAnnuler, 'Annuler');
   assert.equal(T.erreurAction, 'La réservation n\'a pas pu être enregistrée. Réessayez dans un instant.');
   // Le bouton d'action écrit ses libellés dans kiosk-logic (sans boucle d'imports) : les mêmes mots.
@@ -44,7 +44,7 @@ test('RÉSERVATION: les textes, mot pour mot', () => {
 
 test('RÉSERVATION: la ligne d\'état de la fiche — le rang en file, l\'échéance d\'une tenue, rien sinon', () => {
   assert.equal(R.reservationStatusLine({ state: 'en-file', rank: 2 }, tz), 'Vous êtes 2e dans la file');
-  assert.equal(R.reservationStatusLine({ state: 'tenue', untilMs: at }, tz), 'Réservé pour vous jusqu\'au 27 novembre à 21:40');
+  assert.equal(R.reservationStatusLine({ state: 'tenue', untilMs: at }, tz), 'Réservé pour vous jusqu\'au 27\u00A0novembre à\u00A021:40');
   assert.equal(R.reservationStatusLine(null, tz), null);
   // Échéance illisible : la tenue se dit quand même, sans date inventée.
   assert.equal(R.reservationStatusLine({ state: 'tenue', untilMs: NaN }, tz), 'Réservé pour vous');
@@ -85,7 +85,7 @@ test('RÉSERVATION: une ligne de « Mon compte » — le rang en file, l\'éché
   assert.deepEqual(R.reservationRow({ ...base, state: 'en-file', rank: 3, heldUntil: null }), { text: 'Vous êtes 3e dans la file', held: false });
   // L'échéance du serveur est en UTC (21:40 à Paris = 20:40 UTC en novembre).
   const tenue = R.reservationRow({ ...base, state: 'tenue', rank: null, heldUntil: '2026-11-27 20:40:00' }, tz);
-  assert.deepEqual(tenue, { text: 'À louer avant le 27 novembre à 21:40', held: true });
+  assert.deepEqual(tenue, { text: 'À louer avant le 27\u00A0novembre à\u00A021:40', held: true });
   // Échéance illisible : la tenue se dit quand même, sans date inventée.
   assert.equal(R.reservationRow({ ...base, state: 'tenue', rank: null, heldUntil: null }, tz).held, true);
   // Rang absent d'une file : pas de « undefinede ».
