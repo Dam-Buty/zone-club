@@ -11,8 +11,9 @@
   position: absolute;
   left: 2.6cqw;
   top: 1.4cqw;
-  /* La colonne s'arrête 8 px avant la jaquette (2cqw du bord droit de l'ardoise) : sur le parcours, son appui ouvre
-     la fiche, et la zone d'appui de la ligne ne doit pas s'en approcher. */
+  /* La colonne s'arrête 8 px avant la jaquette (2cqw du bord droit de l'ardoise) : les valeurs n'en approchent pas.
+     Seule la ligne « MA LISTE » en sort : sur un téléphone, son étoile et sa zone d'appui débordent sur la jaquette
+     (décision de Rusmir du 01/12/2026, voir .kWatch::after). */
   right: calc(2cqw + var(--k-poster-w) + 8px);
   /* … et au haut de la zone du titre (1,4cqw du bas de l'ardoise). */
   bottom: calc(1.4cqw + var(--k-title-h));
@@ -39,10 +40,16 @@
 /* Mêmes police, corps, graisse, interlettrage et gris que les étiquettes de l'ardoise (.kMeta dt), sans leur filet. */
 .kWatch {
   position: relative;
-  width: 100%;
+  /* Toute la colonne au moins ; sur un téléphone, l'étoile dépasse de la colonne et le bouton la suit. */
+  width: max-content;
+  min-width: 100%;
+  /* … sans que la ligne (flex) ne le ramène à sa largeur. */
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 0.62em;
+  /* 10 px de plus entre « MA LISTE » et l'étoile sur un téléphone de 412 px (demande de Rusmir du 01/12/2026), en cqw
+     pour garder la même proportion sur toutes les tailles d'ardoise. */
+  gap: calc(0.62em + 2.54cqw);
   padding: 0;
   border: 0;
   background: none;
@@ -59,18 +66,18 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Dans la liste : l'orange des valeurs de l'ardoise. */
-.kWatchOn {
-  color: #f0641e;
-}
+/* Dans la liste : seule l'étoile prend l'orange des valeurs de l'ardoise ; le texte « MA LISTE » reste gris (demande de
+   Rusmir du 01/12/2026). */
 
 /* Zone d'appui : 48 px de haut au moins, centrée sur la ligne ; elle déborde sur le vide au-dessus et au-dessous
-   (la valeur « VF · VO » et l'étiquette « TITRE », qui ne réagissent à rien), toute la largeur de la colonne. */
+   (la valeur « VF · VO » et l'étiquette « TITRE », qui ne réagissent à rien), toute la largeur de la ligne, et au-delà
+   de l'étoile de 2,5cqw (10 px sur un téléphone de 412 px) : sur un téléphone, elle déborde ainsi sur la jaquette, et
+   un appui près de l'étoile la coche au lieu d'ouvrir la fiche (décision de Rusmir du 01/12/2026). */
 .kWatch::after {
   content: "";
   position: absolute;
   left: 0;
-  right: 0;
+  right: -2.5cqw;
   top: 50%;
   height: max(48px, 100%);
   transform: translateY(-50%);
@@ -95,7 +102,8 @@
 }
 
 .kWatchOn .kStar {
-  fill: currentColor;
+  fill: #f0641e;
+  stroke: #f0641e;
 }
 
 /* Pendant l'appel au serveur, l'étoile pulse doucement. */

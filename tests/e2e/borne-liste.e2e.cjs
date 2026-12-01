@@ -19,7 +19,8 @@ const exact = (texte) => new RegExp(`^${texte.replace(/[.*+?^${}()|[\]\\]/g, '\\
 
 const AJOUTER = 'Ajouter à ma liste « À voir plus tard »';
 const RETIRER = 'Retirer de ma liste « À voir plus tard »';
-const ORANGE = 'rgb(240, 100, 30)'; // .kWatchOn
+const ORANGE = 'rgb(240, 100, 30)'; // .kWatchOn .kStar
+const GRIS = 'rgb(90, 96, 104)'; // .kWatch : le texte « MA LISTE », gris dans la liste comme hors d'elle
 const ETOILE = /^(Ajouter à|Retirer de) ma liste « À voir plus tard »$/;
 
 const pane = (page, titre) => page.locator('[class*="kSearchPane"]', { has: page.getByRole('heading', { name: titre, exact: true }) });
@@ -34,7 +35,10 @@ async function nomApres(etoile, attendu) {
   }
   return nom;
 }
-const couleur = (etoile) => etoile.evaluate((el) => getComputedStyle(el).color).catch(() => '');
+/** La couleur du trait de l'étoile dessinée (le bouton porte le texte, l'étoile est son svg). */
+const couleur = (etoile) => etoile.evaluate((el) => getComputedStyle(el.querySelector('svg')).stroke).catch(() => '');
+/** La couleur du texte « MA LISTE ». */
+const couleurTexte = (etoile) => etoile.evaluate((el) => getComputedStyle(el).color).catch(() => '');
 
 /** « Mon compte » ouvert, la section « À voir plus tard » lue (une lecture à l'ouverture). */
 async function monCompte(page) {
@@ -86,9 +90,22 @@ async function fermerCompte(page) {
     const gris = await couleur(etoile);
     dit(gris !== ORANGE, `hors de la liste, l'étoile n'est pas orange (${gris})`);
 
+    // La zone d'appui dépasse l'étoile de 2,5cqw et déborde sur la jaquette (Rusmir, 01/12) : juste à droite de l'étoile,
+    // c'est encore « MA LISTE » qui reçoit l'appui ; au milieu de la jaquette, c'est la jaquette.
+    const touche = await etoile.evaluate((b) => {
+      const s = b.querySelector('svg').getBoundingClientRect();
+      const y = (s.top + s.bottom) / 2;
+      const pres = document.elementFromPoint(s.right + 6, y);
+      const j = document.querySelector('button[aria-label^="Fiche détaillée de "]').getBoundingClientRect();
+      const milieu = document.elementFromPoint((j.left + j.right) / 2, (j.top + j.bottom) / 2);
+      return { pres: b.contains(pres), milieu: !b.contains(milieu) && !!milieu?.closest('button[aria-label^="Fiche détaillée de "]') };
+    });
+    dit(touche.pres, '6 px à droite de l\'étoile, l\'appui va encore à « MA LISTE »');
+    dit(touche.milieu, 'au milieu de la jaquette, l\'appui va à la jaquette');
     await etoile.tap();
     dit((await nomApres(etoile, RETIRER)) === RETIRER, `après l'appui : « ${RETIRER} »`);
     dit((await couleur(etoile)) === ORANGE, `l'étoile est orange et pleine (${await couleur(etoile)})`);
+    dit((await couleurTexte(etoile)) === GRIS, `le texte « MA LISTE » reste gris (${await couleurTexte(etoile)})`);
     await page.waitForTimeout(500);
     const fiche = page.locator('[data-testid="borne-fiche"]');
     dit((await fiche.count()) === 0, "l'appui n'a pas ouvert la fiche");
@@ -109,6 +126,7 @@ async function fermerCompte(page) {
     const etoileFiche = fiche.getByRole('button', { name: ETOILE }).first();
     dit((await etoileFiche.getAttribute('aria-label').catch(() => null)) === RETIRER, `dans la fiche, « MA LISTE » dit « ${RETIRER} »`);
     dit((await couleur(etoileFiche)) === ORANGE, 'et elle est orange');
+    dit((await couleurTexte(etoileFiche)) === GRIS, 'son texte reste gris');
     await etoileFiche.tap();
     dit((await nomApres(etoileFiche, AJOUTER)) === AJOUTER, `un appui la vide : « ${AJOUTER} »`);
     dit((await couleur(etoileFiche)) !== ORANGE, 'l\'étoile n\'est plus orange');

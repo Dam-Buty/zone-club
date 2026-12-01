@@ -77,13 +77,15 @@ que le visiteur retrouve dans « Mon compte ».
 **Décision de Rusmir du 30/11, après quatre maquettes :** une ligne dans le style des étiquettes de l'ardoise
 (« ANNÉE », « DURÉE », « RAYON », « VERSION »), placée **entre la valeur de « VERSION » (« VF · VO ») et l'étiquette
 « TITRE »**, le texte **puis** l'étoile : `MA LISTE ☆`. L'étoile est **10 % plus grande** que la hauteur du texte de
-l'étiquette. Film pas dans la liste : texte gris des étiquettes, étoile en contour ; film dans la liste : texte et étoile
-orange (couleur des valeurs de l'ardoise), étoile pleine. La vignette (`KioskSlate`, `src/components/kiosk/KioskBrowse.tsx`)
+l'étiquette. Film pas dans la liste : texte gris des étiquettes, étoile en contour ; film dans la liste : **seule l'étoile**
+est orange (couleur des valeurs de l'ardoise) et pleine, le texte reste gris (Rusmir, 01/12). La vignette (`KioskSlate`, `src/components/kiosk/KioskBrowse.tsx`)
 est commune au parcours et à la fiche : la ligne apparaît dans les deux. Rendus validés :
 `scratchpad/commandes/rendu-A1-entre-version-titre-{vide,plein}.png` et `rendu-A1-zone-de-toucher.png`.
 
 **Zone de toucher :** au moins 48 px de haut, centrée sur la ligne, débordant sur le vide autour sans rien recouvrir de
-cliquable, et **s'arrêtant à 8 px au moins avant la jaquette** (dont l'appui ouvre la fiche) ; l'appui arrête la
+cliquable, et **s'arrêtant à 8 px au moins avant la jaquette** (dont l'appui ouvre la fiche) — *révisé le 01/12 par
+Rusmir : l'étoile s'éloigne de 10 px du texte et, sur téléphone, l'étoile et sa zone de toucher (2,5cqw au-delà de
+l'étoile) débordent sur la jaquette* ; l'appui arrête la
 propagation : il n'ouvre jamais la fiche. Si l'espace entre « VF · VO » et « TITRE » est trop étroit sur une taille
 d'écran (petit téléphone, tablette, PC), la mise en page de l'ardoise lui fait la place nécessaire (pas de chevauchement).
 

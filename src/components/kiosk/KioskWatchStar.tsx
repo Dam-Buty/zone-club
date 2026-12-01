@@ -7,7 +7,8 @@ import styles from './KioskWatchlist.module.css';
 
 // « MA LISTE » et son étoile : une ligne de l'ardoise, dans le style de ses étiquettes, entre la valeur de « VERSION » et
 // l'étiquette « TITRE » (décision de Rusmir du 30/11/2026, après quatre maquettes). Le texte, puis l'étoile, à la taille du
-// rendu validé par Rusmir (15 px sur un téléphone de 412 px, 1,36 em) : grise en contour hors de la liste, orange et pleine dedans. Un appui range
+// rendu validé par Rusmir (15 px sur un téléphone de 412 px, 1,36 em) : grise en contour hors de la liste, orange et pleine dedans ; le texte reste gris
+// dans les deux cas (demande de Rusmir du 01/12/2026). Un appui range
 // le film dans la liste « À voir plus tard » ou l'en retire ; il n'ouvre jamais la fiche (la jaquette est à côté).
 
 /** Une étoile à cinq branches, dessinée : jamais un caractère tiré d'une police de secours. */
