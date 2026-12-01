@@ -1593,7 +1593,12 @@ test('RÉSERVATIONS: la section est entre « Mes commandes » et « À voir plus
   assert.match(sec, /title: RESERVATION_TEXTS\.annulerTitre,[\s\S]{0,80}body: RESERVATION_TEXTS\.annulerTexte,[\s\S]{0,200}label: RESERVATION_TEXTS\.annulerOui,[\s\S]{0,120}void cancel\(filmId\)[\s\S]{0,200}label: RESERVATION_TEXTS\.annulerNon/, 'la même confirmation que la fiche, l\'appel dans son bouton principal');
   assert.ok(!/onClick=\{\(\) => (void )?cancel\(/.test(sec), 'l\'appui sur « Annuler » n\'annule jamais lui-même');
   assert.match(sec, /reservationCall\(\(\) => reservations\.cancel\(filmId\), lock\)/, 'un appel à la fois par ligne');
-  assert.match(sec, /aria-busy=\{busyId === item\.filmId\}/);
+  // R6 : un ensemble, pas un seul film — chaque ligne dont l'annulation est en route reste estompée.
+  assert.match(sec, /useState<ReadonlySet<number>>\(\(\) => new Set\(\)\)/, 'busyIds : Set<number>');
+  assert.match(sec, /aria-busy=\{busyIds\.has\(item\.filmId\)\}/);
+  assert.match(sec, /setBusyIds\(\(prev\) => new Set\(prev\)\.add\(filmId\)\)/, 'une ligne de plus en cours, les autres gardées');
+  assert.match(sec, /next\.delete\(filmId\)/, 'seule la ligne qui a répondu se rallume');
+  assert.ok(!sec.includes('busyId '), 'plus de busyId unique');
   assert.ok(!/\bdisabled\b/.test(sec), 'aucun bouton grisé');
   assert.match(KIOSK('KioskReservations.module.css'), /\.kResaCancel\.kResaCancel \{[^}]*min-height: max\(48px, 11cqw\);/, 'bouton ≥ 48 px');
 });

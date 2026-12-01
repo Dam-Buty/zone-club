@@ -20,7 +20,8 @@ export function KioskReservations({ onOpenFilm, onNotice }: Props) {
   // null = pas encore là ; une lecture en échec le dit, elle ne passe pas pour « vide ».
   const [items, setItems] = useState<ReservationItem[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [busyId, setBusyId] = useState<number | null>(null);
+  // Les films dont l'annulation est en route : chaque ligne reste estompée jusqu'à sa propre réponse.
+  const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(() => new Set());
   const alive = useRef(true);
   // Un verrou par film : un second appui pendant l'appel est ignoré, aucun bouton grisé.
   const locks = useRef(new Map<number, { busy: boolean }>());
@@ -47,17 +48,21 @@ export function KioskReservations({ onOpenFilm, onNotice }: Props) {
     let lock = locks.current.get(filmId);
     if (!lock) locks.current.set(filmId, (lock = { busy: false }));
     if (lock.busy) return;
-    setBusyId(filmId);
+    setBusyIds((prev) => new Set(prev).add(filmId));
     const result = await reservationCall(() => reservations.cancel(filmId), lock);
     if (!alive.current) return;
-    setBusyId((id) => (id === filmId ? null : id));
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      next.delete(filmId);
+      return next;
+    });
     if (result.status === 'ok') setItems((prev) => (prev ? prev.filter((i) => i.filmId !== filmId) : prev));
     else if (result.status === 'error') onNotice({ title: RESERVATION_TEXTS.compteTitre, body: result.message, primary: { label: 'Fermer', onPress: () => onNotice(null) } });
   };
 
   // Annuler fait perdre sa place dans la file : la borne le confirme d'abord, comme sur la fiche.
   const askCancel = (filmId: number) => {
-    if (busyId === filmId) return;
+    if (busyIds.has(filmId)) return;
     onNotice({
       title: RESERVATION_TEXTS.annulerTitre,
       body: RESERVATION_TEXTS.annulerTexte,
@@ -92,7 +97,7 @@ export function KioskReservations({ onOpenFilm, onNotice }: Props) {
               <button
                 type="button"
                 className={`${styles.kNoticeBtn} ${resa.kResaCancel}`}
-                aria-busy={busyId === item.filmId}
+                aria-busy={busyIds.has(item.filmId)}
                 onClick={() => askCancel(item.filmId)}
               >
                 {RESERVATION_TEXTS.compteAnnuler}

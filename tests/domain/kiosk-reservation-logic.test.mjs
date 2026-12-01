@@ -101,6 +101,10 @@ test('RÉSERVATION: une ligne de « Mon compte » — le rang en file, l\'éché
   assert.deepEqual(tenue, { text: 'À louer avant le 27\u00A0novembre à\u00A021:40', held: true });
   // Échéance illisible : la tenue se dit quand même, sans date inventée.
   assert.equal(R.reservationRow({ ...base, state: 'tenue', rank: null, heldUntil: null }, tz).held, true);
+  // R6 : son texte exact — un tiret à la place de la date, jamais « Invalid Date ».
+  assert.deepEqual(R.reservationRow({ ...base, state: 'tenue', rank: null, heldUntil: null }, tz), { text: 'À louer avant le —', held: true });
+  assert.deepEqual(R.reservationRow({ ...base, state: 'tenue', rank: null, heldUntil: 'pas une date' }), { text: 'À louer avant le —', held: true });
+  assert.equal(R.RESERVATION_TEXTS.compteTenue(NaN), 'À louer avant le —');
   // Rang absent d'une file : pas de « undefinede ».
   assert.equal(R.reservationRow({ ...base, state: 'en-file', rank: null, heldUntil: null }).text, 'Vous êtes dans la file');
 });
