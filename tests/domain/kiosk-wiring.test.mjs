@@ -1624,3 +1624,9 @@ test('RÉSERVATIONS: les sections de « Mon compte » remontées par compte ont 
   assert.equal(keys.length, 2, 'les deux sections portent une clé');
   assert.equal(new Set(keys).size, keys.length, 'clés toutes différentes');
 });
+
+test('RÉSERVATIONS: « Annuler ma réservation » en rouge, pas dans l\'orange de « Louer » (Rusmir, 01/12)', () => {
+  assert.match(KIOSK('KioskAction.tsx'), /\$\{action === 'reserved' \? resa\.kCancelMine : ''\}/, 'la classe rouge sur le bouton quand le film est réservé');
+  assert.match(KIOSK('KioskReservations.module.css'), /\.kCancelMine\.kCancelMine \{[^}]*border-color: var\(--k-edge-red\);[^}]*background: var\(--k-skin-red\);/, 'la teinte rouge, devant .kLouer');
+  assert.match(KIOSK('KioskView.module.css'), /--k-skin-red:[\s\S]*?--k-edge-red: #ffb4a8;/, 'la teinte définie avec les autres');
+});

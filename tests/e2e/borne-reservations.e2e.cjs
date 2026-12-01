@@ -116,6 +116,10 @@ async function reserver(page, nom, rang, T) {
   dit((await message.count()) === 0, `${nom} : « Fermer » ferme le message`);
   const apres = await boutonApres(page, T.annuler);
   dit(apres === T.annuler, `${nom} : le bouton devient « ${T.annuler} » (${apres})`);
+  // En rouge, pas dans l'orange de « Louer » (Rusmir, 01/12/2026) : #cf2d24, le cœur de --k-skin-red.
+  const fond = await bouton(page).evaluate((b) => getComputedStyle(b).backgroundImage).catch(() => '');
+  dit(fond.includes('rgb(207, 45, 36)'), `${nom} : « ${T.annuler} » est rouge`);
+  await page.screenshot({ path: path.join(__dirname, 'captures', `resa-annuler-rouge-${nom}.png`) }).catch(() => {});
   const texte = await cadreApres(page, T.rang(rang));
   dit(texte.includes(T.rang(rang)), `${nom} : la fiche dit « ${T.rang(rang)} »`);
 }

@@ -295,7 +295,7 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
   return (
     <button
       type="button"
-      className={`${styles.kBtn} ${styles.kLouer} ${action === 'reserved' && !renting ? resa.kLongLabel : ''}`}
+      className={`${styles.kBtn} ${styles.kLouer} ${action === 'reserved' ? resa.kCancelMine : ''} ${action === 'reserved' && !renting ? resa.kLongLabel : ''}`}
       aria-busy={renting || reserving}
       onClick={() => {
         void press();

@@ -16,6 +16,14 @@
   font-size: calc(var(--k-btn-size) * 0.85);
 }
 
+/* « Annuler ma réservation » : le bouton d'action en rouge plutôt qu'en orange (Rusmir, 01/12/2026), pour qu'on ne le
+   confonde pas avec « Louer » ou « Réserver ». Sélecteur doublé : il passe devant `.kLouer`, d'une autre feuille. */
+.kCancelMine.kCancelMine {
+  border-color: var(--k-edge-red);
+  background: var(--k-skin-red);
+  text-shadow: 0 0.25cqw 0.12cqw rgba(80, 0, 0, 0.55);
+}
+
 /* « Mes réservations » dans « Mon compte » : une ligne = la zone d'ouverture (jaquette, titre, rang ou échéance) puis
    « Annuler ». Le reste de la ligne reprend les classes des panneaux (KioskPanels.module.css). */
 .kResaOpen {
