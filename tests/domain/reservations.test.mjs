@@ -357,6 +357,67 @@ test('RÉSA: une tenue échue ne s\'annule plus et ne s\'utilise plus (déjà to
   assert.equal(row(a, f).state, 'tombee');
 });
 
+// R1 (revue finale) : un avis « reservation-prete » ne survit pas à sa réservation. Il est marqué vu, dans la même
+// transaction, quand elle tombe, est utilisée ou annulée — sinon la borne dirait « prête » pour un exemplaire perdu.
+const readyNotices = (u, f) => N.listUnseenNotices(u).filter((n) => n.kind === 'reservation-prete' && n.filmId === f);
+/** Un film rendu à `a`, premier de la file (et `b` derrière lui s'il est donné) : `a` tient l'exemplaire, avis compris. */
+const heldBy = (a, b = null) => {
+  const { f, rentals } = fullyRented();
+  R.reserve(a, f, false);
+  if (b !== null) R.reserve(b, f, false);
+  giveBack(rentals[0]);
+  assert.deepEqual(R.advanceQueue(f), [a]);
+  assert.equal(readyNotices(a, f).length, 1, 'avis créé');
+  return f;
+};
+
+test('RÉSA R1: tenue échue → l\'avis reservation-prete n\'est plus listé', () => {
+  const a = user();
+  const b = user();
+  const f = heldBy(a, b);
+  const other = heldBy(a); // un autre film tenu par le même compte : son avis reste
+  db.prepare("UPDATE reservations SET held_until = datetime('now', '-1 minute') WHERE user_id = ? AND film_id = ?").run(a, f);
+  assert.deepEqual(R.advanceQueue(f), [b]);
+  assert.equal(row(a, f).state, 'tombee');
+  assert.deepEqual(readyNotices(a, f), [], 'avis périmé retiré');
+  assert.equal(readyNotices(a, other).length, 1, 'l\'avis d\'un autre film reste');
+  assert.equal(readyNotices(b, f).length, 1, 'le suivant reçoit le sien');
+});
+
+test('RÉSA R1: location par le titulaire (markUsed) → l\'avis n\'est plus listé', () => {
+  const a = user();
+  const f = heldBy(a);
+  R.markUsed(a, f);
+  assert.equal(row(a, f).state, 'utilisee');
+  assert.deepEqual(readyNotices(a, f), []);
+});
+
+test('RÉSA R1: annulation → l\'avis n\'est plus listé ; celui du suivant, servi aussitôt, l\'est', () => {
+  const a = user();
+  const b = user();
+  const f = heldBy(a, b);
+  assert.equal(R.cancelReservation(a, f), true);
+  assert.equal(row(a, f).state, 'annulee');
+  assert.deepEqual(readyNotices(a, f), []);
+  assert.equal(readyNotices(b, f).length, 1);
+});
+
+test('RÉSA R1: une NOUVELLE tenue plus tard recrée bien un avis', () => {
+  const a = user();
+  const f = heldBy(a);
+  db.prepare("UPDATE reservations SET held_until = datetime('now', '-1 minute') WHERE user_id = ? AND film_id = ?").run(a, f);
+  assert.deepEqual(R.advanceQueue(f), []);
+  assert.deepEqual(readyNotices(a, f), [], 'tombée : avis retiré');
+  // L'exemplaire, libre, est loué par un autre ; a réserve de nouveau et le retrouve au retour.
+  const renter = rent(user(), f);
+  assert.deepEqual(R.reserve(a, f, false), { rank: 1 });
+  giveBack(renter);
+  assert.deepEqual(R.advanceQueue(f), [a]);
+  const notices = readyNotices(a, f);
+  assert.equal(notices.length, 1, 'un avis, le nouveau');
+  assert.equal(notices[0].body, avis(R.heldUntilText(row(a, f).held_until)));
+});
+
 test('RÉSA: freeCopiesFor compte, sans écrire, la file qui passerait avant le visiteur', () => {
   // Une copie revenue (location close sans avancement de la file : nettoyage pas encore passé), deux en file.
   const { f, rentals } = fullyRented();

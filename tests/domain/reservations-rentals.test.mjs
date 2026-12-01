@@ -109,11 +109,13 @@ test('RÉSA+LOC: le titulaire loue → réservation utilisee, crédits débités
   const { f, renters: [x], waiting: [a, b] } = await rentedOut({ queue: 2 });
   await R.returnFilm(x, f);
   assert.equal(row(a, f).state, 'tenue');
+  assert.equal(N.listUnseenNotices(a).filter((n) => n.filmId === f).length, 1, 'prévenu');
   const before = credits(a);
   const rental = await R.rentFilm(a, f);
   assert.equal(rental.film_id, f);
   assert.equal(rental.user_id, a);
   assert.equal(row(a, f).state, 'utilisee');
+  assert.deepEqual(N.listUnseenNotices(a).filter((n) => n.filmId === f), [], 'R1 : loué, l\'avis « prête » n\'est plus montré');
   assert.equal(before - credits(a), RENTAL_COSTS[F.getFilmTier(F.getFilmById(f))], 'le prix de la location, comme sans réservation');
   assert.equal(row(b, f).state, 'en-file', 'le suivant attend toujours');
   assert.equal(Q.freeCopiesFor(f, b), 0);

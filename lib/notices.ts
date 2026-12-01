@@ -76,6 +76,19 @@ export function markNoticeSeen(userId: number, noticeId: number): boolean {
 }
 
 /**
+ * Marque vus les avis non vus d'une sorte, pour un compte et un film : l'avis ne vaut plus (par exemple une
+ * réservation prête qui est tombée, utilisée ou annulée). Rend le nombre d'avis retirés.
+ */
+export function markNoticesSeenFor(userId: number, kind: NoticeKind, filmId: number): number {
+  return db
+    .prepare(
+      `UPDATE notices SET seen_at = CURRENT_TIMESTAMP
+       WHERE user_id = ? AND kind = ? AND film_id = ? AND seen_at IS NULL`,
+    )
+    .run(userId, kind, filmId).changes;
+}
+
+/**
  * Prévient le visiteur : l'avis est rangé sur notre serveur et la borne le montre une fois, à sa prochaine
  * connexion. Rien ne passe par un service tiers (décision du 30/11/2026 : pas de notification push).
  */

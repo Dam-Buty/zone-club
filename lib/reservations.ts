@@ -1,5 +1,5 @@
 import { db } from './db';
-import { createNotice } from './notices';
+import { createNotice, markNoticesSeenFor } from './notices';
 import { COPIES_AUTRE } from '../src/utils/rental-rules';
 
 // Réserver un film loué (spec 2026-11-30-borne-commandes-reservations, § 8). Une file par film, servie dans l'ordre :
@@ -67,6 +67,14 @@ export function heldUntilText(utc: string): string {
 const readyText = (heure: string) =>
     `Votre réservation est prête : louez-le avant le ${heure}. Passé ce délai, il passera au suivant.`;
 
+/**
+ * La réservation du compte pour ce film vient de tomber, d'être utilisée ou annulée : son avis « prête », s'il n'a pas
+ * encore été vu, ne vaut plus et n'est plus montré. Appelé dans la transaction qui écrit le nouvel état.
+ */
+function retireReadyNotice(userId: number, filmId: number): void {
+    markNoticesSeenFor(userId, 'reservation-prete', filmId);
+}
+
 /** Une tenue encore valable. */
 const HOLD_ALIVE = "state = 'tenue' AND held_until > datetime('now')";
 /** Une réservation en cours : en file, ou tenue encore valable. */
@@ -128,9 +136,10 @@ export function freeCopiesFor(filmId: number, userId: number | null): number {
  */
 export function advanceQueue(filmId: number): number[] {
     return db.transaction(() => {
-        db.prepare(
-            "UPDATE reservations SET state = 'tombee' WHERE film_id = ? AND state = 'tenue' AND held_until <= datetime('now')",
-        ).run(filmId);
+        const fallen = db.prepare(
+            "UPDATE reservations SET state = 'tombee' WHERE film_id = ? AND state = 'tenue' AND held_until <= datetime('now') RETURNING user_id",
+        ).all(filmId) as { user_id: number }[];
+        for (const { user_id } of fallen) retireReadyNotice(user_id, filmId);
         const film = db.prepare('SELECT title, stock, is_available FROM films WHERE id = ?').get(filmId) as
             { title: string; stock: number | null; is_available: number | null } | undefined;
         if (!film || !film.is_available) return [];
@@ -222,17 +231,24 @@ export function cancelReservation(userId: number, filmId: number): boolean {
              WHERE user_id = ? AND film_id = ? AND (${OPEN})`,
         ).run(userId, filmId).changes;
         if (changes === 0) return false;
+        retireReadyNotice(userId, filmId);
         advanceQueue(filmId);
         return true;
     }).immediate();
 }
 
-/** Le compte loue le film : sa réservation en cours (tenue valable, ou encore en file) est utilisée. */
+/**
+ * Le compte loue le film : sa réservation en cours (tenue valable, ou encore en file) est utilisée. Appelé dans la
+ * transaction de `rentFilm` (lib/rentals.ts) ; la sienne propre est alors un point de sauvegarde.
+ */
 export function markUsed(userId: number, filmId: number): void {
-    db.prepare(
-        `UPDATE reservations SET state = 'utilisee'
-         WHERE user_id = ? AND film_id = ? AND (${OPEN})`,
-    ).run(userId, filmId);
+    db.transaction(() => {
+        const changes = db.prepare(
+            `UPDATE reservations SET state = 'utilisee'
+             WHERE user_id = ? AND film_id = ? AND (${OPEN})`,
+        ).run(userId, filmId).changes;
+        if (changes > 0) retireReadyNotice(userId, filmId);
+    })();
 }
 
 /** Ce que la fiche montre au compte : sa place dans la file, ou l'échéance de l'exemplaire qu'il tient. */
