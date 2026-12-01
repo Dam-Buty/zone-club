@@ -276,6 +276,16 @@ test('RÉSA+LOC: le stock et la visibilité changés par l\'admin servent la fil
     /try \{\s*notifyRequestersOfFilm\(filmId\);\s*\} catch \(err\) \{[^}]*\}\s*try \{\s*advanceQueue\(filmId\);\s*\} catch \(err\) \{\s*console\.warn\('\[réservations\] file non avancée'/);
 });
 
+test('RÉSA+LOC R8: la création de la table reservations n\'avale plus son erreur en silence', () => {
+  const src = read('lib/db.ts');
+  const start = src.indexOf('CREATE TABLE IF NOT EXISTS reservations');
+  assert.ok(start !== -1);
+  const block = src.slice(start, src.indexOf('export default db', start));
+  // Convention du fichier pour une migration qui compte (exemplaires, demandeurs) : journalisée, sans arrêter le démarrage.
+  assert.match(block, /\} catch \(e\) \{\s*console\.error\("\[réservations\] table non créée :", e\);\s*\}/);
+  assert.ok(!block.includes('catch { /* idempotent'), 'plus de catch muet');
+});
+
 test('RÉSA+LOC: client — reservations.reserve / cancel / list et les champs du statut', () => {
   const src = read('src/api/index.ts');
   assert.match(src, /export const reservations = \{/);

@@ -371,7 +371,9 @@ try {
 
 // Réservations d'un film loué (spec 2026-11-30-borne-commandes-reservations, § 8, lib/reservations.ts) : une file par
 // film, servie dans l'ordre. Une seule réservation `en-file`/`tenue` par compte et par film, contrôlée par `reserve`
-// sous transaction (les lignes finies restent, pour l'historique).
+// sous transaction (les lignes finies restent, pour l'historique). `CREATE … IF NOT EXISTS` ne lève rien sur une base
+// à jour : une erreur ici est une vraie panne, journalisée comme les migrations des exemplaires et des demandeurs (le
+// démarrage continue ; réserver échouera, visiblement).
 try {
   db.exec(`
     CREATE TABLE IF NOT EXISTS reservations (
@@ -390,6 +392,8 @@ try {
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_reservations_film_state ON reservations(film_id, state)",
   );
-} catch { /* idempotent: column/index already exists */ }
+} catch (e) {
+  console.error("[réservations] table non créée :", e);
+}
 
 export default db;
