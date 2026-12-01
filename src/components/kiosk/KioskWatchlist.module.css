@@ -1,23 +1,25 @@
 /* Liste « À voir plus tard » de la borne (spec 2026-11-30, § 6).
 
-   ----- « MA LISTE ☆ » dans l'ardoise -----
-   Décision de Rusmir du 30/11/2026 : une ligne dans le style des étiquettes de l'ardoise (« ANNÉE », « DURÉE »…),
-   entre la valeur de « VERSION » et l'étiquette « TITRE ». La colonne de gauche de l'ardoise devient une pile : la
-   liste des valeurs en haut, la ligne centrée dans le vide qui reste jusqu'à la zone du titre. Ce vide est garanti
-   sur téléphone par phoneLayout (WATCH_ROW_ROOM : les étiquettes se resserrent sur une fiche basse) ; sur PC, la
-   mise en page fixe le laisse déjà. */
+   ----- « MA LISTE » dans l'ardoise : une étoile seule -----
+   Rusmir, 30/11/2026 : une ligne « MA LISTE ☆ » dans le style des étiquettes, entre la valeur de « VERSION » et
+   l'étiquette « TITRE ». Le 01/12/2026, après l'essai sur son téléphone : plus de mot « TITRE » (son filet reste), puis
+   « supprime le texte de ma liste et mets l'étoile à la place, centre-la et agrandis-la ». La colonne de gauche de
+   l'ardoise est une pile : la liste des valeurs en haut, l'étoile centrée dans le vide qui reste jusqu'au filet du
+   titre. Ce vide est garanti sur téléphone par phoneLayout (WATCH_ROW_ROOM : les étiquettes se resserrent sur une
+   fiche basse) ; sur PC, la mise en page fixe le laisse déjà. */
 
 .kSlateLeft {
   position: absolute;
   left: 2.6cqw;
   top: 1.4cqw;
-  /* La colonne s'arrête 8 px avant la jaquette (2cqw du bord droit de l'ardoise) : les valeurs n'en approchent pas.
-     Seule la ligne « MA LISTE » en sort : sur un téléphone, son étoile et sa zone d'appui débordent sur la jaquette
-     (décision de Rusmir du 01/12/2026, voir .kWatch::after). */
+  /* La colonne s'arrête 8 px avant la jaquette (2cqw du bord droit de l'ardoise) : sur le parcours, son appui ouvre la
+     fiche, et la zone d'appui de l'étoile ne l'atteint pas. */
   right: calc(2cqw + var(--k-poster-w) + 8px);
-  /* … et au haut de la zone du titre (1,4cqw du bas de l'ardoise). */
-  bottom: calc(1.4cqw + var(--k-title-h));
-  /* Au-dessus de la zone du titre : la zone d'appui de la ligne déborde sur l'étiquette « TITRE », qui ne réagit à rien. */
+  /* … et juste au-dessus du filet du titre : la zone du titre (1,4cqw du bas de l'ardoise) commence par la ligne de
+     l'ancien mot « TITRE », vide depuis le 01/12/2026 (2,8cqw × 1,1 = 3,08cqw, TITLE_WORD_H de kiosk-logic.ts : les
+     changer ensemble). */
+  bottom: calc(1.4cqw + var(--k-title-h) - 3.08cqw);
+  /* Au-dessus de la zone du titre, dont la ligne vide ne réagit à rien. */
   z-index: 1;
   display: flex;
   flex-direction: column;
@@ -37,55 +39,30 @@
   align-items: center;
 }
 
-/* Mêmes police, corps, graisse, interlettrage et gris que les étiquettes de l'ardoise (.kMeta dt), sans leur filet. */
+/* Le bouton : toute la largeur de la colonne, l'étoile centrée ; le gris des étiquettes de l'ardoise (.kMeta dt). */
 .kWatch {
   position: relative;
-  /* La largeur du texte, de l'écart et de l'étoile, mais jamais plus que la colonne : sur un téléphone, c'est l'écart
-     (.kWatchSpace) qui cède, et l'étoile s'arrête au bord de la colonne, 8 px avant la jaquette. */
-  width: max-content;
-  max-width: 100%;
-  flex: none;
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: 0;
+  justify-content: center;
   padding: 0;
   border: 0;
   background: none;
-  font-family: var(--k-font-label);
-  font-size: 2.8cqw;
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: 0.05em;
-  text-align: left;
-  white-space: nowrap;
   color: #5a6068;
   pointer-events: auto;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* L'écart entre « MA LISTE » et l'étoile : 0,62em, plus 10 px sur un téléphone de 412 px quand la place le permet
-   (2,54cqw ; demande de Rusmir du 01/12/2026). Sur un téléphone, la colonne est trop étroite pour les 10 px : l'écart
-   se réduit juste assez pour que l'étoile reste à 8 px de la jaquette (« un peu trop proche de l'image du film »,
-   Rusmir, 01/12/2026), sans descendre sous 0,62em. */
-.kWatchSpace {
-  flex: 0 1 auto;
-  width: calc(0.62em + 2.54cqw);
-  min-width: 0.62em;
-}
-
-/* Dans la liste : seule l'étoile prend l'orange des valeurs de l'ardoise ; le texte « MA LISTE » reste gris (demande de
-   Rusmir du 01/12/2026). */
-
-/* Zone d'appui : 48 px de haut au moins, centrée sur la ligne ; elle déborde sur le vide au-dessus et au-dessous
-   (la valeur « VF · VO » et l'étiquette « TITRE », qui ne réagissent à rien), toute la largeur de la ligne, et au-delà
-   de l'étoile de 2,5cqw (10 px sur un téléphone de 412 px) : sur un téléphone, elle déborde ainsi sur la jaquette, et
-   un appui près de l'étoile la coche au lieu d'ouvrir la fiche (décision de Rusmir du 01/12/2026). */
+/* Zone d'appui : 48 px de haut au moins, centrée sur l'étoile, sur toute la largeur de la colonne ; elle déborde sur le
+   vide au-dessus et au-dessous (la valeur « VF · VO » et la ligne vide du titre, qui ne réagissent à rien) et s'arrête
+   avec la colonne, 8 px avant la jaquette. */
 .kWatch::after {
   content: "";
   position: absolute;
   left: 0;
-  right: -2.5cqw;
+  right: 0;
   top: 50%;
   height: max(48px, 100%);
   transform: translateY(-50%);
@@ -97,10 +74,11 @@
   border-radius: 0.6cqw;
 }
 
-/* L'étoile : la taille du rendu validé par Rusmir (15 px sur un téléphone de 412 px, 1,36 em), en contour hors de la liste, pleine dedans. */
+/* L'étoile : 7cqw de haut (29 px sur un téléphone de 412 px, le double de la ligne « MA LISTE ☆ » d'avant ; WATCH_STAR_H
+   de kiosk-logic.ts : les changer ensemble), grise en contour hors de la liste, orange et pleine dedans. */
 .kStar {
   flex: none;
-  height: 1.36em;
+  height: 7cqw;
   width: auto;
   aspect-ratio: 23.2 / 21.9;
   fill: none;

@@ -20,7 +20,6 @@ const exact = (texte) => new RegExp(`^${texte.replace(/[.*+?^${}()|[\]\\]/g, '\\
 const AJOUTER = 'Ajouter à ma liste « À voir plus tard »';
 const RETIRER = 'Retirer de ma liste « À voir plus tard »';
 const ORANGE = 'rgb(240, 100, 30)'; // .kWatchOn .kStar
-const GRIS = 'rgb(90, 96, 104)'; // .kWatch : le texte « MA LISTE », gris dans la liste comme hors d'elle
 const ETOILE = /^(Ajouter à|Retirer de) ma liste « À voir plus tard »$/;
 
 const pane = (page, titre) => page.locator('[class*="kSearchPane"]', { has: page.getByRole('heading', { name: titre, exact: true }) });
@@ -35,10 +34,8 @@ async function nomApres(etoile, attendu) {
   }
   return nom;
 }
-/** La couleur du trait de l'étoile dessinée (le bouton porte le texte, l'étoile est son svg). */
+/** La couleur du trait de l'étoile dessinée (le svg du bouton). */
 const couleur = (etoile) => etoile.evaluate((el) => getComputedStyle(el.querySelector('svg')).stroke).catch(() => '');
-/** La couleur du texte « MA LISTE ». */
-const couleurTexte = (etoile) => etoile.evaluate((el) => getComputedStyle(el).color).catch(() => '');
 
 /** « Mon compte » ouvert, la section « À voir plus tard » lue (une lecture à l'ouverture). */
 async function monCompte(page) {
@@ -86,12 +83,12 @@ async function fermerCompte(page) {
     dit((await etoiles.count()) === 1, 'une seule ligne « MA LISTE » sur le parcours');
     const etoile = etoiles.first();
     dit((await etoile.getAttribute('aria-label')) === AJOUTER, `hors de la liste : « ${AJOUTER} »`);
-    dit((await etoile.textContent()).trim() === 'MA LISTE', 'le texte visible est « MA LISTE »');
+    dit((await etoile.textContent()).trim() === '', 'pas de texte visible : une étoile seule (Rusmir, 01/12)');
     const gris = await couleur(etoile);
     dit(gris !== ORANGE, `hors de la liste, l'étoile n'est pas orange (${gris})`);
 
-    // La zone d'appui dépasse l'étoile de 2,5cqw et déborde sur la jaquette (Rusmir, 01/12) : juste à droite de l'étoile,
-    // c'est encore « MA LISTE » qui reçoit l'appui ; au milieu de la jaquette, c'est la jaquette.
+    // La zone d'appui couvre la colonne autour de l'étoile centrée : juste à droite de l'étoile, c'est encore « MA LISTE »
+    // qui reçoit l'appui ; au milieu de la jaquette, c'est la jaquette.
     const touche = await etoile.evaluate((b) => {
       const s = b.querySelector('svg').getBoundingClientRect();
       const y = (s.top + s.bottom) / 2;
@@ -105,7 +102,6 @@ async function fermerCompte(page) {
     await etoile.tap();
     dit((await nomApres(etoile, RETIRER)) === RETIRER, `après l'appui : « ${RETIRER} »`);
     dit((await couleur(etoile)) === ORANGE, `l'étoile est orange et pleine (${await couleur(etoile)})`);
-    dit((await couleurTexte(etoile)) === GRIS, `le texte « MA LISTE » reste gris (${await couleurTexte(etoile)})`);
     await page.waitForTimeout(500);
     const fiche = page.locator('[data-testid="borne-fiche"]');
     dit((await fiche.count()) === 0, "l'appui n'a pas ouvert la fiche");
@@ -126,7 +122,6 @@ async function fermerCompte(page) {
     const etoileFiche = fiche.getByRole('button', { name: ETOILE }).first();
     dit((await etoileFiche.getAttribute('aria-label').catch(() => null)) === RETIRER, `dans la fiche, « MA LISTE » dit « ${RETIRER} »`);
     dit((await couleur(etoileFiche)) === ORANGE, 'et elle est orange');
-    dit((await couleurTexte(etoileFiche)) === GRIS, 'son texte reste gris');
     await etoileFiche.tap();
     dit((await nomApres(etoileFiche, AJOUTER)) === AJOUTER, `un appui la vide : « ${AJOUTER} »`);
     dit((await couleur(etoileFiche)) !== ORANGE, 'l\'étoile n\'est plus orange');
@@ -136,7 +131,7 @@ async function fermerCompte(page) {
     dit((await fiche.count()) === 0, '« Retour » ferme la fiche');
     compte = await monCompte(page);
     dit((await ligneListe(compte, titre).count()) === 0, `« Mon compte » : « ${titre} » n'est plus dans la liste`);
-    dit((await compte.getByText('Votre liste est vide. Touchez « MA LISTE » sur un film pour l\'y ranger.').count()) === 1, 'la section dit que la liste est vide');
+    dit((await compte.getByText('Votre liste est vide. Touchez l\'étoile d\'un film pour l\'y ranger.').count()) === 1, 'la section dit que la liste est vide');
     await fermerCompte(page);
 
     // ===== 3. Rangé à nouveau, puis rendu invisible : ligne grisée, « Plus disponible », rien ne s'ouvre =====

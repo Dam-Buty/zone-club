@@ -6,9 +6,9 @@ import * as K from '../../src/components/kiosk/kiosk-logic.ts';
 // Livraison 3, tâche 2 : « MA LISTE ☆ » dans l'ardoise de la vignette (décision de Rusmir du 30/11/2026).
 
 test('MA LISTE: les textes de la liste, mot pour mot', () => {
-  assert.equal(W.WATCH_TEXTS.maListe, 'MA LISTE');
+  assert.ok(!('maListe' in W.WATCH_TEXTS), 'plus de texte « MA LISTE » : une étoile seule (Rusmir, 01/12)');
   assert.equal(W.WATCH_TEXTS.titre, 'À voir plus tard');
-  assert.equal(W.WATCH_TEXTS.vide, 'Votre liste est vide. Touchez « MA LISTE » sur un film pour l\'y ranger.');
+  assert.equal(W.WATCH_TEXTS.vide, 'Votre liste est vide. Touchez l\'étoile d\'un film pour l\'y ranger.');
   assert.equal(W.WATCH_TEXTS.plusDispo, 'Plus disponible');
   assert.equal(W.WATCH_TEXTS.retirer, 'Retirer');
   assert.equal(W.WATCH_TEXTS.erreurListe, 'Votre liste ne se charge pas. Réessayez plus tard.');

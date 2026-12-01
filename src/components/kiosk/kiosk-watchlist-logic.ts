@@ -1,18 +1,18 @@
 // Liste « À voir plus tard » de la borne (spec 2026-11-30-borne-commandes-reservations, § 6) : la logique pure de la
-// ligne « MA LISTE ☆ » de l'ardoise (décision de Rusmir du 30/11/2026) et de la section de « Mon compte ».
+// ligne « MA LISTE » de l'ardoise, une étoile seule depuis le 01/12/2026 (décisions de Rusmir), et de la section de
+// « Mon compte ».
 
 /** Les textes de la liste, mot pour mot. */
 export const WATCH_TEXTS = {
-  maListe: 'MA LISTE',
   titre: 'À voir plus tard',
-  vide: 'Votre liste est vide. Touchez « MA LISTE » sur un film pour l\'y ranger.',
+  vide: 'Votre liste est vide. Touchez l\'étoile d\'un film pour l\'y ranger.',
   plusDispo: 'Plus disponible',
   retirer: 'Retirer',
   erreurListe: 'Votre liste ne se charge pas. Réessayez plus tard.',
   erreurBascule: 'La liste n\'a pas pu être mise à jour. Réessayez dans un instant.',
 } as const;
 
-/** Le nom accessible de la ligne : ce que fera l'appui. Le texte visible reste « MA LISTE ». */
+/** Le nom accessible de l'étoile : ce que fera l'appui (l'étoile n'a pas de texte visible). */
 export function watchLabel(inList: boolean): string {
   return inList ? 'Retirer de ma liste « À voir plus tard »' : 'Ajouter à ma liste « À voir plus tard »';
 }

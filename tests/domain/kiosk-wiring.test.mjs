@@ -1461,11 +1461,9 @@ test('MA LISTE: la ligne est rendue par l\'ardoise, entre les valeurs et la zone
   assert.match(view, /<KioskDetail[\s\S]*?watch=\{watchStar\(displayed\)\}/, 'fiche branchée');
 });
 
-test('MA LISTE: le texte puis l\'étoile dessinée ; connexion demandée ; l\'appui n\'ouvre jamais la fiche ; jamais disabled', () => {
+test('MA LISTE: une étoile dessinée seule ; connexion demandée ; l\'appui n\'ouvre jamais la fiche ; jamais disabled', () => {
   const star = KIOSK('KioskWatchStar.tsx');
-  const iText = star.indexOf('WATCH_TEXTS.maListe');
-  const iSvg = star.indexOf('<svg');
-  assert.ok(iText > 0 && iSvg > iText, 'le texte, puis l\'étoile');
+  assert.ok(star.includes('<svg') && !star.includes('WATCH_TEXTS.maListe'), 'l\'étoile seule, sans texte visible (Rusmir, 01/12)');
   assert.ok(!star.includes('☆') && !star.includes('★'), 'une étoile dessinée, pas un caractère d\'une police');
   assert.match(star, /event\.stopPropagation\(\)/, 'l\'appui s\'arrête à la ligne');
   assert.match(star, /if \(!isAuthenticated\) \{\s*onRequestAuth\(run\);\s*return;\s*\}/, 'non connecté : la connexion, puis la bascule');
@@ -1478,9 +1476,10 @@ test('MA LISTE: le texte puis l\'étoile dessinée ; connexion demandée ; l\'ap
   const css = KIOSK('KioskWatchlist.module.css');
   assert.match(css, /\.kWatch::after \{[^}]*height: max\(48px, 100%\)/, 'zone d\'appui de 48 px au moins');
   assert.match(css, /right: calc\(2cqw \+ var\(--k-poster-w\) \+ 8px\)/, 'la colonne s\'arrête 8 px avant la jaquette');
-  assert.match(css, /\.kWatch::after \{[^}]*right: -2\.5cqw;/, 'la zone d\'appui dépasse l\'étoile et déborde sur la jaquette (Rusmir, 01/12)');
-  assert.match(css, /\.kWatch \{[^}]*width: max-content;[^}]*max-width: 100%;/, 'le bouton ne dépasse jamais la colonne : l\'étoile reste à 8 px de la jaquette');
-  assert.match(css, /\.kWatchSpace \{[^}]*flex: 0 1 auto;[^}]*width: calc\(0\.62em \+ 2\.54cqw\);[^}]*min-width: 0\.62em;/, 'l\'écart va jusqu\'à 10 px et cède quand la place manque (Rusmir, 01/12)');
+  assert.match(css, /\.kWatch::after \{[^}]*left: 0;\s*right: 0;/, 'la zone d\'appui couvre la colonne et s\'arrête avec elle');
+  assert.match(css, /\.kWatch \{[^}]*width: 100%;[^}]*justify-content: center;/, 'l\'étoile centrée dans la colonne (Rusmir, 01/12)');
+  assert.match(css, /\.kStar \{[^}]*height: 7cqw;/, 'l\'étoile agrandie : 7cqw, WATCH_STAR_H');
+  assert.match(css, /bottom: calc\(1\.4cqw \+ var\(--k-title-h\) - 3\.08cqw\);/, 'la colonne descend jusqu\'au filet du titre : TITLE_WORD_H');
   assert.ok(KIOSK('KioskBrowse.tsx').includes("<span className={styles.kTitleLabel} aria-hidden=\"true\">{'\\u00a0'}</span>"), 'le filet du titre reste, sans le mot « TITRE » (Rusmir, 01/12)');
 });
 

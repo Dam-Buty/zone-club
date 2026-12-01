@@ -35,7 +35,7 @@ que le visiteur retrouve dans « Mon compte ».
 | Clé | Texte |
 |---|---|
 | titre | `À voir plus tard` |
-| vide | `Votre liste est vide. Touchez « MA LISTE » sur un film pour l'y ranger.` |
+| vide | `Votre liste est vide. Touchez l'étoile d'un film pour l'y ranger.` |
 | plusDispo | `Plus disponible` |
 | retirer | `Retirer` |
 | erreurListe | `Votre liste ne se charge pas. Réessayez plus tard.` |

@@ -5,11 +5,12 @@ import { WATCH_TEXTS, watchLabel, watchTarget } from './kiosk-watchlist-logic';
 import type { Watchlist } from './useWatchlist';
 import styles from './KioskWatchlist.module.css';
 
-// « MA LISTE » et son étoile : une ligne de l'ardoise, dans le style de ses étiquettes, entre la valeur de « VERSION » et
-// l'étiquette « TITRE » (décision de Rusmir du 30/11/2026, après quatre maquettes). Le texte, puis l'étoile, à la taille du
-// rendu validé par Rusmir (15 px sur un téléphone de 412 px, 1,36 em) : grise en contour hors de la liste, orange et pleine dedans ; le texte reste gris
-// dans les deux cas (demande de Rusmir du 01/12/2026). Un appui range
-// le film dans la liste « À voir plus tard » ou l'en retire ; il n'ouvre jamais la fiche (la jaquette est à côté).
+// « MA LISTE » : une étoile seule, grande et centrée, dans la colonne de gauche de l'ardoise, entre la valeur de
+// « VERSION » et le filet du titre. Rusmir, 30/11/2026 : une ligne « MA LISTE » suivie de l'étoile, dans le style des étiquettes ; puis le
+// 01/12/2026, après l'essai sur son téléphone : « supprime le texte de ma liste et mets l'étoile à la place, centre-la et
+// agrandis-la ». Grise en contour hors de la liste, orange et pleine dedans. Son nom accessible dit ce que fera l'appui.
+// Un appui range le film dans la liste « À voir plus tard » ou l'en retire ; il n'ouvre jamais la fiche (la jaquette est
+// à côté).
 
 /** Une étoile à cinq branches, dessinée : jamais un caractère tiré d'une police de secours. */
 const STAR = 'M12 1.4 14.88 8.44 22.46 9 16.66 13.91 18.47 21.3 12 17.3 5.53 21.3 7.34 13.91 1.54 9 9.12 8.44Z';
@@ -53,8 +54,6 @@ export function KioskWatchStar({ film, watchlist, isAuthenticated, onRequestAuth
         aria-busy={busy}
         onClick={press}
       >
-        <span aria-hidden="true">{WATCH_TEXTS.maListe}</span>
-        <span className={styles.kWatchSpace} aria-hidden="true" />
         <svg className={styles.kStar} viewBox="0.4 0.4 23.2 21.9" aria-hidden="true">
           <path d={STAR} />
         </svg>
