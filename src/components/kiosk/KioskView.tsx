@@ -678,7 +678,7 @@ export function KioskView() {
   // ----- Détail du film affiché : versions jouables et copies restantes -----
   // La réponse porte l'identifiant du film demandé : celle d'un film qu'on ne regarde déjà plus
   // est ignorée. En cas d'échec le détail reste inconnu (version « — », stock non vérifié).
-  const [detail, setDetail] = useState<{ filmId: number; data: KioskFilmDetail } | null>(null);
+  const [detail, setDetail] = useState<{ filmId: number; viewerId: number | null; data: KioskFilmDetail } | null>(null);
   // L'échec est retenu (pour ce film) : la fiche le dit, et sa réouverture redemande le détail.
   const [detailFailed, setDetailFailed] = useState<number | null>(null);
   const [detailRetry, setDetailRetry] = useState(0);
@@ -697,6 +697,7 @@ export function KioskView() {
         setDetailFailed(null);
         setDetail({
           filmId: displayedId,
+          viewerId,
           data: {
             vf: !!film.has_vf,
             vo: !!film.has_vo,
@@ -720,7 +721,8 @@ export function KioskView() {
       cancelled = true;
     };
   }, [displayedId, displayedTmdbId, detailRetry, viewerId]);
-  const currentDetail = detail !== null && detail.filmId === displayedId ? detail.data : null;
+  // Lu pour un autre compte (connexion, déconnexion) : rien d'affiché jusqu'à la relecture pour celui-ci.
+  const currentDetail = detail !== null && detail.filmId === displayedId && detail.viewerId === viewerId ? detail.data : null;
   // Après une réservation (ou son annulation), la fiche relit le détail : exemplaires, rang, tenue.
   const refreshDetail = useCallback(() => setDetailRetry((n) => n + 1), []);
 

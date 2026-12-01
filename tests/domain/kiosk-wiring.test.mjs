@@ -1566,6 +1566,15 @@ test('RÉSERVATION: « Réserver » en un appui, « Annuler ma réservation » a
   assert.match(KIOSK('useKioskReturn.ts'), /holds: \(film\.rental_status\.holds \?\? \[\]\)\.map/, 'le message du retour voit aussi les exemplaires tenus');
 });
 
+test('RÉSERVATION R7: le détail est rangé avec son visiteur ; celui d\'un autre compte n\'est jamais affiché', () => {
+  const view = KIOSK('KioskView.tsx');
+  assert.match(view, /useState<\{ filmId: number; viewerId: number \| null; data: KioskFilmDetail \} \| null>\(null\)/, 'le détail porte le compte pour lequel il a été lu');
+  assert.match(view, /setDetail\(\{\s*filmId: displayedId,\s*viewerId,\s*data: \{/, 'rangé avec le viewerId de la lecture');
+  // Au changement de compte : nul (rien d'affiché) jusqu'à la relecture, que viewerId déclenche.
+  assert.match(view, /const currentDetail = detail !== null && detail\.filmId === displayedId && detail\.viewerId === viewerId \? detail\.data : null;/);
+  assert.match(view, /\}, \[displayedId, displayedTmdbId, detailRetry, viewerId\]\);/);
+});
+
 test('RÉSERVATION R5: la fiche se relit après un refus de location et après la reconnexion d\'une réservation', () => {
   const action = KIOSK('KioskAction.tsx');
   // Un refus de location (« Réservé pour un autre membre… », stock épuisé) : les exemplaires ont changé au serveur.
