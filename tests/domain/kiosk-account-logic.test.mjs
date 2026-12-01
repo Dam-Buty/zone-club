@@ -127,3 +127,26 @@ test('REMBOBINER: soixante secondes, et seulement un film vu à 80 % pas encore 
   assert.equal(K.canRewind({ watchProgress: 100, rewindClaimed: true }), false);
   assert.equal(K.canRewind(undefined), false);
 });
+
+// ----- L'avis à l'arrivée (spec 2026-11-30, § 4) -----
+const avis = (o = {}) => ({ id: 1, kind: 'commande-dispo', filmId: 7, title: 'Alien est arrivé', body: 'Il est au catalogue.', createdAt: '2026-11-30 10:00:00', ...o });
+
+test('AVIS BORNE: film au catalogue → Voir la fiche / Plus tard', () => {
+  assert.deepEqual(K.noticeView(avis(), true), { title: 'Alien est arrivé', body: 'Il est au catalogue.', primary: 'voir', secondary: true });
+  assert.deepEqual(K.NOTICE_LABELS, { voir: 'Voir la fiche', later: 'Plus tard', fermer: 'Fermer' });
+});
+
+test('AVIS BORNE: film absent → Fermer', () => {
+  assert.deepEqual(K.noticeView(avis(), false), { title: 'Alien est arrivé', body: 'Il est au catalogue.', primary: 'fermer', secondary: false });
+  assert.equal(K.noticeView(avis({ filmId: null }), true).primary, 'fermer');
+});
+
+// Décision du 30/11/2026 : plus de notification par un service tiers, donc plus de section « Notifications » ni d'essai.
+test("COMPTE: plus de section Notifications ni d'essai dans « Mon compte »", async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../src/components/kiosk/KioskAccount.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /Notifications<\/h3>|push-client|sendTestNotice|notificationsLine/);
+  assert.equal(K.notificationsLine, undefined);
+  assert.equal(K.NOTIF_LABELS, undefined);
+  assert.equal(K.NOTIF_MESSAGES, undefined);
+});

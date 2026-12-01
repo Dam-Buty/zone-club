@@ -55,12 +55,14 @@ test('CAST SERVEUR: aucune location → false, rien ne casse', () => {
   const { db, u } = freshDb();
   assert.equal(completeCastRental(db, { rental_id: null, user_id: u, film_id: 99999 }), false);
 });
-test('CAST SERVEUR: le vérificateur note la location avant la notification, sans en dépendre', () => {
+test('CAST SERVEUR: le vérificateur note la location, et n\'envoie rien au visiteur', () => {
   const src = readText(path.join(process.cwd(), 'lib/cast-session-checker.ts'));
   const at = src.indexOf('completeCastRental(');
-  assert.ok(at !== -1 && at < src.indexOf('sendPushNotification('), 'notée avant la notification');
+  assert.ok(at !== -1, 'la location est notée');
   const before = src.slice(Math.max(0, at - 120), at);
-  assert.match(before, /try\s*\{\s*$/, 'son propre try : un échec de l\'un n\'annule pas l\'autre');
+  assert.match(before, /try\s*\{\s*$/, 'dans son try : un échec ne fait pas tomber le passage');
+  // Décision du 30/11/2026 : aucune notification par des serveurs tiers.
+  assert.doesNotMatch(src, /sendPushNotification|from "\.\/push"|markSessionNotified/);
 });
 
 // La fin estimée est écrite en ISO (« 2026-11-17T21:04:05.000Z ») : comparée en chaîne à
@@ -80,9 +82,11 @@ test('CAST SERVEUR: une séance finie le jour même est trouvée tout de suite',
   assert.deepEqual(found.map((s) => s.id), [done]);
   assert.equal(found[0].film_title, 'Get Out');
 });
-test('CAST SERVEUR: si la location ne peut être notée, la séance n\'est pas notifiée (rejouée au passage suivant)', () => {
+test('CAST SERVEUR: si la location ne peut être notée, la séance n\'est pas close (rejouée au passage suivant)', () => {
   const src = readText(path.join(process.cwd(), 'lib/cast-session-checker.ts'));
   const at = src.indexOf('completeCastRental(');
+  const close = src.search(/UPDATE cast_sessions SET ended = 1 WHERE id = \?/);
+  assert.ok(at < close && close < src.indexOf('catch', at), 'la clôture suit la location, dans le même try');
   const catchBlock = src.slice(src.indexOf('catch', at), src.indexOf('catch', at) + 200);
-  assert.match(catchBlock, /continue;/, 'pas de notification tant que la location n\'est pas notée');
+  assert.match(catchBlock, /continue;/, 'rien d\'autre tant que la location n\'est pas notée');
 });

@@ -1155,7 +1155,8 @@ test('FICHE (batterie du 25/11/2026): la bande-annonce se tait dès qu\'autre ch
 test('FICHE (batterie du 25/11/2026): un détail qui n\'arrive pas se dit, et se redemande', () => {
   const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
   assert.match(view, /setDetailFailed\(displayedId\)/, 'l\'échec est retenu, pour ce film');
-  assert.match(view, /\[displayedId, displayedTmdbId, detailRetry\]/, 'le détail est redemandé à la réouverture de la fiche');
+  // (01/12/2026 : `viewerId` s'y ajoute — les exemplaires et la réservation sont comptés pour ce visiteur.)
+  assert.match(view, /\[displayedId, displayedTmdbId, detailRetry, viewerId\]/, 'le détail est redemandé à la réouverture de la fiche');
   assert.match(view, /if \(!film\?\.rental_status\) throw/, 'une réponse sans contenu est un échec, pas une exception');
   const detail = readText(path.join(ROOT, 'src/components/kiosk/KioskDetail.tsx'));
   assert.match(detail, /if \(!detail\) return <Pending what=\{failed \? 'error' : 'loading'\} \/>;/, '« Chargement… » ne reste pas pour toujours');
@@ -1203,4 +1204,429 @@ test('BORNE: un message peut porter une liste, et le focus initial la suit', () 
   assert.ok(src.includes('lines.map('), 'une ligne par élément');
   assert.ok(src.includes('styles.kNoticeList'), 'la liste a son style');
   assert.match(src, /\[title, body, linesKey\]/, 'le focus dépend aussi de la liste');
+});
+
+test('AVIS BORNE: câblage — après la proposition, catalogue chargé, rien d\'ouvert, file propre au compte', () => {
+  const view = readText('src/components/kiosk/KioskView.tsx');
+  const call = view.slice(view.indexOf('useArrivalNotices({'), view.indexOf('useArrivalNotices({') + 400);
+  for (const garde of ['returnSettled', 'notice === null', 'total > 0', '!detailOpen', '!accountOpen']) assert.ok(call.includes(garde), `l'appel exige ${garde}`);
+  const hook = readText('src/components/kiosk/useArrivalNotices.ts');
+  assert.match(hook, /authUser\?\.id/, "la file suit l'identifiant du compte");
+  assert.match(hook, /owner\.current === forAccount/, "la réponse d'un autre compte est ignorée");
+});
+
+test("BORNE: l'avis à l'arrivée ne s'ouvre pas par-dessus la recherche", () => {
+  const src = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
+  const i = src.indexOf('useArrivalNotices({');
+  assert.ok(i > 0);
+  assert.match(src.slice(i, i + 300), /mode !== 'search'/);
+});
+
+// ===== Livraison 2, tâche 4 : commander un film absent depuis la recherche =====
+test('COMMANDE BORNE: la recherche du catalogue propose de commander, sous les résultats comme sans résultat', () => {
+  const src = readText(path.join(ROOT, 'src/components/kiosk/KioskSearch.tsx'));
+  assert.ok(src.includes("Il n'y est pas ? Le commander"), 'le bouton, mot pour mot');
+  assert.ok(src.includes('Aucun film ne correspond à « {typed} ».'), 'la phrase sans résultat reste');
+  const empty = src.indexOf('Aucun film ne correspond');
+  const rows = src.indexOf('results.map(');
+  const link = src.lastIndexOf("Il n'y est pas ? Le commander"); // la dernière : le bouton, après le commentaire d'en-tête
+  assert.ok(empty > 0 && rows > empty && link > rows, 'après la phrase et après les résultats');
+  assert.match(src, /onOrder\(/, 'il ouvre la commande avec le texte tapé');
+  assert.ok(!/\bdisabled(=|\s*$|\s*\/?>)/m.test(src), 'pas d\'attribut disabled');
+});
+test('COMMANDE BORNE: KioskOrder est monté en mode « order », et le geste retour le connaît', () => {
+  const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
+  assert.match(view, /useState<'browse' \| 'search' \| 'order'>/, 'le mode de commande existe');
+  assert.match(view, /mode === 'order' && catalog === 'ready' && \(/, 'KioskOrder monté en mode « order »');
+  assert.ok(view.includes('<KioskOrder'), 'KioskOrder est rendu');
+  assert.match(view, /onRequestAuth=\{requestAuth\}/, 'la demande de connexion habituelle');
+  const back = view.slice(view.indexOf('const action = kioskBackAction({'), view.indexOf('});', view.indexOf('const action = kioskBackAction({')));
+  assert.match(back, /orderOpen: mode === 'order'/, 'kioskBackAction sait que la commande est ouverte');
+  assert.match(view, /action === 'close-order'\) closeOrder\(\)/, 'le geste ramène à la recherche');
+  assert.match(view, /inert=\{welcome \|\| overlay !== null \|\| busy \|\| authVisible \|\| mode === 'search' \|\| mode === 'order'/, 'le parcours est inerte sous la commande');
+  const arrival = view.slice(view.indexOf('useArrivalNotices({'), view.indexOf('useArrivalNotices({') + 300);
+  assert.match(arrival, /mode !== 'order'/, 'pas d\'avis à l\'arrivée par-dessus la commande');
+});
+test('COMMANDE BORNE: KioskOrder cherche sur TMDB, suit les commandes et ne désactive aucun bouton', () => {
+  const src = readText(path.join(ROOT, 'src/components/kiosk/KioskOrder.tsx'));
+  assert.ok(src.includes('tmdb.search('), 'la recherche TMDB, comme le Minitel');
+  assert.ok(src.includes('ORDER_SEARCH_DEBOUNCE_MS'), 'attente après la frappe');
+  assert.ok(src.includes('.slice(0, ORDER_MAX_RESULTS)'), '6 résultats au plus');
+  assert.ok(src.includes('api.filmRequests.lookup('), 'état de chaque résultat');
+  assert.ok(src.includes('api.filmRequests.order('), 'la commande part');
+  assert.ok(src.includes('orderRowAction('), 'le bouton suit la table testée');
+  assert.ok(src.includes('orderFailure('), 'les refus suivent la table testée');
+  assert.ok(src.includes('onRequestAuth('), 'non connecté : la connexion de la borne');
+  assert.ok(!/\bdisabled(=|\s*$|\s*\/?>)/m.test(src), 'pas d\'attribut disabled');
+  assert.match(src, /sendingRef\.current/, 'un appui pendant l\'envoi est ignoré');
+  const css = readText(path.join(ROOT, 'src/components/kiosk/KioskOrder.module.css'));
+  assert.match(css, /\.kOrderBtn\.kOrderBtn \{[^}]*min-height: max\(48px,/, 'boutons des résultats : 48 px au moins');
+  assert.match(css, /\.kOrderLink\.kOrderLink \{[^}]*min-height: max\(48px,/, 'bouton « Le commander » : 48 px au moins');
+  assert.ok(!readText(path.join(ROOT, 'src/components/kiosk/KioskPanels.module.css')).includes('kOrder'), 'les classes de la commande vivent dans leur propre feuille');
+  for (const rel of ['KioskOrder.tsx', 'KioskSearch.tsx']) {
+    assert.ok(readText(path.join(ROOT, 'src/components/kiosk', rel)).includes("import orderStyles from './KioskOrder.module.css';"), `${rel} importe la feuille de la commande`);
+  }
+});
+test('COMMANDE BORNE: « Voir la fiche » n\'ouvre jamais la fiche d\'un autre film', () => {
+  const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
+  assert.match(view, /onOpenFilm=\{openFilmById\}/, 'la commande passe par useOpenFilmById');
+  const hook = readText(path.join(ROOT, 'src/components/kiosk/useOpenFilmById.ts'));
+  // onOpen n'est appelé que derrière openFilmStep(present(), …) === 'open' : le film est trouvé au catalogue d'abord.
+  const opens = [...hook.matchAll(/onOpen\(filmId\)/g)].length;
+  const guarded = [...hook.matchAll(/if \(openFilmStep\(present\(\), (false|true)\) === 'open'\)\s*\{?\s*onOpen\(filmId\)/g)].length;
+  assert.equal(opens, 2, 'deux ouvertures : tout de suite, ou après le rechargement');
+  assert.equal(guarded, 2, 'chacune derrière la présence du film au catalogue');
+  assert.match(hook, /loadFilmsFromApi\(\)\.then\(settle, settle\)/, 'rechargement en échec : le message, pas la fiche');
+  assert.ok(hook.includes('ORDER_FILM_PENDING'), 'le message quand le film manque encore');
+});
+
+// ===== Livraison 2, tâche 6 : la page « Administration », ouverte depuis « Mon compte » =====
+test('ADMIN BORNE: la ligne « Administration » n\'existe que pour un compte administrateur', () => {
+  const src = KIOSK('KioskAccount.tsx');
+  const line = src.indexOf('{ADMIN_TEXTS.ligne}');
+  assert.ok(line > 0, 'la ligne est dans « Mon compte »');
+  assert.equal(src.indexOf('{ADMIN_TEXTS.ligne}', line + 1), -1, 'une seule ligne');
+  // La ligne est rendue derrière la garde, et la garde ne couvre qu'elle.
+  const guard = src.lastIndexOf('{!!authUser?.is_admin && (', line);
+  assert.ok(guard > 0 && line - guard < 400, 'la ligne est derrière authUser?.is_admin');
+  assert.doesNotMatch(src.slice(guard, line), /\n\s*\)\}/, 'la garde n\'est pas refermée avant la ligne');
+  assert.ok(/adminOpen: boolean;/.test(src) && /onAdminOpen: \(open: boolean\) => void;/.test(src), 'la page ouverte est tenue par la borne (geste retour)');
+  assert.match(src, /onClick=\{\(\) => onAdminOpen\(true\)\}/, 'la ligne ouvre la page');
+  // La page elle-même n'est rendue qu'à un administrateur, même si l'état est resté ouvert.
+  assert.match(src, /if \(adminOpen && authUser\?\.is_admin\) \{\s*return <KioskAdmin onBack=\{\(\) => onAdminOpen\(false\)\} films=\{films\} \/>;/, 'la page remplace le compte, pour un administrateur seulement');
+  // Sous la version préférée, hors de la zone qui défile.
+  assert.ok(line > src.indexOf('styles.kPrefLine') && line < src.indexOf('styles.kSearchResults'), 'sous « Version préférée »');
+});
+
+test('ADMIN BORNE: la borne tient la page ouverte, le geste la ferme avant le compte, déconnexion ou droits perdus la ferment', () => {
+  const view = KIOSK('KioskView.tsx');
+  assert.match(view, /const \[adminOpen, setAdminOpen\] = useState\(false\);/);
+  const back = view.slice(view.indexOf('const action = kioskBackAction({'), view.indexOf('});', view.indexOf('const action = kioskBackAction({')));
+  assert.match(back, /adminOpen: accountOpen && adminOpen && !!authUser\?\.is_admin/, 'kioskBackAction sait que la page est ouverte');
+  assert.match(view, /action === 'close-admin'\) setAdminOpen\(false\)/, '« close-admin » referme la page, le compte reste');
+  const account = view.slice(view.indexOf('<KioskAccount'), view.indexOf('/>', view.indexOf('<KioskAccount')));
+  assert.ok(account.includes('adminOpen={adminOpen}') && account.includes('onAdminOpen={setAdminOpen}'), 'la borne passe l\'état de la page à « Mon compte »');
+  assert.match(view, /if \(!accountOpen \|\| !authUser\?\.is_admin\) setAdminOpen\(false\);/, 'compte fermé, déconnexion ou droits perdus : la page se ferme');
+});
+
+test('ADMIN BORNE: la page — onglets, tableau de bord par /api/admin/stats, demandes', () => {
+  const page = KIOSK('KioskAdmin.tsx');
+  assert.ok(page.includes('ADMIN_TABS'), 'les onglets suivent la table testée');
+  assert.ok(page.includes('role="tablist"') && page.includes('aria-selected='), 'des onglets accessibles');
+  assert.ok(page.includes('api.admin.getStats()'), 'le tableau de bord lit /api/admin/stats');
+  assert.ok(page.includes('adminStatsRows('), 'ses lignes suivent la table testée');
+  assert.ok(page.includes('<KioskAdminRequests'), 'l\'onglet « Demandes »');
+  const req = KIOSK('KioskAdminRequests.tsx');
+  for (const call of ['api.admin.getRequests()', 'api.admin.acceptRequest(', 'api.admin.rejectRequest(', 'api.admin.downloadFilm(']) {
+    assert.ok(req.includes(call), `${call} appelé`);
+  }
+  assert.ok(!page.includes("row.label === 'Demandes en attente'"), 'la pastille ne dépend pas du libellé');
+  assert.ok(page.includes('row.hot'), 'la pastille suit adminStatsRows');
+  assert.doesNotMatch(req, /\.\.\.acceptOutcome\([^)]*\)\), ok: true/, 'ok vient de acceptOutcome, jamais forcé à vrai');
+  assert.match(req, /setRows\(\(list\) => list && applyDecision\(list, row\.id, \{ status: 'added' \}\)\)/, 'accepter : la carte change sur place');
+  assert.match(req, /setRows\(\(list\) => list && applyDecision\(list, id, \{ status: 'rejected', admin_note: [^}]+\}\)\)/, 'refuser : la carte change sur place');
+  for (const fn of ['sortAdminRequests(', 'adminRequestStatus(', 'acceptOutcome(', 'rejectReasonError(', 'rejectOutcome(', 'adminFailure(', 'reasonCounter(', 'requestersLabel(', 'firstRequestLabel(']) {
+    assert.ok(req.includes(fn), `${fn} utilisé`);
+  }
+  assert.match(req, /<textarea[\s\S]{0,400}maxLength=\{REJECT_REASON_MAX\}/, 'la raison : un champ de 300 caractères au plus');
+  assert.match(req, /busyRef\.current/, 'un appui pendant une action est ignoré');
+  assert.match(req, /fetchMe\(\)/, 'droits perdus : le compte se relit, et la page se ferme');
+  for (const [name, src] of [['KioskAdmin.tsx', page], ['KioskAdminRequests.tsx', req]]) {
+    assert.ok(!/\bdisabled\b/.test(src), `${name} : aucun disabled`);
+    assert.ok(src.includes("import adminStyles from './KioskAdmin.module.css';"), `${name} : la feuille de l'administration`);
+  }
+  const css = KIOSK('KioskAdmin.module.css');
+  for (const cls of ['kAdminTab', 'kAdminBtn', 'kAdminLine']) {
+    assert.match(css, new RegExp(`\\.${cls}\\.${cls} \\{[^}]*min-height: max\\(48px,`), `${cls} : 48 px au moins`);
+  }
+  assert.ok(!KIOSK('KioskPanels.module.css').includes('kAdmin'), 'les classes de l\'administration vivent dans leur propre feuille');
+});
+
+test('ADMIN BORNE: « Accepter » dit ce que le serveur a lancé (downloadStarted), la relance dit « téléchargement lancé »', () => {
+  const req = KIOSK('KioskAdminRequests.tsx');
+  const accept = req.slice(req.indexOf('const accept = '), req.indexOf('const retry = '));
+  assert.match(accept, /const res = await api\.admin\.acceptRequest\(row\.id\);[\s\S]*return acceptOutcome\(res\);/, 'la réponse du serveur, telle quelle');
+  const retry = req.slice(req.indexOf('const retry = '), req.indexOf('const openRefuse = '));
+  assert.match(retry, /acceptOutcome\(\{ filmId, downloadError: null, downloadStarted: true \}\)/);
+  assert.match(retry, /acceptOutcome\(\{ filmId, downloadError: text, downloadStarted: false \}\)/);
+  const client = readText(path.join(ROOT, 'src/api/index.ts'));
+  assert.match(client, /async acceptRequest\(requestId: number\): Promise<\{ filmId: number; downloadError: string \| null; downloadStarted: boolean \}>/);
+});
+
+test('MON COMPTE: « Mes commandes » relues au retour de l\'Administration, garde de démontage conservée', () => {
+  const src = KIOSK('KioskAccount.tsx');
+  const at = src.indexOf('api.filmRequests.mine()');
+  const start = src.lastIndexOf('useEffect(', at);
+  const effect = src.slice(start, src.indexOf('}, [', at) + 20);
+  assert.match(effect, /^useEffect\(\(\) => \{\s*\/\/[^\n]*\n(\s*\/\/[^\n]*\n)*\s*if \(adminOpen\) return;/, 'rien pendant que la page est ouverte');
+  assert.match(effect, /\}, \[adminOpen\]\);/, 'relu quand la page se ferme (adminOpen repasse à faux)');
+  assert.match(effect, /let alive = true;[\s\S]*if \(!alive\) return;\s*setOrders\(list\);[\s\S]*if \(alive\) setOrdersFailed\(true\);[\s\S]*return \(\) => \{\s*alive = false;\s*\};/, 'une réponse arrivée après le démontage est ignorée');
+  assert.match(effect, /setOrdersFailed\(false\)/, 'une relecture réussie efface l\'échec précédent');
+});
+
+// ===== Livraison 2, tâche 7 : l'onglet « Films » de la page « Administration » =====
+test('ADMIN FILMS: l\'onglet est construit, la liste et la fiche suivent la logique testée', () => {
+  const page = KIOSK('KioskAdmin.tsx');
+  assert.match(page, /const BUILT_TABS: readonly AdminTab\[\] = \[[^\]]*'films'[^\]]*\];/, '« Films » fait partie des onglets montrés');
+  assert.ok(page.includes("{tab === 'films' && <KioskAdminFilms />}"), 'l\'onglet monte la liste des films');
+  const src = KIOSK('KioskAdminFilms.tsx');
+  for (const call of ['api.admin.getAllFilms()', 'api.admin.getTranscodeStatus()', 'api.admin.setFilmAisle(', 'api.admin.setFilmAvailability(', 'api.admin.downloadFilm(']) {
+    assert.ok(src.includes(call), `${call} appelé`);
+  }
+  for (const fn of ['filterAdminFilms(', 'preparationLabel(', 'downloadLabel(', 'adminAisleOptions(', 'applyFilmPatch(', 'indexStatuses(', 'adminFailure(', 'ADMIN_FILM_FILTERS', 'ADMIN_FILMS_PAGE', 'effectiveStatus(', 'withStatusVisibility(', 'visibilityStep(']) {
+    assert.ok(src.includes(fn), `${fn} utilisé`);
+  }
+  assert.match(src, /busyRef\.current/, 'un appui pendant une action est ignoré');
+  assert.match(src, /fetchMe\(\)/, 'droits perdus : le compte se relit');
+  assert.ok(!/\bdisabled\b/.test(src), 'aucun disabled');
+  assert.ok(src.includes("import adminStyles from './KioskAdmin.module.css';"), 'la feuille de l\'administration');
+  assert.ok(!src.includes('image.tmdb.org'), 'les affiches passent par notre proxy');
+  assert.ok(src.includes('<KioskPoster'), 'l\'affiche de la borne, par /api/poster');
+});
+
+test('ADMIN FILMS: l\'état de préparation se relit toutes les 5 s tant que l\'onglet est monté, une requête à la fois, jamais après', () => {
+  const src = KIOSK('KioskAdminFilms.tsx');
+  const effect = src.slice(src.indexOf('const poll = '), src.indexOf('}, [', src.indexOf('const poll = ')));
+  assert.ok(effect.includes('.getTranscodeStatus()'), 'le relevé est dans l\'effet');
+  assert.ok(!/setInterval/.test(src), 'pas de minuterie fixe : deux relevés pourraient se chevaucher');
+  assert.match(effect, /if \(!active \|\| inFlight\) return;/, 'une seule requête en cours');
+  assert.match(effect, /\.finally\(\(\) => \{[\s\S]*?timer = setTimeout\(poll, STATUS_POLL_MS\)/, 'le suivant 5 s après la réponse');
+  assert.match(effect, /clearTimeout\(timer\);\s*pollRef\.current = \(\) => \{\};/, 'arrêté au démontage');
+  assert.match(effect, /if \(!active\) return;/, 'une réponse arrivée après le démontage est ignorée');
+  assert.match(src, /const STATUS_POLL_MS = 5000;/);
+});
+
+test('ADMIN FILMS: visibilité du relevé fusionnée ; Visible pas prêt confirmé au second appui ; téléchargement selon l\'état', () => {
+  const src = KIOSK('KioskAdminFilms.tsx');
+  assert.match(src, /const merged = useMemo\(\(\) => withStatusVisibility\(films \?\? \[\], statuses\)/, 'la liste lit la visibilité du relevé');
+  assert.match(src, /filterAdminFilms\(merged,/, 'les filtres Visibles / Invisibles aussi');
+  assert.match(src, /const film = openId === null \? undefined : merged\.find\(/, 'et la fiche');
+  assert.match(src, /visibilityStep\(kind, target\.is_available, armedVisible\) === 'confirm'[\s\S]{0,200}setMessage\(\{ text: ADMIN_FILMS_TEXTS\.pasPret, ok: false \}\)/, 'premier appui : l\'avertissement, en alerte');
+  assert.match(src, /const label = downloadLabel\(kind\);/);
+  assert.match(src, /\{label && \(/, 'pas de bouton pendant la préparation ni une fois prêt');
+});
+
+test('ADMIN FILMS: la fiche — rayon, Nouveauté, Visible, téléchargement, retour à la liste ; 48 px au moins', () => {
+  const src = KIOSK('KioskAdminFilms.tsx');
+  assert.ok(src.includes('ADMIN_FILMS_TEXTS.retour'), '« Retour à la liste »');
+  assert.ok(src.includes('ADMIN_FILMS_TEXTS.plus'), '« Afficher plus »');
+  assert.ok(src.includes('ADMIN_FILMS_TEXTS.tousLesRayons'), '« Tous les rayons »');
+  assert.match(src, /role="switch"[\s\S]{0,200}aria-checked=\{film\.is_nouveaute\}/, 'Nouveauté : une bascule');
+  assert.match(src, /role="switch"[\s\S]{0,200}aria-checked=\{film\.is_available\}/, 'Visible : une bascule');
+  assert.match(src, /role=\{message\.ok \? 'status' : 'alert'\}/, 'réussite dite en statut, échec en alerte');
+  const css = KIOSK('KioskAdmin.module.css');
+  for (const cls of ['kAdminChip', 'kAdminSelect', 'kAdminSwitch']) {
+    assert.match(css, new RegExp(`\\.${cls}\\.${cls} \\{[^}]*min-height: max\\(48px,`), `${cls} : 48 px au moins`);
+  }
+});
+
+test('ADMIN AJOUTER: le mode admin ajoute puis télécharge, mêmes messages qu\'Accepter, un seul ajout à la fois', () => {
+  const src = KIOSK('KioskOrder.tsx');
+  assert.match(src, /mode\?: 'order' \| 'admin';/, 'la prop mode');
+  assert.match(src, /mode = 'order'/, 'la commande reste le comportement par défaut');
+  const add = arrowBody(src, 'addAndDownload');
+  const iAdd = add.indexOf('api.admin.addFilm(r.id)');
+  const iDl = add.indexOf('api.admin.downloadFilm(filmId)');
+  assert.ok(iAdd >= 0 && iDl > iAdd, 'addFilm puis downloadFilm');
+  assert.match(add, /return acceptOutcome\(\{ filmId, downloadError: null, downloadStarted: true \}\)/, 'même message de réussite');
+  assert.match(add, /acceptOutcome\(\{ filmId, downloadError: failure\.text, downloadStarted: false \}\)/, 'même message si le téléchargement ne part pas');
+  assert.match(add, /failure\.kind === 'deja'/, 'film déjà au catalogue : la ligne le dit');
+  assert.match(src, /if \(busyRef\.current\) return;\s*busyRef\.current = true;/, 'un seul ajout à la fois');
+  assert.match(src, /role=\{message\.ok \? 'status' : 'alert'\}/);
+  assert.match(src, /ADMIN_ADD_TEXTS\.ajouterEnCours/);
+  assert.ok(!/\bdisabled[={]/.test(src), 'jamais d\'attribut disabled');
+  assert.match(src, /if \(failure\.recheck\) void fetchMe\(\)/, '403 : le compte se relit');
+  const tab = KIOSK('KioskAdmin.tsx');
+  assert.match(tab, /BUILT_TABS: readonly AdminTab\[\] = \['tableau', 'demandes', 'films', 'ajouter'\]/);
+  assert.match(tab, /<KioskOrder mode="admin"/, 'l\'onglet rend la recherche en mode admin');
+});
+
+// ===== Livraison 3, tâche 2 : « MA LISTE ☆ » dans l'ardoise de la vignette (décision de Rusmir du 30/11/2026) =====
+test('MA LISTE: la ligne est rendue par l\'ardoise, entre les valeurs et la zone du titre, sur le parcours ET la fiche', () => {
+  const browse = KIOSK('KioskBrowse.tsx');
+  const slate = browse.slice(browse.indexOf('export function KioskSlate('), browse.indexOf('interface KioskBrowseProps'));
+  assert.match(slate, /watch\?: ReactNode;/, 'prop optionnelle de l\'ardoise');
+  const iDl = slate.indexOf('</dl>');
+  const iWatch = slate.indexOf('{watch}');
+  const iTitle = slate.indexOf('styles.kTitleZone');
+  assert.ok(iDl > 0 && iWatch > iDl && iTitle > iWatch, 'après la liste des valeurs, avant la zone du titre');
+  assert.match(browse, /watchSlot\?: \(film: Film\) => ReactNode;/, 'le parcours reçoit l\'élément comme le bouton d\'action');
+  assert.match(browse, /<KioskSlate[\s\S]*?watch=\{watchSlot\?\.\(film\)\}/, 'le parcours le passe à l\'ardoise');
+  const detail = KIOSK('KioskDetail.tsx');
+  assert.match(detail, /watch\?: ReactNode;/);
+  assert.match(detail, /<KioskSlate[\s\S]*?watch=\{watch\}/, 'la fiche le passe à l\'ardoise');
+  const view = KIOSK('KioskView.tsx');
+  assert.equal((view.match(/useWatchlist\(/g) || []).length, 1, 'un seul appel du hook, dans la borne');
+  assert.match(view, /<KioskBrowse[\s\S]*?watchSlot=\{watchStar\}/, 'parcours branché');
+  assert.match(view, /<KioskDetail[\s\S]*?watch=\{watchStar\(displayed\)\}/, 'fiche branchée');
+});
+
+test('MA LISTE: une étoile dessinée seule ; connexion demandée ; l\'appui n\'ouvre jamais la fiche ; jamais disabled', () => {
+  const star = KIOSK('KioskWatchStar.tsx');
+  assert.ok(star.includes('<svg') && !star.includes('WATCH_TEXTS.maListe'), 'plus de « MA LISTE » (Rusmir, 01/12)');
+  assert.ok(star.indexOf('WATCH_TEXTS.liste') > 0 && star.indexOf('WATCH_TEXTS.liste') < star.indexOf('<svg'), 'le mot « LISTE », puis l\'étoile (Rusmir, 01/12)');
+  assert.ok(!star.includes('☆') && !star.includes('★'), 'une étoile dessinée, pas un caractère d\'une police');
+  assert.match(star, /event\.stopPropagation\(\)/, 'l\'appui s\'arrête à la ligne');
+  assert.match(star, /if \(!isAuthenticated\) \{\s*onRequestAuth\(run\);\s*return;\s*\}/, 'non connecté : la connexion, puis la bascule');
+  assert.match(star, /const run = async \(\) => \{\s*const outcome = await watchlist\.setInList\(film\.id, watchTarget\(watchlist\.ids, film\.id\)\);/, 'la bascule, une fois connecté');
+  assert.match(star, /if \(busy\) return;/, 'un appui pendant l\'appel est ignoré');
+  assert.match(star, /aria-busy=\{busy\}/, 'et se voit');
+  assert.match(star, /aria-label=\{watchLabel\(inList\)\}/, 'nom accessible');
+  assert.match(star, /title: WATCH_TEXTS\.erreurBascule, primary: \{ label: 'Fermer'/, 'échec : le message de la borne');
+  assert.ok(!/\bdisabled[={]/.test(star), 'jamais d\'attribut disabled');
+  const css = KIOSK('KioskWatchlist.module.css');
+  assert.match(css, /\.kWatch::after \{[^}]*height: max\(48px, 100%\)/, 'zone d\'appui de 48 px au moins');
+  assert.match(css, /right: calc\(2cqw \+ var\(--k-poster-w\) \+ 8px\)/, 'la colonne s\'arrête 8 px avant la jaquette');
+  assert.match(css, /\.kWatch::after \{[^}]*left: 0;\s*right: 0;/, 'la zone d\'appui couvre la colonne et s\'arrête avec elle');
+  assert.match(css, /\.kWatch \{[^}]*width: 100%;[^}]*justify-content: flex-start;/, 'le mot collé à gauche de la colonne');
+  assert.match(css, /\.kStar \{[^}]*margin: 0 auto;/, 'l\'étoile centrée dans la place qui reste');
+  assert.match(css, /\.kWatchWord \{[^}]*writing-mode: vertical-rl;[^}]*transform: rotate\(180deg\);[^}]*font-size: min\(2\.8cqw, 12px\);/, '« LISTE » couché à 90°, lu de bas en haut, au corps des étiquettes plafonné à 12 px (Rusmir, 01/12)');
+  assert.match(css, /\.kStar \{[^}]*height: 7cqw;/, 'l\'étoile agrandie : 7cqw, WATCH_STAR_H');
+  assert.match(css, /bottom: calc\(1\.4cqw \+ var\(--k-title-h\) - 3\.08cqw\);/, 'la colonne descend jusqu\'au filet du titre : TITLE_WORD_H');
+  assert.ok(KIOSK('KioskBrowse.tsx').includes("<span className={styles.kTitleLabel} aria-hidden=\"true\">{'\\u00a0'}</span>"), 'le filet du titre reste, sans le mot « TITRE » (Rusmir, 01/12)');
+});
+
+test('MA LISTE: le hook lit la liste à chaque changement de compte, la vide à la déconnexion, un appel à la fois par film', () => {
+  const hook = KIOSK('useWatchlist.ts');
+  assert.match(hook, /export function useWatchlist\(\{ isAuthenticated, userId(, onRequestAuth)? \}/);
+  assert.match(hook, /\}, \[isAuthenticated, userId\]\);/, 'relu à chaque changement de compte');
+  assert.match(hook, /setIds\(new Set\(\)\)/, 'vidé');
+  assert.match(hook, /const pending = inflight\.current\.get\(filmId\);\s*if \(pending\) return pending;/, 'un seul appel à la fois par film');
+  assert.ok(!/\btoggle\b/.test(hook), 'plus de bascule implicite : la cible vient de l\'appelant');
+  assert.match(hook, /mergeWatchIds\(/, 'la lecture garde les bascules arrivées après son départ');
+});
+
+// ===== Livraison 3, tâche 3 : « À voir plus tard » dans « Mon compte » + corrections de la relecture de la tâche 2 =====
+test('À voir plus tard: la section suit « Mes commandes », relit à l\'ouverture, passe par le proxy d\'affiches et ouvre la fiche', () => {
+  const acc = KIOSK('KioskAccount.tsx');
+  assert.ok(acc.indexOf('<KioskWatchlistSection') > acc.indexOf('MY_ORDERS_TEXTS.titre'), 'après « Mes commandes »');
+  assert.match(acc, /<KioskWatchlistSection key=\{`liste-\$\{authUser\?\.id \?\? 0\}`\} watchlist=\{watchlist\} onOpenFilm=\{onOpenFilm\}/, 'même rappel que « Mes commandes »');
+  const sec = KIOSK('KioskWatchlistSection.tsx');
+  assert.match(sec, /void refresh\(\)\.then\(/, 'une seule lecture à l\'ouverture, qui sert l\'ardoise et la section');
+  assert.ok(!sec.includes('watchApi') && !/\.toggle\(/.test(sec), 'plus de seconde lecture ni de re-toggle');
+  assert.match(sec, /setInList\(filmId, false, \(outcome\) =>/, '« Retirer » vise « retiré »');
+  assert.match(sec, /let alive = true;[\s\S]*alive = false;/, 'garde de démontage');
+  assert.match(sec, /extractTmdbPath\(item\.posterUrl\)/, 'jaquette par le proxy, jamais l\'URL TMDB');
+  assert.ok(!/<img/.test(sec), 'aucune image brute');
+  assert.match(sec, /watchRow\(item\)/);
+  assert.match(sec, /WATCH_TEXTS\.erreurListe/);
+  assert.match(sec, /WATCH_TEXTS\.vide/);
+  assert.match(sec, /onClick=\{\(\) => onOpenFilm\(item\.filmId\)\}/);
+  assert.ok(!/\bdisabled[={]/.test(sec), 'jamais d\'attribut disabled');
+  assert.match(KIOSK('KioskView.tsx'), /<KioskAccount[\s\S]*?watchlist=\{watchlist\}/, 'branchée dans la borne');
+  assert.match(KIOSK('KioskWatchlist.module.css'), /\.kWatchRemove\.kWatchRemove \{[^}]*min-height: max\(48px/, '« Retirer » : 48 px au moins');
+});
+
+test('À voir plus tard: un 401 sur la bascule redemande la connexion puis repart', () => {
+  const hook = KIOSK('useWatchlist.ts');
+  assert.match(hook, /isSessionExpired\(error\) && requestAuthRef\.current/);
+  assert.match(hook, /requestAuthRef\.current\(\(\) => \{\s*if \(shouldResumeAfterLogin\(account, currentAccount\(\)\)\) void setInList\(filmId, inList, onSettled\);\s*\}\);\s*return 'login';/, 'reprise sur la MÊME cible');
+  assert.match(KIOSK('KioskView.tsx'), /useWatchlist\(\{ isAuthenticated, userId: authUser\?\.id \?\? null, onRequestAuth: requestAuth \}\)/);
+});
+
+test('MA LISTE: les commentaires de l\'étoile citent le rendu validé, plus « 10 % plus haute »', () => {
+  assert.ok(!KIOSK('KioskWatchStar.tsx').includes('10 %'));
+  assert.ok(!KIOSK('KioskWatchlist.module.css').includes('10 %'));
+});
+
+test('Vague finale L3: la section se remonte par compte, aucun « 0 » parasite, « Retirer » grisé pendant l\'appel, hauteurs liées', () => {
+  const acc = KIOSK('KioskAccount.tsx');
+  assert.match(acc, /<KioskWatchlistSection key=\{`liste-\$\{authUser\?\.id \?\? 0\}`\}/, 'remontée au changement de compte');
+  assert.ok(!acc.includes('{authUser?.is_admin &&'), 'is_admin arrive en entier : {!!authUser?.is_admin && (…)}');
+  assert.match(acc, /\{!!authUser\?\.is_admin && \(/);
+  assert.match(KIOSK('KioskWatchlist.module.css'), /\.kWatchRemove\[aria-busy="true"\] \{[^}]*opacity: 0\.6/);
+  assert.match(KIOSK('KioskBrowse.module.css'), /Hauteurs recopiées dans slateWatchGap \(kiosk-logic\.ts\) : les changer ensemble\./);
+});
+
+// ===== Réserver un film loué depuis la fiche (livraison 4, tâche 3) =====
+test('RÉSERVATION: « Réserver » en un appui, « Annuler ma réservation » après confirmation, puis la fiche se relit', () => {
+  const action = KIOSK('KioskAction.tsx');
+  const press = action.slice(action.indexOf('const press = async'), action.indexOf('return (', action.indexOf('const press = async')));
+  // Réserver est gratuit : un seul appui (règle du contrôleur), et le verrou ignore l'appui suivant.
+  assert.match(press, /if \(now === 'reserve'\) \{[\s\S]{0,200}void reserveNow\(\);/, 'réserver part en un appui');
+  // Annuler fait perdre la place : la confirmation d'abord, l'appel seulement dans son bouton principal.
+  const reserved = press.slice(press.indexOf("if (now === 'reserved')"));
+  assert.match(reserved, /title: RESERVATION_TEXTS\.annulerTitre,[\s\S]{0,80}body: RESERVATION_TEXTS\.annulerTexte,[\s\S]{0,80}label: RESERVATION_TEXTS\.annulerOui,[\s\S]{0,120}void cancelNow\(\);[\s\S]{0,120}label: RESERVATION_TEXTS\.annulerNon/, 'confirmation avant annulation');
+  assert.ok(!press.includes('reservations.cancel('), 'l\'appui n\'annule jamais lui-même');
+  const call = action.slice(action.indexOf('const reservationNow'), action.indexOf('const reserveNow'));
+  assert.ok(call.includes('reservationCall('), 'un seul appel à la fois (verrou testé)');
+  assert.ok(call.indexOf('onReservationChange()') !== -1 && call.indexOf('onReservationChange()') < call.indexOf("status === 'error'"), 'relecture du détail après l\'appel, réussi ou refusé');
+  assert.match(call, /title: result\.message/, 'le refus du serveur est montré tel quel');
+  assert.match(action, /RESERVATION_TEXTS\.okTitre, RESERVATION_TEXTS\.okTexte\(/, 'réservation enregistrée : le rang');
+  assert.match(action, /aria-busy=\{renting \|\| reserving\}/, 'appel en cours affiché');
+  assert.match(action, /action === 'reserved' && !renting \? resa\.kLongLabel/, '« Annuler ma réservation » un cran plus petit');
+  assert.match(KIOSK('KioskReservations.module.css'), /\.kLongLabel\.kLongLabel \{[^}]*font-size: calc\(var\(--k-btn-size\) \* 0\.85\);/, 'il garde ses marges dans le bouton');
+  assert.ok(!/\bdisabled\b/.test(action), 'aucun bouton grisé');
+  // Invité : la connexion, puis l'état se relit — pas de réservation partie toute seule sur un détail d'invité.
+  assert.match(press, /if \(afterLogin && \(now === 'reserve' \|\| now === 'reserved'\)\) return;/);
+  assert.match(press, /onRequestAuth\(\(\) => \{\s*void press\(true\);/);
+  const view = KIOSK('KioskView.tsx');
+  assert.equal((view.match(/<KioskAction [^>]*onReservationChange=\{refreshDetail\}/g) || []).length, 2, 'les deux boutons d\'action relisent le détail');
+  assert.match(view, /const refreshDetail = useCallback\(\(\) => setDetailRetry\(\(n\) => n \+ 1\), \[\]\);/);
+  assert.match(view, /\}, \[displayedId, displayedTmdbId, detailRetry, viewerId\]\);/, 'le détail se relit au changement de compte (exemplaires comptés pour CE visiteur)');
+  assert.match(view, /holds: \(film\.rental_status\.holds \?\? \[\]\)\.map\(\(h\) => \(\{ atMs: parseServerDate\(h\.held_until\), mine: h\.mine \}\)\),/);
+  assert.match(view, /myReservation: myReservationFrom\(film\.rental_status\.my_reservation\),/);
+  const detail = KIOSK('KioskDetail.tsx');
+  assert.match(detail, /reservationStatusLine\(detail\?\.myReservation \?\? null\)/, 'la ligne d\'état de la fiche');
+  assert.ok(detail.indexOf('{status && ') > detail.indexOf('styles.kCopiesTitle') && detail.indexOf('{status && ') < detail.indexOf('<ul className={styles.kCopies}>'), 'au-dessus des lignes d\'exemplaires');
+  assert.match(KIOSK('useKioskReturn.ts'), /holds: \(film\.rental_status\.holds \?\? \[\]\)\.map/, 'le message du retour voit aussi les exemplaires tenus');
+});
+
+test('RÉSERVATION R7: le détail est rangé avec son visiteur ; celui d\'un autre compte n\'est jamais affiché', () => {
+  const view = KIOSK('KioskView.tsx');
+  assert.match(view, /useState<\{ filmId: number; viewerId: number \| null; data: KioskFilmDetail \} \| null>\(null\)/, 'le détail porte le compte pour lequel il a été lu');
+  assert.match(view, /setDetail\(\{\s*filmId: displayedId,\s*viewerId,\s*data: \{/, 'rangé avec le viewerId de la lecture');
+  // Au changement de compte : nul (rien d'affiché) jusqu'à la relecture, que viewerId déclenche.
+  assert.match(view, /const currentDetail = detail !== null && detail\.filmId === displayedId && detail\.viewerId === viewerId \? detail\.data : null;/);
+  assert.match(view, /\}, \[displayedId, displayedTmdbId, detailRetry, viewerId\]\);/);
+});
+
+test('RÉSERVATION R5: la fiche se relit après un refus de location et après la reconnexion d\'une réservation', () => {
+  const action = KIOSK('KioskAction.tsx');
+  // Un refus de location (« Réservé pour un autre membre… », stock épuisé) : les exemplaires ont changé au serveur.
+  const rent = action.slice(action.indexOf('const rentNow = async'), action.indexOf('const reservationNow'));
+  const refused = rent.slice(rent.indexOf("if (result.status === 'error')"));
+  assert.ok(refused.indexOf('onReservationChange()') !== -1 && refused.indexOf('onReservationChange()') < refused.indexOf('return;'), 'refus de location : le détail se relit');
+  // Session expirée pendant une réservation : une fois reconnecté, le détail est relu pour CE compte.
+  const call = action.slice(action.indexOf('const reservationNow'), action.indexOf('const reserveNow'));
+  assert.match(call, /onRequestAuth\(\(\) => onReservationChange\(\)\)/, 'reconnexion : le détail se relit');
+  assert.ok(!call.includes('onRequestAuth(() => {})'), 'plus de reconnexion qui ne relit rien');
+});
+
+// ===== Livraison 4, tâche 4 : « Mes réservations » dans « Mon compte » =====
+test('RÉSERVATIONS: la section est entre « Mes commandes » et « À voir plus tard », remontée par compte, confirme l\'annulation comme la fiche', () => {
+  const acc = KIOSK('KioskAccount.tsx');
+  const at = acc.indexOf('<KioskReservations');
+  assert.ok(at > acc.indexOf('MY_ORDERS_TEXTS.titre') && at < acc.indexOf('<KioskWatchlistSection'), 'après « Mes commandes », avant « À voir plus tard »');
+  assert.match(acc, /<KioskReservations key=\{`reservations-\$\{authUser\?\.id \?\? 0\}`\} onOpenFilm=\{onOpenFilm\} onNotice=\{onNotice\}/, 'remontée au changement de compte, même rappel d\'ouverture');
+  const sec = KIOSK('KioskReservations.tsx');
+  assert.match(sec, /reservations\s*\.list\(\)/, 'une lecture à l\'ouverture');
+  assert.match(sec, /alive\.current/, 'garde de démontage');
+  assert.match(sec, /extractTmdbPath\(item\.posterUrl\)/, 'affiche par le proxy');
+  assert.ok(!sec.includes('<img'), 'jamais l\'URL TMDB directe');
+  assert.match(sec, /onClick=\{\(\) => onOpenFilm\(item\.filmId\)\}/, 'la ligne ouvre la fiche');
+  assert.match(sec, /title: RESERVATION_TEXTS\.annulerTitre,[\s\S]{0,80}body: RESERVATION_TEXTS\.annulerTexte,[\s\S]{0,200}label: RESERVATION_TEXTS\.annulerOui,[\s\S]{0,120}void cancel\(filmId\)[\s\S]{0,200}label: RESERVATION_TEXTS\.annulerNon/, 'la même confirmation que la fiche, l\'appel dans son bouton principal');
+  assert.ok(!/onClick=\{\(\) => (void )?cancel\(/.test(sec), 'l\'appui sur « Annuler » n\'annule jamais lui-même');
+  assert.match(sec, /reservationCall\(\(\) => reservations\.cancel\(filmId\), lock\)/, 'un appel à la fois par ligne');
+  // R6 : un ensemble, pas un seul film — chaque ligne dont l'annulation est en route reste estompée.
+  assert.match(sec, /useState<ReadonlySet<number>>\(\(\) => new Set\(\)\)/, 'busyIds : Set<number>');
+  assert.match(sec, /aria-busy=\{busyIds\.has\(item\.filmId\)\}/);
+  assert.match(sec, /setBusyIds\(\(prev\) => new Set\(prev\)\.add\(filmId\)\)/, 'une ligne de plus en cours, les autres gardées');
+  assert.match(sec, /next\.delete\(filmId\)/, 'seule la ligne qui a répondu se rallume');
+  assert.ok(!sec.includes('busyId '), 'plus de busyId unique');
+  assert.ok(!/\bdisabled\b/.test(sec), 'aucun bouton grisé');
+  assert.match(KIOSK('KioskReservations.module.css'), /\.kResaCancel\.kResaCancel \{[^}]*min-height: max\(48px, 11cqw\);/, 'bouton ≥ 48 px');
+});
+
+test('RÉSERVATIONS: les sections de « Mon compte » remontées par compte ont chacune sa clé (frères à clé identique = copies empilées)', () => {
+  const acc = KIOSK('KioskAccount.tsx');
+  const keys = [...acc.matchAll(/<Kiosk(?:Reservations|WatchlistSection) key=\{([^}]*\}?[^}]*)\}/g)].map((m) => m[1]);
+  assert.equal(keys.length, 2, 'les deux sections portent une clé');
+  assert.equal(new Set(keys).size, keys.length, 'clés toutes différentes');
+});
+
+test('RÉSERVATIONS: « Annuler ma réservation » en rouge, pas dans l\'orange de « Louer » (Rusmir, 01/12)', () => {
+  assert.match(KIOSK('KioskAction.tsx'), /\$\{action === 'reserved' \? resa\.kCancelMine : ''\}/, 'la classe rouge sur le bouton quand le film est réservé');
+  assert.match(KIOSK('KioskReservations.module.css'), /\.kCancelMine\.kCancelMine \{[^}]*border-color: var\(--k-edge-red\);[^}]*background: var\(--k-skin-red\);/, 'la teinte rouge, devant .kLouer');
+  assert.match(KIOSK('KioskView.module.css'), /--k-skin-red:[\s\S]*?--k-edge-red: #ffb4a8;/, 'la teinte définie avec les autres');
 });

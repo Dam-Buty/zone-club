@@ -1,0 +1,59 @@
+/* Réservations de la borne (spec 2026-11-30-borne-commandes-reservations, § 8) : la ligne d'état de la fiche (tâche 3
+   de la livraison 4) ; « Mes réservations » de « Mon compte » (tâche 4) s'y ajoutera. */
+
+/* Sous « Exemplaires », au-dessus des lignes : sa place dans la file, ou l'exemplaire qu'on lui garde. Le cyan des
+   cadres de la borne, pour la distinguer du jaune des exemplaires disponibles. */
+.kResaState {
+  margin: 0 0 0.4cqw;
+  font-weight: 700;
+  color: #7fdcff;
+}
+
+/* « Annuler ma réservation » sur le bouton d'action : en taille normale, le libellé occupe exactement toute la largeur
+   du bouton (9,6 em pour 9,6 em, mesuré le 01/12/2026 à 320, 360 et 412 px de large ; 1 px de trop sur PC). Un cran
+   plus petit, il garde ses marges. Sélecteur doublé : il passe devant `.kLouer`, d'une autre feuille. */
+.kLongLabel.kLongLabel {
+  font-size: calc(var(--k-btn-size) * 0.85);
+}
+
+/* « Annuler ma réservation » : le bouton d'action en rouge plutôt qu'en orange (Rusmir, 01/12/2026), pour qu'on ne le
+   confonde pas avec « Louer » ou « Réserver ». Sélecteur doublé : il passe devant `.kLouer`, d'une autre feuille. */
+.kCancelMine.kCancelMine {
+  border-color: var(--k-edge-red);
+  background: var(--k-skin-red);
+  text-shadow: 0 0.25cqw 0.12cqw rgba(80, 0, 0, 0.55);
+}
+
+/* « Mes réservations » dans « Mon compte » : une ligne = la zone d'ouverture (jaquette, titre, rang ou échéance) puis
+   « Annuler ». Le reste de la ligne reprend les classes des panneaux (KioskPanels.module.css). */
+.kResaOpen {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 3cqw;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* L'exemplaire tenu : l'orange des valeurs de l'ardoise, comme la mention « À voir plus tard ». */
+.kResaHeld {
+  font-weight: 700;
+  color: #f0641e;
+}
+
+/* Classe doublée : elle l'emporte sur `.kNoticeBtn` d'un autre module quel que soit l'ordre des feuilles. */
+.kResaCancel[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.kResaCancel.kResaCancel {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.2cqw;
+}

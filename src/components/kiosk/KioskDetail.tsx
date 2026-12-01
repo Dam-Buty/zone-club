@@ -16,7 +16,9 @@ import {
   type DetailTab,
 } from './kiosk-logic';
 import { copyLines } from './kiosk-copies';
+import { reservationStatusLine } from './kiosk-reservation-logic';
 import styles from './KioskBrowse.module.css';
+import resa from './KioskReservations.module.css';
 
 // Fiche détaillée d'un film, ouverte d'un appui sur sa jaquette (Rusmir, 17/11/2026 : « une
 // nouvelle page où on conserve la jaquette, le bouton location ou le retour, et où on aura toute
@@ -250,9 +252,11 @@ interface KioskDetailProps {
   onOpenFilm: (film: Film) => void;
   /** Le bouton « LOUER » du film, le même que sur le parcours. */
   action: ReactNode;
+  /** La ligne « MA LISTE ☆ » de l'ardoise, la même que sur le parcours. */
+  watch?: ReactNode;
 }
 
-export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, onBack, onOpenFilm, action }: KioskDetailProps) {
+export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, onBack, onOpenFilm, action, watch }: KioskDetailProps) {
   const tmdbId = film.tmdb_id ?? null;
   const extras = useFilmLoad(tmdbId, loadExtras);
   const related = useFilmLoad(tab === 'voir-aussi' ? tmdbId : null, loadRelated);
@@ -270,6 +274,8 @@ export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, o
 
   const audience = typeof extras === 'object' ? audienceLabel(extras.certification) : null;
   const copies = copyLines(detail);
+  // Sa réservation, au-dessus des exemplaires : « Vous êtes 2e dans la file » ou « Réservé pour vous jusqu'au … ».
+  const status = reservationStatusLine(detail?.myReservation ?? null);
   const tabName = DETAIL_TABS.find((t) => t.id === tab)?.label ?? '';
 
   // Une rubrique plus longue que le cadre se signale par un triangle au coin bas du cadre, tant
@@ -291,7 +297,7 @@ export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, o
   }, []);
 
   return (
-    <div className={styles.kDetail}>
+    <div className={styles.kDetail} data-testid="borne-fiche">
       {/* Les rubriques du film, à la place des rayons : six onglets dans la même colonne. */}
       <div className={`${styles.kSide} ${styles.kSideDetail}`} role="tablist" aria-label="Rubriques de la fiche">
         {DETAIL_TABS.map(({ id, label }) => (
@@ -318,6 +324,7 @@ export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, o
             <KioskPoster film={film} size="w342" className={styles.kPosterFill} eager />
           </div>
         }
+        watch={watch}
       />
 
       {/* La rubrique choisie, dans tout le cadre du dessous ; la disponibilité y reste affichée. */}
@@ -325,6 +332,7 @@ export function KioskDetail({ film, detail, detailFailed, covered, tab, onTab, o
         {copies && (
           <div className={styles.kDetailAvail} role="group" aria-label="Exemplaires">
             <p className={styles.kCopiesTitle}>Exemplaires</p>
+            {status && <p className={resa.kResaState}>{status}</p>}
             <ul className={styles.kCopies}>
               {copies.map((c) => (
                 <li key={c.n} className={c.available ? styles.kCopyFree : styles.kCopyOut}>

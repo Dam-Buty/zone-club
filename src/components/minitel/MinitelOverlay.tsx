@@ -55,8 +55,8 @@ export function MinitelOverlay() {
   // Load existing requested film IDs when entering commander mode
   useEffect(() => {
     if (minitelMode !== 'commander' || !isAuthenticated) return
-    api.filmRequests.getAll()
-      .then((requests) => setRequestedIds(new Set(requests.map((r: { tmdb_id: number }) => r.tmdb_id))))
+    api.filmRequests.mine()
+      .then((requests) => setRequestedIds(new Set(requests.map((r) => r.tmdbId))))
       .catch(() => {})
   }, [minitelMode, isAuthenticated, setRequestedIds])
 
@@ -163,7 +163,7 @@ export function MinitelOverlay() {
       // Arrow nav already skips them, but a stale mouse-hover index could
       // route here — keep the POST guarded.
       if (commanderLocalTmdbIds.has(r.id) || requestedIds.has(r.id)) return
-      api.filmRequests.create({
+      api.filmRequests.order({
         tmdb_id: r.id,
         title: r.title,
         poster_url: r.poster_path ? tmdb.posterUrl(r.poster_path, 'w342') : null,
@@ -171,12 +171,21 @@ export function MinitelOverlay() {
         const next = new Set(requestedIds)
         next.add(r.id)
         setRequestedIds(next)
-      }).catch(() => {})
+      }).catch((err: { code?: string }) => {
+        // Déjà commandé par ce compte : la ligne passe à DEMANDE. Limite atteinte : l'écran le dit.
+        if (err?.code === 'already-mine') {
+          const next = new Set(requestedIds)
+          next.add(r.id)
+          setRequestedIds(next)
+        } else if (err?.code === 'limit') {
+          setTmdbState('limit')
+        }
+      })
       return
     }
   }, [
     minitelMode, minitelSelectedAisle, films, minitelPageIndex, minitelQuery,
-    tmdbResults, isAuthenticated, requestedIds, commanderLocalTmdbIds, buildAllFilms, setRequestedIds,
+    tmdbResults, isAuthenticated, requestedIds, commanderLocalTmdbIds, buildAllFilms, setRequestedIds, setTmdbState,
     setMinitelMode, setMinitelQuery, setMinitelSelectedAisle, setMinitelSelectedFilm, setMinitelPageIndex,
   ])
 

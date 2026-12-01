@@ -188,6 +188,55 @@ try {
   console.error("[db] migration des exemplaires (user_version 1) en échec :", e);
 }
 
+/**
+ * Plusieurs demandeurs par film commandé (spec 2026-11-30-borne-commandes-reservations, § 5.2, lib/requests.ts).
+ * `film_requests` garde une ligne par film ; `film_request_users` liste ses demandeurs, le premier compris. La table
+ * est créée à chaque démarrage (base neuve comme ancienne) ; l'inscription des demandes existantes est UNIQUE, guidée
+ * par PRAGMA user_version : « prévenu le » est déjà rempli pour les demandes refusées et celles dont le film est
+ * disponible, pour qu'aucun ancien demandeur ne reçoive d'avis parasite. Exportée pour être rejouée par les tests sur
+ * une base d'avant la livraison 2.
+ */
+export function migrateFilmRequestUsers(database: Database.Database): void {
+  try {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS film_request_users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        request_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        notified_at DATETIME,
+        FOREIGN KEY (request_id) REFERENCES film_requests(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        UNIQUE(request_id, user_id)
+      )
+    `);
+    database.exec(
+      "CREATE INDEX IF NOT EXISTS idx_film_request_users_user ON film_request_users(user_id)",
+    );
+    const version = database.pragma("user_version", { simple: true }) as number;
+    // Seulement après la migration 1 : si elle a échoué, la sauter ici la perdrait pour toujours (elle est rejouée au
+    // démarrage suivant, puis celle-ci).
+    if (version === 1) {
+      database.transaction(() => {
+        database.prepare(`
+          INSERT OR IGNORE INTO film_request_users (request_id, user_id, created_at, notified_at)
+          SELECT r.id, r.user_id, r.created_at,
+                 CASE WHEN r.status = 'rejected'
+                        OR EXISTS (SELECT 1 FROM films f WHERE f.tmdb_id = r.tmdb_id AND f.is_available = 1
+                                   AND (COALESCE(f.file_path_vo_transcoded, '') != '' OR COALESCE(f.file_path_vf_transcoded, '') != ''))
+                      THEN r.created_at END
+          FROM film_requests r
+        `).run();
+        database.pragma("user_version = 2");
+      })();
+    }
+  } catch (e) {
+    console.error("[db] migration des demandeurs de commandes (user_version 2) en échec :", e);
+  }
+}
+
+migrateFilmRequestUsers(db);
+
 // Return requests table
 try {
   db.exec(`
@@ -281,22 +330,70 @@ try {
   );
 } catch { /* idempotent: column/index already exists */ }
 
-// Push subscriptions table (Web Push notifications)
+// La table push_subscriptions (Web Push) n'est plus créée depuis le 30/11/2026 : aucune notification ne passe par
+// les serveurs de Google, d'Apple ou de Mozilla. Une base qui l'a déjà la garde, inutilisée (pas de migration destructive).
+
+// Avis de la borne (commande disponible, refusée, réservation prête…) : montrés une fois, vus sur tous les appareils
 try {
   db.exec(`
-    CREATE TABLE IF NOT EXISTS push_subscriptions (
+    CREATE TABLE IF NOT EXISTS notices (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
-      endpoint TEXT NOT NULL UNIQUE,
-      p256dh TEXT NOT NULL,
-      auth TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      film_id INTEGER,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      seen_at DATETIME,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (film_id) REFERENCES films(id) ON DELETE SET NULL
     )
   `);
   db.exec(
-    "CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions(user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_notices_user_seen ON notices(user_id, seen_at)",
   );
 } catch { /* idempotent: column/index already exists */ }
+
+// Liste « À voir plus tard » de la borne : un film par compte, du plus récent au plus ancien
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS watchlist (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      film_id INTEGER NOT NULL,
+      added_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (film_id) REFERENCES films(id) ON DELETE CASCADE,
+      UNIQUE(user_id, film_id)
+    )
+  `);
+} catch { /* idempotent: column/index already exists */ }
+
+// Réservations d'un film loué (spec 2026-11-30-borne-commandes-reservations, § 8, lib/reservations.ts) : une file par
+// film, servie dans l'ordre. Une seule réservation `en-file`/`tenue` par compte et par film, contrôlée par `reserve`
+// sous transaction (les lignes finies restent, pour l'historique). `CREATE … IF NOT EXISTS` ne lève rien sur une base
+// à jour : une erreur ici est une vraie panne, journalisée comme les migrations des exemplaires et des demandeurs (le
+// démarrage continue ; réserver échouera, visiblement).
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS reservations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      film_id INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      state TEXT NOT NULL DEFAULT 'en-file'
+        CHECK (state IN ('en-file', 'tenue', 'utilisee', 'tombee', 'annulee')),
+      held_until DATETIME,
+      notified_at DATETIME,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (film_id) REFERENCES films(id) ON DELETE CASCADE
+    )
+  `);
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_reservations_film_state ON reservations(film_id, state)",
+  );
+} catch (e) {
+  console.error("[réservations] table non créée :", e);
+}
 
 export default db;

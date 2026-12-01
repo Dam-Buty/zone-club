@@ -3,7 +3,8 @@ import type { SceneType } from '../types';
 /**
  * La scène où reprend un chargement de la page : la devanture, toujours — c'est là que sont la borne
  * et la porte. Deux exceptions seulement :
- *  - le lien d'une notification « film terminé sur la TV » (`castEnded`), qui mène lui-même au lecteur ;
+ *  - le lien `castEnded` (« film terminé sur la TV »), qui mène lui-même au lecteur : lien gardé tel quel,
+ *    mais le serveur ne le produit plus depuis le retrait des notifications (30/11/2026) ;
  *  - un onglet que le navigateur avait déchargé pour libérer de la mémoire et qu'il recharge au retour
  *    du visiteur (`document.wasDiscarded`) : celui-ci n'a rien demandé, il retrouve la scène qu'il
  *    avait quittée.

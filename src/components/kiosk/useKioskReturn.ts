@@ -41,6 +41,8 @@ async function copiesAfterReturn(tmdbId: number | undefined): Promise<string[] |
     const lines = copyLines({
       stock: film.rental_status.stock,
       returns: (film.rental_status.active_returns ?? []).map((r) => ({ atMs: parseServerDate(r.expires_at), mine: r.mine })),
+      // La K7 rendue a pu partir à la file : son exemplaire se dit « réservé », pas « disponible ».
+      holds: (film.rental_status.holds ?? []).map((h) => ({ atMs: parseServerDate(h.held_until), mine: h.mine })),
     });
     return lines?.map((c) => `n° ${c.n} · ${c.text}`);
   } catch {
@@ -135,7 +137,8 @@ interface ReturnPromptOptions {
  * La proposition faite à l'arrivée : à la première fois que la borne est au repos, on relit le compte puis on pose la
  * question une seule fois pour cette ouverture, sur la location vue à 80 % et jamais proposée.
  */
-export function useReturnPrompt({ active, startReturn, onNotice, films, onAsk }: ReturnPromptOptions): void {
+export function useReturnPrompt({ active, startReturn, onNotice, films, onAsk }: ReturnPromptOptions): { settled: boolean } {
+  const [settled, setSettled] = useState(false);
   const fetchMe = useStore((state) => state.fetchMe);
   const evaluated = useRef(false);
   const activeRef = useRef(active);
@@ -147,6 +150,14 @@ export function useReturnPrompt({ active, startReturn, onNotice, films, onAsk }:
     if (!active || evaluated.current) return;
     evaluated.current = true;
     void (async () => {
+      // « Réglée » : l'évaluation est finie, avec ou sans proposition ; l'avis à l'arrivée passe après elle.
+      try {
+        await evaluate();
+      } finally {
+        if (evaluated.current) setSettled(true);
+      }
+    })();
+    async function evaluate() {
       await fetchMe();
       // Le visiteur a ouvert autre chose pendant la relecture : on réévaluera à son prochain repos.
       if (!activeRef.current) {
@@ -173,6 +184,7 @@ export function useReturnPrompt({ active, startReturn, onNotice, films, onAsk }:
         primary: { label: 'Rendre la K7', onPress: () => void start(candidate.filmId) },
         secondary: { label: 'Plus tard', onPress: () => notify(null) },
       });
-    })();
+    }
   }, [active, fetchMe]);
+  return { settled };
 }

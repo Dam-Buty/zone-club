@@ -57,8 +57,8 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
   // Load user's existing requests
   useEffect(() => {
     if (isOpen && isAuthenticated) {
-      api.filmRequests.getAll().then((requests) => {
-        setRequestedIds(new Set(requests.map((r) => r.tmdb_id)));
+      api.filmRequests.mine().then((requests) => {
+        setRequestedIds(new Set(requests.map((r) => r.tmdbId)));
       }).catch(console.error);
     }
   }, [isOpen, isAuthenticated]);
@@ -74,7 +74,7 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
     setSuccess(null);
 
     try {
-      await api.filmRequests.create({
+      await api.filmRequests.order({
         tmdb_id: film.id,
         title: film.title,
         poster_url: film.poster_path ? tmdb.posterUrl(film.poster_path, 'w342') : null,

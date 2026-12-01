@@ -41,7 +41,8 @@ export type FinishedCastSession = {
 };
 
 /**
- * Séances de Cast non closes, pas encore notifiées, dont l'heure de fin estimée est passée.
+ * Séances de Cast non closes dont l'heure de fin estimée est passée. `notified = 0` écarte encore les séances
+ * notifiées du temps des notifications push (retirées le 30/11/2026) ; plus rien n'écrit cette colonne.
  * `estimated_end_at` est écrite en ISO (« 2026-11-17T21:04:05.000Z ») : comparée telle quelle à
  * `datetime('now')` (« 2026-11-17 21:05:00 »), le « T » passe après l'espace et une séance finie le jour
  * même n'était trouvée qu'après minuit UTC. On compare donc des dates normalisées par `datetime()`.

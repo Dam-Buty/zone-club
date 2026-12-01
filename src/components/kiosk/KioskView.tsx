@@ -24,6 +24,10 @@ import { MOBILE_RETURN, PC_RETURN, useReturnFilm } from './useReturnFilm';
 import { useKioskRewind } from './useKioskRewind';
 import { KioskReview } from './KioskReview';
 import { KioskNotice, type KioskNoticeSpec } from './KioskNotice';
+import { KioskOrder } from './KioskOrder';
+import { useOpenFilmById } from './useOpenFilmById';
+import { useWatchlist } from './useWatchlist';
+import { KioskWatchStar } from './KioskWatchStar';
 import { KioskSearch } from './KioskSearch';
 import { KioskWelcome } from './KioskWelcome';
 import {
@@ -41,6 +45,7 @@ import {
   lcdPitchInDevicePixels,
   phoneLayout,
   phoneLayoutVars,
+  QUIT_CONFIRM,
   readyLaunchStep,
   readyVersionRow,
   castEndNotice,
@@ -52,6 +57,8 @@ import {
 import { followView, viewingAngle, type EyeDirection } from './viewing-angle';
 import states from './KioskStates.module.css';
 import { useFilmTap, useLiftHold, useRentalEnd, useWaitingBonus } from './kiosk-hooks';
+import { myReservationFrom } from './kiosk-reservation-logic';
+import { useArrivalNotices } from './useArrivalNotices';
 import styles from './KioskView.module.css';
 
 // La vidéo de distribution, écrite par tools/devanture-borne/distribution_sorties.py, et ce qui l'accompagne
@@ -310,7 +317,8 @@ export function KioskView() {
   // encore touchée ; un appui ouvre le catalogue. Il ne revient pas tant que la borne reste montée.
   const [welcome, setWelcome] = useState(true);
 
-  const [mode, setMode] = useState<'browse' | 'search'>('browse');
+  // 'order' : « Commander un film », ouvert depuis la recherche (livraison 2, tâche 4).
+  const [mode, setMode] = useState<'browse' | 'search' | 'order'>('browse');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   // Fiche détaillée du film affiché, ouverte d'un appui sur sa jaquette, et sa rubrique.
   const [detailOpen, setDetailOpen] = useState(false);
@@ -339,6 +347,8 @@ export function KioskView() {
   const [accountOpen, setAccountOpen] = useState(false);
   // La liste « Version préférée », ouverte depuis « Mon compte » à la place de son contenu.
   const [prefOpen, setPrefOpen] = useState(false);
+  // La page « Administration », ouverte depuis « Mon compte » à la place de son contenu (comptes administrateurs).
+  const [adminOpen, setAdminOpen] = useState(false);
   // Film dont la critique s'écrit (formulaire de la tâche 6 du plan « Mon compte »).
   const [reviewFilmId, setReviewFilmId] = useState<number | null>(null);
   const onRenting = useCallback((filmId: number | null) => {
@@ -585,6 +595,13 @@ export function KioskView() {
   // « quitter » est la SEULE sortie de la borne (avec ses deux relais : « Quitter » du message
   // « Catalogue indisponible » et de l'invitation à redresser le téléphone).
   const quit = useCallback(() => setScene('exterior'), [setScene]);
+  // Le « Quitter » du haut demande d'abord confirmation (« Rester » ferme le message ; le geste retour aussi).
+  const askQuit = useCallback(() => setNotice({
+    title: QUIT_CONFIRM.title,
+    body: QUIT_CONFIRM.body,
+    primary: { label: QUIT_CONFIRM.confirm, onPress: quit },
+    secondary: { label: QUIT_CONFIRM.stay, onPress: () => setNotice(null) },
+  }), [quit]);
 
   // ----- Catalogue : jamais un écran vide -----
   const catalogue = useMemo(() => allFilms(films), [films]);
@@ -630,6 +647,28 @@ export function KioskView() {
   // parcours est remonté (clé) pour repartir de cet onglet, bande au début.
   const [browse, setBrowse] = useState<{ key: number; tab?: KioskTab }>({ key: 0 });
   const closeSearch = useCallback(() => setMode('browse'), []);
+  // Le texte tapé passe de la recherche à la commande et revient avec elle. La commande l'écrit à chaque frappe dans
+  // une référence (sans rendre la borne) ; il n'est lu qu'au retour.
+  const [searchQuery, setSearchQuery] = useState('');
+  const orderTypedRef = useRef('');
+  const openOrder = (query: string) => {
+    setSearchQuery(query);
+    orderTypedRef.current = query;
+    setMode('order');
+  };
+  const closeOrder = () => {
+    setSearchQuery(orderTypedRef.current);
+    setMode('search');
+  };
+  // « Voir la fiche » de la commande : la fiche ne s'ouvre que sur un film présent au catalogue (useOpenFilmById).
+  const openFilmById = useOpenFilmById({
+    onOpen: (filmId) => {
+      setSelectedId(filmId);
+      setMode('browse');
+      openDetail();
+    },
+    onNotice: setNotice,
+  });
   const pickFromSearch = (film: Film) => {
     setSelectedId(film.id);
     setBrowse((current) => ({ key: current.key + 1, tab: film.aisle ?? 'tous' }));
@@ -639,12 +678,14 @@ export function KioskView() {
   // ----- Détail du film affiché : versions jouables et copies restantes -----
   // La réponse porte l'identifiant du film demandé : celle d'un film qu'on ne regarde déjà plus
   // est ignorée. En cas d'échec le détail reste inconnu (version « — », stock non vérifié).
-  const [detail, setDetail] = useState<{ filmId: number; data: KioskFilmDetail } | null>(null);
+  const [detail, setDetail] = useState<{ filmId: number; viewerId: number | null; data: KioskFilmDetail } | null>(null);
   // L'échec est retenu (pour ce film) : la fiche le dit, et sa réouverture redemande le détail.
   const [detailFailed, setDetailFailed] = useState<number | null>(null);
   const [detailRetry, setDetailRetry] = useState(0);
   const displayedId = displayed?.id ?? null;
   const displayedTmdbId = displayed?.tmdb_id ?? null;
+  // Les exemplaires libres et la réservation sont comptés pour CE visiteur : le détail se relit au changement de compte.
+  const viewerId = authUser?.id ?? null;
   useEffect(() => {
     if (displayedId === null || displayedTmdbId === null) return;
     let cancelled = false;
@@ -656,12 +697,15 @@ export function KioskView() {
         setDetailFailed(null);
         setDetail({
           filmId: displayedId,
+          viewerId,
           data: {
             vf: !!film.has_vf,
             vo: !!film.has_vo,
             copiesLeft: film.rental_status.available_copies,
             stock: film.rental_status.stock,
             returns: (film.rental_status.active_returns ?? []).map((r) => ({ atMs: parseServerDate(r.expires_at), mine: r.mine })),
+            holds: (film.rental_status.holds ?? []).map((h) => ({ atMs: parseServerDate(h.held_until), mine: h.mine })),
+            myReservation: myReservationFrom(film.rental_status.my_reservation),
             directors: (film.directors ?? []).map((d) => d.name),
             cast: (film.actors ?? []).map((a) => a.name),
             roles: (film.actors ?? []).map((a) => ({ name: a.name, character: a.character ?? '' })),
@@ -676,8 +720,11 @@ export function KioskView() {
     return () => {
       cancelled = true;
     };
-  }, [displayedId, displayedTmdbId, detailRetry]);
-  const currentDetail = detail !== null && detail.filmId === displayedId ? detail.data : null;
+  }, [displayedId, displayedTmdbId, detailRetry, viewerId]);
+  // Lu pour un autre compte (connexion, déconnexion) : rien d'affiché jusqu'à la relecture pour celui-ci.
+  const currentDetail = detail !== null && detail.filmId === displayedId && detail.viewerId === viewerId ? detail.data : null;
+  // Après une réservation (ou son annulation), la fiche relit le détail : exemplaires, rang, tenue.
+  const refreshDetail = useCallback(() => setDetailRetry((n) => n + 1), []);
 
   const closeNotice = useCallback(() => setNotice(null), []);
   const rewind = useKioskRewind({ onNotice: setNotice });
@@ -712,6 +759,9 @@ export function KioskView() {
     setAuthOpen(false);
     then?.();
   }, [pendingAction]);
+  // « MA LISTE ☆ » sur l'ardoise du parcours et de la fiche (livraison 3) : la liste « À voir plus tard » du compte.
+  const watchlist = useWatchlist({ isAuthenticated, userId: authUser?.id ?? null, onRequestAuth: requestAuth });
+  const watchStar = (film: Film) => <KioskWatchStar film={film} watchlist={watchlist} isAuthenticated={isAuthenticated} onRequestAuth={requestAuth} onNotice={setNotice} />;
   const openAccount = () => {
     if (authVisible) return;
     // Le compte se pose au même niveau que la recherche : on la ferme d'abord, sinon il s'ouvrirait dessous.
@@ -732,6 +782,10 @@ export function KioskView() {
       requestAuth(() => setAccountOpen(true));
     }
   }, [accountOpen, isAuthenticated, requestAuth]);
+  // Compte fermé, déconnexion ou droits perdus (relecture du compte) : la page « Administration » se ferme.
+  useEffect(() => {
+    if (!accountOpen || !authUser?.is_admin) setAdminOpen(false);
+  }, [accountOpen, authUser?.is_admin]);
 
   // ----- « Location terminée » / « Vous êtes déconnecté » (refonte du Cast, spec 2026-11-18, § 5.2 bis) -----
   // La location du film qui passait sur la TV a disparu (échéance, retour), ou le compte s'est déconnecté (la location
@@ -760,11 +814,19 @@ export function KioskView() {
       : notice ?? rentalOverNotice;
 
   // La proposition de rendre un film vu, une fois par ouverture de la borne, quand rien d'autre n'est ouvert.
-  useReturnPrompt({
-    active: !welcome && isAuthenticated && !isPlayerOpen && overlay === null && !busy && reviewFilmId === null && !authVisible,
+  const atRest = !welcome && isAuthenticated && !isPlayerOpen && overlay === null && !busy && reviewFilmId === null && !authVisible;
+  const { settled: returnSettled } = useReturnPrompt({
+    active: atRest,
     startReturn,
     onAsk: returnFilm.want,
     onNotice: setNotice,
+    films: catalogue,
+  });
+  // Les avis de l'arrivée (commande arrivée, film réservé revenu) : après la proposition, quand aucun message n'est ouvert.
+  useArrivalNotices({
+    active: atRest && returnSettled && notice === null && total > 0 && !detailOpen && !accountOpen && mode !== 'search' && mode !== 'order',
+    onNotice: setNotice,
+    onOpenFilm: (film) => { setSelectedId(film.id); setMode('browse'); openDetail(); },
     films: catalogue,
   });
 
@@ -798,10 +860,12 @@ export function KioskView() {
       accountOpen,
       reviewOpen: reviewFilmId !== null,
       prefOpen: accountOpen && prefOpen,
+      adminOpen: accountOpen && adminOpen && !!authUser?.is_admin,
       noticeClosable: catalog !== 'unavailable',
       authOpen,
       phrasePending: pendingPhrase !== null,
       searchOpen: mode === 'search',
+      orderOpen: mode === 'order',
       detailOpen,
       trailerOpen: detailOpen && detailTab === 'bande-annonce',
     });
@@ -817,10 +881,12 @@ export function KioskView() {
     else if (action === 'close-ready') closeReady();
     else if (action === 'close-review') setReviewFilmId(null);
     else if (action === 'close-pref') setPrefOpen(false);
+    else if (action === 'close-admin') setAdminOpen(false);
     else if (action === 'close-account') setAccountOpen(false);
     else if (action === 'cancel-auth') cancelAuth();
     else if (action === 'close-trailer') setDetailTab('resume');
     else if (action === 'close-detail') closeDetail();
+    else if (action === 'close-order') closeOrder();
     else if (action === 'close-search') closeSearch();
     else if (overlay === null && !authVisible && !busy) setQuitHintTick((tick) => tick + 1);
   };
@@ -949,7 +1015,7 @@ export function KioskView() {
                         </>
                       )}
                     </button>
-                    <button type="button" className={`${styles.kNavBtn} ${quitHint ? styles.kNavHint : ''}`} onClick={quit}>
+                    <button type="button" className={`${styles.kNavBtn} ${quitHint ? styles.kNavHint : ''}`} onClick={askQuit}>
                       Quitter
                       <svg className={styles.kNavTri} viewBox="0 0 9 12" aria-hidden="true">
                         <path d="M8 1 1 6l7 5z" />
@@ -964,7 +1030,7 @@ export function KioskView() {
                 {/* Sous la fiche détaillée, le parcours reste monté (rayon, page, position de la bande) mais caché. */}
                 <div
                   className={styles.kPane}
-                  inert={welcome || overlay !== null || busy || authVisible || mode === 'search' || detailOpen || accountOpen}
+                  inert={welcome || overlay !== null || busy || authVisible || mode === 'search' || mode === 'order' || detailOpen || accountOpen}
                   style={detailOpen ? { visibility: 'hidden' } : undefined}
                 >
                   {catalog === 'loading' && (
@@ -980,11 +1046,15 @@ export function KioskView() {
                       versions={currentDetail ? { vf: currentDetail.vf, vo: currentDetail.vo } : null}
                       credits={currentDetail ? creditsLine(currentDetail.directors, currentDetail.cast) : null}
                       onSelect={(film) => setSelectedId(film.id)}
-                      onSearch={() => setMode('search')}
+                      onSearch={() => {
+                        setSearchQuery('');
+                        setMode('search');
+                      }}
                       onOpenDetail={openDetail}
                       actionSlot={(film) => (
-                        <KioskAction film={film} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} />
+                        <KioskAction film={film} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} onReservationChange={refreshDetail} />
                       )}
+                      watchSlot={watchStar}
                     />
                   )}
                   {castBarFilm !== null && (
@@ -1006,7 +1076,8 @@ export function KioskView() {
                         setSelectedId(film.id);
                         setDetailTab('resume');
                       }}
-                      action={<KioskAction film={displayed} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} />}
+                      action={<KioskAction film={displayed} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} onReservationChange={refreshDetail} />}
+                      watch={watchStar(displayed)}
                     />
                   </div>
                 )}
@@ -1017,13 +1088,20 @@ export function KioskView() {
                       films={catalogue}
                       prefOpen={prefOpen}
                       onPrefOpen={setPrefOpen}
+                      adminOpen={adminOpen}
+                      onAdminOpen={setAdminOpen}
                       onWatch={watch}
+                      watchlist={watchlist}
                       onReview={(filmId) => setReviewFilmId(filmId)}
                       returningId={returningId}
                       onAskReturn={askReturn}
                       rewindingId={rewind.rewindingId}
                       onRewind={rewind.start}
                       onNotice={setNotice}
+                      onOpenFilm={(filmId) => {
+                        setAccountOpen(false);
+                        openFilmById(filmId);
+                      }}
                       onLogout={() => {
                         setAccountOpen(false);
                         void logout().then((ok) => {
@@ -1059,7 +1137,21 @@ export function KioskView() {
 
                 {mode === 'search' && catalog === 'ready' && (
                   <div className={styles.kLayer} inert={overlay !== null || busy || authVisible}>
-                    <KioskSearch films={catalogue} onPick={pickFromSearch} onBack={closeSearch} />
+                    <KioskSearch films={catalogue} initialQuery={searchQuery} onPick={pickFromSearch} onBack={closeSearch} onOrder={openOrder} />
+                  </div>
+                )}
+
+                {mode === 'order' && catalog === 'ready' && (
+                  <div className={styles.kLayer} inert={overlay !== null || busy || authVisible}>
+                    <KioskOrder
+                      films={catalogue}
+                      initialQuery={searchQuery}
+                      onQueryChange={(q) => { orderTypedRef.current = q; }}
+                      onBack={closeOrder}
+                      onNotice={setNotice}
+                      onRequestAuth={requestAuth}
+                      onOpenFilm={openFilmById}
+                    />
                   </div>
                 )}
 

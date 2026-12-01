@@ -1,0 +1,253 @@
+/* Borne de location — la page « Administration » (KioskAdmin, KioskAdminRequests, KioskAdminFilms) et sa ligne dans
+   « Mon compte ».
+   Le reste de l'écran reprend les classes des panneaux (KioskPanels.module.css) ; seules les classes propres à
+   l'administration vivent ici (KioskPanels approche son budget de 1000 lignes).
+
+   Plusieurs de ces classes se posent à côté d'une classe de KioskPanels (`.kNoticeBtn`, `.kPrefLine`), un autre module :
+   l'ordre de chargement des deux feuilles n'est pas garanti, d'où la classe doublée, qui l'emporte quel que soit cet ordre. */
+
+/* « Administration › » dans « Mon compte » : la ligne de « Version préférée », 48 px au moins, flèche dessinée. */
+.kAdminLine.kAdminLine {
+  min-height: max(48px, 12cqw);
+}
+
+.kAdminLine::after {
+  content: "";
+  flex: none;
+  margin-left: auto;
+  width: 2cqw;
+  height: 3cqw;
+  background: #ffb347;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+/* Les onglets : une rangée de boutons qui se partagent la largeur, l'onglet ouvert en clair. */
+.kAdminTabs {
+  flex: none;
+  display: flex;
+  gap: 1.4cqw;
+  margin-top: 3cqw;
+}
+
+.kAdminTab.kAdminTab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: max(48px, 11cqw);
+  padding: 0.8cqw 1cqw;
+  font-size: 3.8cqw;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #e3f1ff;
+  text-shadow: var(--k-text-shadow);
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.8) 0%, rgba(2, 12, 50, 0.8) 100%);
+}
+
+.kAdminTabOn.kAdminTabOn {
+  color: #e4501d;
+  text-shadow: none;
+  background: linear-gradient(180deg, #fbfdff 0%, #eef2f6 55%, #dde4ea 100%);
+}
+
+/* Tableau de bord : une ligne par chiffre, le nom à gauche, le chiffre à droite. */
+.kAdminStat {
+  display: flex;
+  align-items: baseline;
+  gap: 3cqw;
+  margin-bottom: 1.4cqw;
+  padding: 2.4cqw 3cqw;
+  font-size: 4.9cqw;
+  font-weight: 700;
+  color: #e3f1ff;
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.8) 0%, rgba(2, 12, 50, 0.8) 100%);
+}
+
+.kAdminStatValue {
+  margin-left: auto;
+  font-size: 6cqw;
+  font-weight: 800;
+  color: #ffb347;
+  white-space: nowrap;
+}
+
+/* « Demandes en attente » quand il y en a : une pastille orange autour du chiffre. */
+.kAdminStatHot {
+  min-width: 9cqw;
+  padding: 0 2cqw;
+  text-align: center;
+  color: #fff;
+  border-radius: 99cqw;
+  background: var(--k-skin-orange);
+}
+
+/* Les boutons d'une demande (Accepter, Refuser, Confirmer le refus, Relancer) : 48 px au moins. */
+.kAdminBtn.kAdminBtn {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.2cqw;
+  line-height: 1.1;
+}
+
+/* Le champ « Raison du refus », sous la carte de la demande. */
+.kAdminRefuse {
+  margin: -0.4cqw 0 2.4cqw;
+  padding: 1cqw 3cqw 3cqw;
+  border: 0.4cqw solid var(--k-frame);
+  border-top: 0;
+  border-radius: 0 0 var(--k-radius) var(--k-radius);
+  background: rgba(2, 12, 50, 0.8);
+}
+
+.kAdminReason.kAdminReason {
+  height: auto;
+  min-height: 26cqw;
+  padding: 2cqw 3cqw;
+  resize: none;
+  line-height: 1.3;
+}
+
+.kAdminCounter {
+  margin-top: 1cqw;
+  text-align: right;
+  font-size: 3.8cqw;
+  color: #bfe3ff;
+}
+
+.kAdminActions {
+  display: flex;
+  gap: 2cqw;
+  margin-top: 2.4cqw;
+}
+
+.kAdminActions > button {
+  flex: 1 1 0;
+}
+
+/* Ce que dit l'écran après une action : vert si elle a abouti, orange sinon. */
+.kAdminMsg {
+  font-family: var(--k-font-text);
+  font-size: 4cqw;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #6fe39a;
+}
+
+.kAdminMsgErr {
+  color: #ffb347;
+}
+
+/* ===== L'onglet « Films » (KioskAdminFilms) ===== */
+
+/* Les listes de rayons (filtre et fiche) : le champ de la borne, 48 px au moins, menu natif sombre. */
+.kAdminSelect.kAdminSelect {
+  height: auto;
+  min-height: max(48px, 12cqw);
+  color-scheme: dark;
+}
+
+/* Les filtres d'état : des pastilles qui passent à la ligne, celle choisie en clair. */
+.kAdminFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.4cqw;
+  margin-top: 3cqw;
+}
+
+.kAdminChip.kAdminChip {
+  flex: 1 1 auto;
+  min-height: max(48px, 11cqw);
+  padding: 0.8cqw 2.4cqw;
+  font-size: 3.8cqw;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #e3f1ff;
+  text-shadow: var(--k-text-shadow);
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.8) 0%, rgba(2, 12, 50, 0.8) 100%);
+}
+
+.kAdminChipOn.kAdminChipOn {
+  color: #e4501d;
+  text-shadow: none;
+  background: linear-gradient(180deg, #fbfdff 0%, #eef2f6 55%, #dde4ea 100%);
+}
+
+.kAdminList {
+  margin-top: 3cqw;
+}
+
+/* « Afficher plus », sous la liste, sur toute la largeur. */
+.kAdminMore.kAdminMore {
+  display: block;
+  width: 100%;
+  margin-top: 1cqw;
+}
+
+/* Un état de préparation en échec (erreur, version refusée) : en orange. */
+.kAdminWarn.kAdminWarn {
+  color: #ffb347;
+}
+
+/* La fiche d'un film : une colonne de grands boutons. */
+.kAdminFiche {
+  display: flex;
+  flex-direction: column;
+  gap: 2.4cqw;
+}
+
+.kAdminBack.kAdminBack {
+  align-self: flex-start;
+}
+
+/* « Nouveauté » et « Visible » : une bascule sur toute la largeur, l'intitulé à gauche, l'interrupteur à droite. */
+.kAdminSwitch.kAdminSwitch {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3cqw;
+  width: 100%;
+  min-height: max(48px, 12cqw);
+  font-size: 4.6cqw;
+  line-height: 1.1;
+  text-align: left;
+}
+
+.kAdminSwitchTrack {
+  position: relative;
+  flex: none;
+  width: 14cqw;
+  height: 7cqw;
+  border-radius: 99cqw;
+  background: rgba(0, 0, 20, 0.55);
+  box-shadow: inset 0 0.4cqw 1cqw rgba(0, 0, 0, 0.6);
+  transition: background 120ms ease;
+}
+
+.kAdminSwitchTrack::after {
+  content: "";
+  position: absolute;
+  top: 0.8cqw;
+  left: 0.8cqw;
+  width: 5.4cqw;
+  height: 5.4cqw;
+  border-radius: 50%;
+  background: #dde4ea;
+  transition: transform 120ms ease;
+}
+
+.kAdminSwitch[aria-checked="true"] .kAdminSwitchTrack {
+  background: var(--k-skin-orange);
+}
+
+.kAdminSwitch[aria-checked="true"] .kAdminSwitchTrack::after {
+  transform: translateX(7cqw);
+  background: #fff;
+}

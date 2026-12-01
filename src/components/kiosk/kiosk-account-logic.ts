@@ -1,6 +1,7 @@
 // Logique pure du compte dans la borne : le bonus de la semaine et la fin d'une location. Sans import de React ni du
 // magasin ; seul import de valeur : une règle partagée, avec son extension `.ts` (Node la charge telle quelle dans les tests).
 import type { KioskReviewState } from './kiosk-logic.ts';
+import type { ApiNotice } from '../../api';
 import { isEarlyReturn } from '../../utils/rental-rules.ts';
 
 /** « 1 crédit », « 3 crédits » — même écriture que `creditsLabel` de kiosk-logic. */
@@ -165,4 +166,17 @@ export function canRewind(r: { watchProgress: number; rewindClaimed: boolean } |
 /** Le texte quand le visiteur appuie sur « Rembobiner » d'une autre ligne alors qu'un rembobinage tourne. */
 export function rewindBusyText(title: string): { title: string; body: string } {
   return { title: 'Un rembobinage est déjà en cours', body: `« ${title} » se rembobine. Attendez qu'il se termine.` };
+}
+
+// ===== L'avis à l'arrivée (spec 2026-11-30, § 4) =====
+
+export const NOTICE_LABELS = { voir: 'Voir la fiche', later: 'Plus tard', fermer: 'Fermer' } as const;
+
+/**
+ * Ce que la borne montre d'un avis : le titre et le texte du serveur, avec « Voir la fiche » (et « Plus tard »)
+ * seulement si le film est au catalogue ; sinon un seul bouton, « Fermer ».
+ */
+export function noticeView(n: ApiNotice, filmInCatalogue: boolean): { title: string; body: string; primary: 'voir' | 'fermer'; secondary: boolean } {
+  const voir = n.filmId !== null && filmInCatalogue;
+  return { title: n.title, body: n.body, primary: voir ? 'voir' : 'fermer', secondary: voir };
 }

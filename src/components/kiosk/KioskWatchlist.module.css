@@ -1,0 +1,186 @@
+/* Liste « À voir plus tard » de la borne (spec 2026-11-30, § 6).
+
+   ----- « MA LISTE » dans l'ardoise : une étoile seule -----
+   Rusmir, 30/11/2026 : une ligne « MA LISTE ☆ » dans le style des étiquettes, entre la valeur de « VERSION » et
+   l'étiquette « TITRE ». Le 01/12/2026, après l'essai sur son téléphone : plus de mot « TITRE » (son filet reste), puis
+   « supprime le texte de ma liste et mets l'étoile à la place, centre-la et agrandis-la ». La colonne de gauche de
+   l'ardoise est une pile : la liste des valeurs en haut, l'étoile centrée dans le vide qui reste jusqu'au filet du
+   titre. Ce vide est garanti sur téléphone par phoneLayout (watchRowRoom : les étiquettes se resserrent sur une
+   fiche basse) ; sur PC, la mise en page fixe le laisse déjà. */
+
+.kSlateLeft {
+  position: absolute;
+  left: 2.6cqw;
+  top: 1.4cqw;
+  /* La colonne s'arrête 8 px avant la jaquette (2cqw du bord droit de l'ardoise) : sur le parcours, son appui ouvre la
+     fiche, et la zone d'appui de l'étoile ne l'atteint pas. */
+  right: calc(2cqw + var(--k-poster-w) + 8px);
+  /* … et juste au-dessus du filet du titre : la zone du titre (1,4cqw du bas de l'ardoise) commence par la ligne de
+     l'ancien mot « TITRE », vide depuis le 01/12/2026 (2,8cqw × 1,1 = 3,08cqw, TITLE_WORD_H de kiosk-logic.ts : les
+     changer ensemble). */
+  bottom: calc(1.4cqw + var(--k-title-h) - 3.08cqw);
+  /* Au-dessus de la zone du titre, dont la ligne vide ne réagit à rien. */
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  /* Seul le bouton capte les appuis. */
+  pointer-events: none;
+}
+
+/* La liste des valeurs (kMeta) reprend sa place dans la pile : sa largeur et ses marges ne changent pas. */
+.kSlateLeft > dl {
+  position: static;
+  flex: none;
+}
+
+.kWatchRow {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+/* Le bouton : toute la largeur de la colonne ; le mot « LISTE » collé à gauche, l'étoile centrée dans la place qui reste
+   (Rusmir, 01/12/2026) ; le gris des étiquettes de l'ardoise (.kMeta dt). */
+.kWatch {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #5a6068;
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Zone d'appui : 48 px de haut au moins, centrée sur l'étoile, sur toute la largeur de la colonne ; elle déborde sur le
+   vide au-dessus et au-dessous (la valeur « VF · VO » et la ligne vide du titre, qui ne réagissent à rien) et s'arrête
+   avec la colonne, 8 px avant la jaquette. */
+.kWatch::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: max(48px, 100%);
+  transform: translateY(-50%);
+}
+
+.kWatch:focus-visible {
+  outline: 0.4cqw solid #f0641e;
+  outline-offset: 0.5cqw;
+  border-radius: 0.6cqw;
+}
+
+/* « LISTE », à la verticale, couché à 90° et lu de bas en haut comme le dos d'un livre (Rusmir, 01/12/2026 : essai
+   des lettres droites empilées, puis retour à cette version, « meilleure ») : la police, le corps, la graisse,
+   l'interlettrage et le gris des étiquettes de l'ardoise, sans leur filet ; gris aussi quand le film est dans la liste.
+   Le corps est plafonné à 12 px : sans effet sur un téléphone (2,8cqw y font 12 px au plus), il garde au mot la place
+   de l'ardoise d'une tablette, plus basse en cqw. Sa hauteur, 8,4cqw au corps de 2,8cqw (mesurée), est WATCH_WORD_H
+   de kiosk-logic.ts (watchRowRoom) : les changer ensemble. */
+.kWatchWord {
+  flex: none;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-family: var(--k-font-label);
+  font-size: min(2.8cqw, 12px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  color: #5a6068;
+}
+
+/* L'étoile : 7cqw de haut (29 px sur un téléphone de 412 px, le double de la ligne « MA LISTE ☆ » d'avant ; WATCH_STAR_H
+   de kiosk-logic.ts : les changer ensemble), grise en contour hors de la liste, orange et pleine dedans. */
+.kStar {
+  flex: none;
+  /* Centrée dans la place que laisse le mot « LISTE ». */
+  margin: 0 auto;
+  height: 7cqw;
+  width: auto;
+  aspect-ratio: 23.2 / 21.9;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.kWatchOn .kStar {
+  fill: #f0641e;
+  stroke: #f0641e;
+}
+
+/* Pendant l'appel au serveur, l'étoile pulse doucement. */
+.kWatch[aria-busy="true"] .kStar {
+  animation: kWatchPulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes kWatchPulse {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.4;
+    transform: scale(0.86);
+  }
+}
+
+/* Moins de mouvement demandé : l'étoile ne change plus de taille, elle s'estompe lentement. */
+@keyframes kWatchFade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kWatch[aria-busy="true"] .kStar {
+    animation: kWatchFade 1.6s ease-in-out infinite alternate;
+  }
+}
+
+/* « À voir plus tard » dans « Mon compte » : une ligne = la zone d'ouverture (jaquette, titre, année) puis « Retirer ».
+   Le reste de la ligne reprend les classes des panneaux (KioskPanels.module.css). */
+.kWatchOpen {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 3cqw;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Film qui n'est plus au catalogue : grisé, rien à ouvrir. */
+.kWatchGone {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.kWatchTag {
+  font-weight: 700;
+  color: #f0641e;
+}
+
+/* Classe doublée : elle l'emporte sur `.kNoticeBtn` d'un autre module quel que soit l'ordre des feuilles. */
+.kWatchRemove[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+.kWatchRemove.kWatchRemove {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.2cqw;
+}

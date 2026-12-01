@@ -445,6 +445,11 @@
     repeating-linear-gradient(90deg, rgb(255 255 255 / var(--k-trame)) 0 var(--k-dpx, 1px), rgb(255 255 255 / 0) var(--k-dpx, 1px) calc(var(--k-dpx, 1px) * 4)),
     linear-gradient(180deg, #6cc8e4 0%, #3da8ce 22%, #2590bd 56%, #1d81ad 80%, #2c96c0 100%);
   --k-edge-teal: #a5eaff;
+  /* Rouge : « Annuler ma réservation » (Rusmir, 01/12/2026 : une couleur différente, rouge), même facture. */
+  --k-skin-red:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / var(--k-trame)) 0 var(--k-dpx, 1px), rgb(255 255 255 / 0) var(--k-dpx, 1px) calc(var(--k-dpx, 1px) * 4)),
+    linear-gradient(180deg, #ff7f70 0%, #e8473c 22%, #cf2d24 56%, #c2241c 80%, #d83c30 100%);
+  --k-edge-red: #ffb4a8;
   /* Satiné des onglets : le reflet d'un aplat peint sur métal, sans brillance franche. */
   --k-skin-tab: linear-gradient(180deg, #5aa3c1 0%, #3a8aaf 24%, #2d799e 60%, #287196 82%, #3080a5 100%);
   /* Relief des aplats : un filet clair discret en haut, un filet sombre en bas — pas de brillance. */

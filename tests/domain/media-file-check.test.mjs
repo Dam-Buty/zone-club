@@ -337,7 +337,8 @@ test('LOCATION: sans version lisible, rentFilm refuse avant le stock et les cré
   const refuse = block.indexOf('throw new Error("Ce film n\'a aucune version lisible pour le moment")');
   assert.ok(refuse > 0, 'le refus, avec son message exact');
   assert.ok(block.indexOf('!film.is_available') < refuse, 'après le contrôle de disponibilité');
-  for (const later of ['getFilmStock(', 'RENTAL_COSTS[', 'credits', 'createRentalSymlinks(', 'INSERT INTO rentals']) {
+  // Le contrôle du stock passe par la file des réservations (advanceQueue, puis freeCopiesFor) depuis la livraison 4.
+  for (const later of ['advanceQueue(', 'freeCopiesFor(', 'RENTAL_COSTS[', 'credits', 'createRentalSymlinks(', 'INSERT INTO rentals']) {
     assert.ok(block.indexOf(later) > refuse, `avant ${later}`);
   }
   // Le refus vient de playableVersions, hors du mode FORCED_RENTAL_*.

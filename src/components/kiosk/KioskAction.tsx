@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { useStore, useCredits } from '../../store';
+import { reservations } from '../../api';
 import { RENTAL_COSTS, type Film } from '../../types';
 import { getRentalTier } from '../../utils/rental-tier';
 import { NO_PLAYABLE_VERSION } from '../../utils/version-choice';
 import type { KioskNoticeSpec } from './KioskNotice';
 import { bonusLine, insufficientText } from './kiosk-account-logic';
 import { actionLabel, confirmRentText, creditsLabel, offersRelogin, rentAction, rentFlow } from './kiosk-logic';
+import { RESERVATION_TEXTS, reservationCall, type MyReservation } from './kiosk-reservation-logic';
 import styles from './KioskBrowse.module.css';
+import resa from './KioskReservations.module.css';
 
 // Le bouton d'action de la fiche. Il ne se grise jamais : quand il ne peut pas louer, il le dit
 // (un bouton éteint avale l'appui sans rien expliquer, surtout sur mobile). Et il ne loue jamais
@@ -21,6 +24,10 @@ export type KioskFilmDetail = {
   stock: number;
   /** Une entrée par location en cours, la plus proche d'abord ; `mine` : c'est celle du visiteur. */
   returns: { atMs: number; mine: boolean }[];
+  /** Une entrée par exemplaire tenu pour une réservation, la plus proche échéance d'abord ; `mine` : tenu pour lui. */
+  holds: { atMs: number; mine: boolean }[];
+  /** Sa réservation : sa place dans la file, ou l'échéance de l'exemplaire qu'il tient. */
+  myReservation: MyReservation;
   directors: string[];
   cast: string[];
   /** Interprètes et leurs rôles, dans l'ordre du générique (fiche détaillée). */
@@ -46,34 +53,44 @@ interface KioskActionProps {
    * « Où voulez-vous regarder ? » (refonte du Cast, § 5.4). Ce bouton n'ouvre jamais le lecteur lui-même.
    */
   onWatch: (filmId: number) => void;
+  /** Une réservation est partie au serveur (réussie ou refusée) : la borne relit le détail du film. */
+  onReservationChange: () => void;
 }
 
 // Un verrou par film, partagé par tous les affichages du bouton : revenir sur une fiche pendant
 // que sa location est en route ne doit pas permettre de la lancer une seconde fois.
 const rentLocks = new Map<number, { busy: boolean }>();
-function lockFor(filmId: number): { busy: boolean } {
-  let lock = rentLocks.get(filmId);
+// Même chose pour réserver ou annuler une réservation : un appel à la fois par film.
+const reservationLocks = new Map<number, { busy: boolean }>();
+function lockIn(locks: Map<number, { busy: boolean }>, filmId: number): { busy: boolean } {
+  let lock = locks.get(filmId);
   if (!lock) {
     lock = { busy: false };
-    rentLocks.set(filmId, lock);
+    locks.set(filmId, lock);
   }
   return lock;
 }
+const lockFor = (filmId: number) => lockIn(rentLocks, filmId);
+const reservationLockFor = (filmId: number) => lockIn(reservationLocks, filmId);
 
-export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, onRented, onConfirmOpen, onWatch }: KioskActionProps) {
+export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, onRented, onConfirmOpen, onWatch, onReservationChange }: KioskActionProps) {
   const isAuthenticated = useStore((state) => state.isAuthenticated);
   const isRented = useStore((state) => state.rentals.some((r) => r.filmId === film.id));
   const credits = useCredits();
   // Le film dont la location est en route (le bouton sert à tous les films, l'un après l'autre).
   const [rentingId, setRentingId] = useState<number | null>(null);
   const renting = rentingId === film.id;
+  // Le film dont la réservation (ou son annulation) est en route.
+  const [reservingId, setReservingId] = useState<number | null>(null);
+  const reserving = reservingId === film.id;
 
   const cost = RENTAL_COSTS[getRentalTier(film)];
   const copiesLeft = detail ? detail.copiesLeft : null;
   const isAvailable = film.is_available !== false;
   // Sans détail (pas encore arrivé, ou en échec), le film est supposé lisible : le serveur tranchera à la location.
   const playable = detail ? detail.vf || detail.vo : true;
-  const action = rentAction({ isAuthenticated, isRented, isAvailable, playable, copiesLeft, credits, cost });
+  const reservation = detail?.myReservation?.state ?? null;
+  const action = rentAction({ isAuthenticated, isRented, isAvailable, playable, copiesLeft, credits, cost, reservation });
 
   const shown = actionLabel(action, cost, renting);
 
@@ -107,6 +124,9 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
     onRenting(null);
 
     if (result.status === 'error') {
+      // Refusée (« Réservé pour un autre membre… », toutes louées) : les exemplaires ont changé au serveur, la fiche
+      // les relit sous le message.
+      onReservationChange();
       // Le refus du serveur est montré tel quel. « Se reconnecter » n'est proposé que pour une
       // session expirée (401 : le magasin croit le visiteur connecté, le serveur non) — pas pour
       // un refus de stock ou de crédits, que se reconnecter ne changerait pas.
@@ -131,9 +151,39 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
     onRented(film.id);
   };
 
+  // Réserver ou annuler : un appel à la fois (l'appui suivant est ignoré, le bouton le montre par aria-busy). Réussi
+  // ou refusé, l'état a pu changer au serveur (file avancée, tenue donnée) : la fiche relit le détail du film.
+  const reservationNow = async <T,>(call: () => Promise<T>, done: (value: T) => void) => {
+    const lock = reservationLockFor(film.id);
+    if (lock.busy) return;
+    setReservingId(film.id);
+    const result = await reservationCall(call, lock);
+    if (result.status === 'busy') return;
+    setReservingId((current) => (current === film.id ? null : current));
+    onReservationChange();
+    if (result.status === 'error') {
+      // Le refus du serveur est montré tel quel (erreurLimite, erreurDeja…) ; sans réponse ou en panne (5xx),
+      // erreurAction. Une session expirée (401) propose de se reconnecter, comme pour louer ; reconnecté, la fiche
+      // relit le détail pour ce compte (sa place, ses exemplaires).
+      onNotice({
+        title: result.message,
+        primary: { label: 'Fermer', onPress: close },
+        ...(result.httpStatus === 401
+          ? { secondary: { label: 'Se reconnecter', onPress: () => { close(); onRequestAuth(() => onReservationChange()); } } }
+          : {}),
+      });
+      return;
+    }
+    done(result.value);
+  };
+  const reserveNow = () =>
+    reservationNow(() => reservations.reserve(film.id), ({ rank }) => say(RESERVATION_TEXTS.okTitre, RESERVATION_TEXTS.okTexte(rank)));
+  const cancelNow = () => reservationNow(() => reservations.cancel(film.id), () => {});
+
   // L'état est relu dans le magasin au moment de l'appui : après une connexion, cette fonction
   // est rappelée telle quelle, et ce qu'elle a vu au rendu (visiteur non connecté) ne vaut plus.
-  const press = async () => {
+  // `afterLogin` : rappelée juste après une connexion, sur le détail lu pour l'invité.
+  const press = async (afterLogin = false) => {
     const state = useStore.getState();
     const nowCredits = state.isAuthenticated && state.authUser ? state.authUser.credits : state.localUser.credits;
     const now = rentAction({
@@ -144,6 +194,7 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
       copiesLeft,
       credits: nowCredits,
       cost,
+      reservation,
     });
 
     if (now === 'watch') {
@@ -152,7 +203,33 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
     }
     if (now === 'login') {
       onRequestAuth(() => {
-        void press();
+        void press(true);
+      });
+      return;
+    }
+    // Juste connecté : les exemplaires et la réservation lus pour l'invité ne valent plus pour lui (ils se relisent
+    // au changement de compte). Rien ne part sur cette lecture-là : le bouton dira ce qu'il peut faire.
+    if (afterLogin && (now === 'reserve' || now === 'reserved')) return;
+    if (now === 'reserve') {
+      // Réserver ne coûte rien : un seul appui (décision du 01/12/2026).
+      if (reservationLockFor(film.id).busy) return;
+      void reserveNow();
+      return;
+    }
+    if (now === 'reserved') {
+      // Annuler fait perdre sa place dans la file : la borne le confirme d'abord.
+      if (reservationLockFor(film.id).busy) return;
+      onNotice({
+        title: RESERVATION_TEXTS.annulerTitre,
+        body: RESERVATION_TEXTS.annulerTexte,
+        primary: {
+          label: RESERVATION_TEXTS.annulerOui,
+          onPress: () => {
+            close();
+            void cancelNow();
+          },
+        },
+        secondary: { label: RESERVATION_TEXTS.annulerNon, onPress: close },
       });
       return;
     }
@@ -218,8 +295,8 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
   return (
     <button
       type="button"
-      className={`${styles.kBtn} ${styles.kLouer}`}
-      aria-busy={renting}
+      className={`${styles.kBtn} ${styles.kLouer} ${action === 'reserved' ? resa.kCancelMine : ''} ${action === 'reserved' && !renting ? resa.kLongLabel : ''}`}
+      aria-busy={renting || reserving}
       onClick={() => {
         void press();
       }}

@@ -1,0 +1,41 @@
+/* Borne de location — commander un film absent (KioskOrder, et son entrée dans KioskSearch). Le reste de l'écran
+   reprend les classes des panneaux (KioskPanels.module.css) ; seules les classes propres à la commande vivent ici.
+
+   Ces classes se posent à côté de `.kNoticeBtn` de KioskPanels, un autre module : l'ordre de chargement des deux
+   feuilles n'est pas garanti, d'où la classe doublée, qui l'emporte sur `.kNoticeBtn` quel que soit cet ordre. */
+
+/* « Il n'y est pas ? Le commander » : sous les résultats de la recherche, pleine largeur, 48 px de haut au moins. */
+.kOrderLink.kOrderLink {
+  display: block;
+  width: 100%;
+  margin-top: 3cqw;
+  min-height: max(48px, 12cqw);
+}
+
+/* Le bouton d'un résultat TMDB : à droite de la ligne, sans s'étirer, sur deux lignes si son texte est long. */
+.kOrderBtn.kOrderBtn {
+  flex: none;
+  max-width: 36cqw;
+  min-height: max(48px, 11cqw);
+  font-size: 4.2cqw;
+  line-height: 1.1;
+}
+
+/* « Déjà commandé par vous » : une étiquette à la place du bouton, rien à appuyer. */
+.kOrderDone {
+  flex: none;
+  max-width: 30cqw;
+  text-align: right;
+  font-size: 4cqw;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #6fe39a;
+}
+
+/* « Voir la fiche » d'une commande arrivée (« Mes commandes ») : 48 px au moins (kRentalWatch, 44 px, reste celui de
+   « Regarder »). */
+.kOrderSee.kOrderSee {
+  flex: none;
+  min-height: max(48px, 11cqw);
+  font-size: 4.4cqw;
+}

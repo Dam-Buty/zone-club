@@ -439,7 +439,8 @@ function App() {
   }, [currentScene, startCast]);
   // Filet de sécurité : entrer dans la boutique ouvre la vanne des préchargements de
   // l'intérieur, au cas où l'on arriverait ici sans être passé par la devanture (lien
-  // « castEnded » d'une notification). Idempotent.
+  // « castEnded »). Ce lien est gardé tel quel, mais le serveur ne le produit plus depuis le
+  // retrait des notifications (30/11/2026). Idempotent.
   useEffect(() => {
     if (currentScene === 'interior') releaseInteriorPreload();
   }, [currentScene]);
@@ -481,6 +482,10 @@ function App() {
   const fetchMe = useStore(state => state.fetchMe);
   const fetchBoardNotes = useStore(state => state.fetchBoardNotes);
   const openPlayer = useStore(state => state.openPlayer);
+  // L'adresse d'arrivée, lue UNE fois par chargement de page : les effets qui suivent nettoient l'adresse, et
+  // StrictMode (dev) les rejoue — une relecture donnerait alors un autre résultat à la seconde passe.
+  const loadParams = useRef<URLSearchParams | null>(null);
+  if (loadParams.current === null && typeof window !== 'undefined') loadParams.current = new URLSearchParams(window.location.search);
   useEffect(() => {
     fetchMe();
     fetchBoardNotes();
@@ -493,7 +498,7 @@ function App() {
     const persisted = useStore.getState().currentScene;
     const scene = sceneAtLoad({
       persisted,
-      castEnded: new URLSearchParams(window.location.search).has('castEnded'),
+      castEnded: loadParams.current?.has('castEnded') ?? false,
       wasDiscarded: (document as Document & { wasDiscarded?: boolean }).wasDiscarded === true,
     });
     if (scene !== persisted) setScene(scene);
@@ -505,7 +510,7 @@ function App() {
     if (!webgpuSupported && currentScene === 'interior') setScene('exterior');
   }, [webgpuSupported, currentScene, setScene]);
 
-  // ===== Deep link: ?castEnded=filmId (from push notification) =====
+  // ===== Deep link: ?castEnded=filmId (lien gardé, plus produit par le serveur depuis le retrait des notifications le 30/11/2026) =====
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const castEndedFilmId = params.get('castEnded');

@@ -224,15 +224,13 @@ test('CAST SÉANCE: une séance close n\'est plus mise à jour : une nouvelle s�
 });
 
 // Le vérificateur ne laisse pas la séance qu'il vient de compléter ouverte : sinon elle est retrouvée
-// à chaque passage et la notification n'a aucune garde de fin (statique, comme ses voisins).
+// à chaque passage (statique, comme ses voisins).
 test('CAST SÉANCE: le vérificateur clôt la séance qu\'il complète', () => {
   const src = readText(path.join(ROOT, 'lib/cast-session-checker.ts'));
   const complete = src.indexOf('completeCastRental(');
   const close = src.search(/UPDATE cast_sessions SET ended = 1 WHERE id = \?/);
-  const push = src.indexOf('sendPushNotification(');
-  assert.ok(complete !== -1 && close !== -1 && push !== -1, 'les trois appels existent');
+  assert.ok(complete !== -1 && close !== -1, 'les deux appels existent');
   assert.ok(complete < close, 'close après la location notée');
-  assert.ok(close < push, 'close avant la notification');
 });
 
 // Le module ne tire aucune valeur : Node le charge tel quel dans ce test, et la base lui est passée.

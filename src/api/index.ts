@@ -46,6 +46,12 @@ export interface ApiFilm {
   radarr_vf_id?: number | null;
   radarr_id?: number | null;
   created_at?: string;
+  // Liste admin seulement (ligne complète) : l'état de préparation.
+  transcode_status?: string | null;
+  transcode_progress?: number | null;
+  transcode_error?: string | null;
+  file_path_vo_transcoded?: string | null;
+  file_path_vf_transcoded?: string | null;
 }
 
 export interface ApiRental {
@@ -97,10 +103,16 @@ export interface ApiGenre {
 // Error handling
 export class ApiError extends Error {
   status: number;
+  /** Code lisible par la machine (`in-catalogue`, `limit`, `already-mine`, `not-pending`…), quand la route en donne un. */
+  code?: string;
+  /** Film concerné (`in-catalogue` : le film est déjà au catalogue). */
+  filmId?: number;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body?: { code?: unknown; filmId?: unknown } | null) {
     super(message);
     this.status = status;
+    if (typeof body?.code === 'string') this.code = body.code;
+    if (typeof body?.filmId === 'number') this.filmId = body.filmId;
     this.name = 'ApiError';
   }
 }
@@ -145,7 +157,7 @@ async function request<T>(
     // as fallback for compat with any drift.
     const errorData = await response.json().catch(() => null);
     const msg = errorData?.error || errorData?.message || (response.status >= 500 ? SERVER_BROKEN : `Erreur ${response.status}`);
-    throw new ApiError(response.status, msg);
+    throw new ApiError(response.status, msg, errorData);
   }
 
   // Handle empty responses (204)
@@ -314,16 +326,49 @@ export interface ApiFilmRequest {
   created_at: string;
 }
 
+/** État d'une commande tel que la borne le montre (déduit côté serveur, jamais rangé). */
+export type ApiRequestState = 'en-attente' | 'en-preparation' | 'disponible' | 'refusee';
+
+/** Une ligne de « Mes commandes » (`GET /api/requests`). */
+export interface ApiMyRequest {
+  id: number;
+  tmdbId: number;
+  title: string;
+  posterUrl: string | null;
+  state: ApiRequestState;
+  filmId: number | null;
+  reason: string | null;
+  requestedAt: string;
+}
+
+/** Réponse de `GET /api/requests/lookup`, par identifiant TMDB. */
+export interface ApiRequestLookup {
+  filmId: number | null;
+  available: boolean;
+  requested: boolean;
+  mine: boolean;
+}
+
 export const filmRequests = {
-  async getAll(): Promise<ApiFilmRequest[]> {
+  /** « Mes commandes » : les plus récentes d'abord. */
+  async mine(): Promise<ApiMyRequest[]> {
     return request('/api/requests');
   },
 
-  async create(data: FilmRequestData): Promise<{ request: ApiFilmRequest }> {
+  /**
+   * Commander, ou rejoindre la commande d'un autre. Erreurs (`ApiError.code`) : 409 `in-catalogue` (avec `filmId`) ou
+   * `already-mine`, 429 `limit`.
+   */
+  async order(data: FilmRequestData): Promise<{ requestId: number; joined: boolean }> {
     return request('/api/requests', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  },
+
+  /** 20 identifiants TMDB au plus. */
+  async lookup(tmdbIds: number[]): Promise<Record<number, ApiRequestLookup>> {
+    return request(`/api/requests/lookup?ids=${tmdbIds.join(',')}`);
   },
 };
 
@@ -339,9 +384,14 @@ export interface FilmWithRentalStatus extends ApiFilm {
     rental?: ApiRentalWithFilm;
     stock: number;
     active_rentals: number;
+    /** Exemplaires que CE visiteur peut louer : la tenue d'un autre membre en retire un, la sienne non. */
     available_copies: number;
     earliest_return?: string;
     active_returns: { expires_at: string; mine: boolean }[];
+    /** Exemplaires tenus pour une réservation, la plus proche échéance d'abord (UTC « AAAA-MM-JJ HH:MM:SS »). */
+    holds: { held_until: string; mine: boolean }[];
+    /** Sa réservation en cours : sa place dans la file, ou l'échéance de l'exemplaire qu'il tient. */
+    my_reservation: { state: 'en-file'; rank: number } | { state: 'tenue'; held_until: string } | null;
   };
 }
 
@@ -377,8 +427,8 @@ export interface ApiReturnRequest {
 }
 
 // Convertit un ApiFilm (backend) en Film (frontend)
-// Extrait les paths TMDB depuis les URLs complètes
-function extractTmdbPath(url: string | null): string | null {
+// Extrait les paths TMDB depuis les URLs complètes (le chemin que sert notre proxy /api/poster)
+export function extractTmdbPath(url: string | null): string | null {
   if (!url) return null;
   const match = url.match(/\/t\/p\/\w+(\/.+)$/);
   return match ? match[1] : null;
@@ -491,6 +541,76 @@ export interface MeResponse {
   reviewEligibility?: ApiReviewEligibility[];
 }
 
+export interface ApiNotice {
+  id: number;
+  kind: string;
+  filmId: number | null;
+  title: string;
+  body: string;
+  createdAt: string;
+}
+
+// Liste « À voir plus tard » (côté serveur). `posterUrl` est une URL TMDB complète : la borne la convertit vers
+// notre proxy /api/poster (extractTmdbPath), jamais affichée telle quelle.
+export interface WatchItem {
+  filmId: number;
+  tmdbId: number;
+  title: string;
+  posterUrl: string | null;
+  releaseYear: number | null;
+  available: boolean;
+  addedAt: string;
+}
+
+export const watchlist = {
+  async list(): Promise<WatchItem[]> {
+    const r = await request<{ items: WatchItem[] }>('/api/me/watchlist');
+    return r.items;
+  },
+
+  async add(filmId: number): Promise<{ ok: boolean }> {
+    return request('/api/me/watchlist', { method: 'POST', body: JSON.stringify({ filmId }) });
+  },
+
+  async remove(filmId: number): Promise<{ ok: boolean }> {
+    return request(`/api/me/watchlist/${filmId}`, { method: 'DELETE' });
+  },
+};
+
+// Réservations d'un film loué (lib/reservations.ts). `filmId` = `films.id` interne. `posterUrl` : URL TMDB complète,
+// comme WatchItem. `heldUntil` : UTC « AAAA-MM-JJ HH:MM:SS ».
+export interface ReservationItem {
+  filmId: number;
+  tmdbId: number;
+  title: string;
+  posterUrl: string | null;
+  state: 'en-file' | 'tenue';
+  /** Place dans la file (1 = le prochain servi) ; nul pour une `tenue`. */
+  rank: number | null;
+  /** Échéance de l'exemplaire tenu ; nulle pour une `en-file`. */
+  heldUntil: string | null;
+}
+
+export const reservations = {
+  /**
+   * Entre en fin de file. Refus (`ApiError`, `code` et `message` du serveur) : 404 `not-found`, 400 `unavailable`,
+   * `own-rental`, `already`, `not-needed`, `limit`.
+   */
+  async reserve(filmId: number): Promise<{ rank: number }> {
+    return request(`/api/reservations/${filmId}`, { method: 'POST' });
+  },
+
+  /** Quitte la file ou rend l'exemplaire tenu ; idempotent. */
+  async cancel(filmId: number): Promise<{ ok: boolean }> {
+    return request(`/api/reservations/${filmId}`, { method: 'DELETE' });
+  },
+
+  async list(): Promise<ReservationItem[]> {
+    const r = await request<{ items: ReservationItem[] }>('/api/me/reservations');
+    return r.items;
+  },
+};
+
 export const me = {
   async get(): Promise<MeResponse> {
     return request('/api/me');
@@ -498,6 +618,15 @@ export const me = {
 
   async getNotifications(): Promise<{ notifications: ApiReturnRequest[] }> {
     return request('/api/me/notifications');
+  },
+
+  // Les avis non vus du compte (commande disponible, réservation prête…) ; la borne les affiche puis les marque vus.
+  async getNotices(): Promise<{ notices: ApiNotice[] }> {
+    return request('/api/me/notices');
+  },
+
+  async markNoticeSeen(id: number): Promise<{ ok: boolean }> {
+    return request(`/api/me/notices/${id}/seen`, { method: 'POST' });
   },
 
   async getWeeklyBonus(): Promise<WeeklyBonusStatus> {
@@ -604,17 +733,6 @@ export const playbackFailures = {
   },
 };
 
-// ============ PUSH SUBSCRIBE ============
-
-export const pushSubscribe = {
-  async subscribe(subscription: PushSubscriptionJSON): Promise<{ ok: boolean }> {
-    return request('/api/push-subscribe', {
-      method: 'POST',
-      body: JSON.stringify({ subscription }),
-    });
-  },
-};
-
 // ============ ADMIN ============
 
 export interface AdminStats {
@@ -646,7 +764,14 @@ export interface TranscodeStatus {
 
 export interface FilmRequestWithUser extends ApiFilmRequest {
   username: string;
+  /** Nombre de demandeurs de ce film. */
+  requesters: number;
+  /** Date de la première demande. */
+  first_at: string;
 }
+
+/** Ligne de la file d'administration (`GET /api/admin/requests`) : la forme de la télé et de `/admin`, plus les demandeurs. */
+export type ApiAdminRequest = FilmRequestWithUser;
 
 export const admin = {
   async getStats(): Promise<AdminStats> {
@@ -657,7 +782,7 @@ export const admin = {
     return request('/api/films?all=true');
   },
 
-  async getRequests(status?: string): Promise<FilmRequestWithUser[]> {
+  async getRequests(status?: string): Promise<ApiAdminRequest[]> {
     const url = status ? `/api/admin/requests?status=${status}` : '/api/admin/requests';
     return request(url);
   },
@@ -666,6 +791,25 @@ export const admin = {
     await request(`/api/admin/requests/${requestId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status, admin_note: adminNote }),
+    });
+  },
+
+  /**
+   * Accepter : ajoute le film et lance son téléchargement (`downloadStarted` faux si rien n'était à lancer : film déjà en
+   * préparation ou prêt). 409 `not-pending` si déjà traitée, 502 si TMDB ne répond pas.
+   */
+  async acceptRequest(requestId: number): Promise<{ filmId: number; downloadError: string | null; downloadStarted: boolean }> {
+    return request(`/api/admin/requests/${requestId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'added' }),
+    });
+  },
+
+  /** Refuser pour tous les demandeurs ; la raison est coupée à 300 caractères côté serveur. */
+  async rejectRequest(requestId: number, reason: string): Promise<{ notified: number }> {
+    return request(`/api/admin/requests/${requestId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'rejected', admin_note: reason }),
     });
   },
 
@@ -714,7 +858,6 @@ export const api = {
   admin,
   castSessions,
   playbackFailures,
-  pushSubscribe,
 };
 
 export default api;

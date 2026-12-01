@@ -37,7 +37,9 @@ test('RENDRE: le délai du crédit affiché est celui du serveur (une seule règ
 test('RENDRE: la proposition à l\'arrivée est câblée dans la borne', () => {
   const view = src('src/components/kiosk/KioskView.tsx');
   assert.match(view, /useReturnPrompt\(/);
-  assert.match(view, /active:[^\n]*!welcome/);
+  // Le repos de la borne (`atRest`) nourrit la proposition ET l'avis à l'arrivée.
+  assert.match(view, /atRest =[^\n]*!welcome/);
+  assert.match(view, /useReturnPrompt\(\{\s*active: atRest/);
   assert.match(src('src/components/kiosk/useKioskReturn.ts'), /export function useReturnPrompt\(/);
 });
 
@@ -75,7 +77,7 @@ test('RELECTURE FINALE: critique sans notice de TV, TV exclue de la proposition,
   const account = src('src/components/kiosk/KioskAccount.tsx');
   assert.match(account, /rewindBusyText\(/);
   const view = src('src/components/kiosk/KioskView.tsx');
-  assert.match(view, /active:[^\n]*!isPlayerOpen/);
+  assert.match(view, /atRest =[^\n]*!isPlayerOpen/);
   assert.match(view, /rewindingId: rewind\.rewindingId/);
   assert.doesNotMatch(src('src/api/index.ts'), /stock: apiFilm\.stock \?\? 2/);
   assert.doesNotMatch(src('src/store/index.ts'), /film\.stock \?\? 2/);

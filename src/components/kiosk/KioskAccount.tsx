@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
+import api, { type ApiMyRequest } from '../../api';
 import { useCredits, useStore } from '../../store';
 import type { Film } from '../../types';
 import { FULL_OFFER, versionName, versionRows, type VersionChoice } from '../../utils/version-choice';
 import { VersionList } from '../version/VersionList';
 import { KioskPoster } from './KioskBrowse';
 import { bonusButtonLabel, bonusLine, bonusLineText, canRewind, rewindBusyText } from './kiosk-account-logic';
+import { MY_ORDERS_TEXTS, myOrderLine } from './kiosk-orders-logic';
 import { accountHistoryRows, creditsLabel, dayLabel, rentalRows, reviewStateFor, type KioskReviewState } from './kiosk-logic';
 import type { KioskNoticeSpec } from './KioskNotice';
+import { KioskAdmin } from './KioskAdmin';
+import { KioskReservations } from './KioskReservations';
+import { KioskWatchlistSection } from './KioskWatchlistSection';
+import type { Watchlist } from './useWatchlist';
+import { ADMIN_TEXTS } from './kiosk-admin-logic';
+import adminStyles from './KioskAdmin.module.css';
+import orderStyles from './KioskOrder.module.css';
 import styles from './KioskPanels.module.css';
 
 // « Mon compte » : ouvert par « Compte » à tout moment, sans avoir à louer d'abord
@@ -22,7 +31,15 @@ interface KioskAccountProps {
    */
   prefOpen: boolean;
   onPrefOpen: (open: boolean) => void;
+  /**
+   * La page « Administration » remplace elle aussi le contenu de l'écran, pour un compte administrateur seulement. La
+   * borne tient cet état (`kioskBackAction`, « close-admin ») et le referme quand le compte perd ses droits.
+   */
+  adminOpen: boolean;
+  onAdminOpen: (open: boolean) => void;
   onWatch: (filmId: number) => void;
+  /** La liste « À voir plus tard » de la borne (un seul `useWatchlist`, dans KioskView). */
+  watchlist: Watchlist;
   onReview: (filmId: number) => void;
   /** Le retour en cours (bouton « Retour… ») et la demande de rendre : le parcours est celui de `useKioskReturn`. */
   returningId: number | null;
@@ -32,6 +49,8 @@ interface KioskAccountProps {
   onRewind: (filmId: number) => void;
   /** Pour expliquer un appui qui ne ferait rien (un autre rembobinage tourne). */
   onNotice: (notice: KioskNoticeSpec | null) => void;
+  /** « Voir la fiche » d'une commande arrivée : ferme le compte et ouvre la fiche de ce film (`films.id`). */
+  onOpenFilm: (filmId: number) => void;
   onLogout: () => void;
   onBack: () => void;
 }
@@ -72,7 +91,7 @@ function ReviewLine({ state, onWrite }: { state: KioskReviewState; onWrite: () =
   return <span className={styles.kAccountReason}>{state.reason}</span>;
 }
 
-export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onLogout, onBack }: KioskAccountProps) {
+export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, watchlist, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
   const authUser = useStore((state) => state.authUser);
   const rentals = useStore((state) => state.rentals);
   const history = useStore((state) => state.rentalHistory);
@@ -135,6 +154,29 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
     void fetchMe();
   }, [fetchMe]);
 
+  // « Mes commandes » : lues à l'ouverture. null = pas encore là ; une lecture en échec le dit, elle ne passe pas pour « aucune ».
+  const [orders, setOrders] = useState<ApiMyRequest[] | null>(null);
+  const [ordersFailed, setOrdersFailed] = useState(false);
+  useEffect(() => {
+    // Relues aussi au retour de la page « Administration » (adminOpen repasse à faux) : une commande acceptée ou
+    // refusée là-bas doit s'y voir. Rien pendant que la page est ouverte : « Mes commandes » n'est pas affiché.
+    if (adminOpen) return;
+    let alive = true;
+    api.filmRequests.mine().then(
+      (list) => {
+        if (!alive) return;
+        setOrders(list);
+        setOrdersFailed(false);
+      },
+      () => {
+        if (alive) setOrdersFailed(true);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [adminOpen]);
+
   // Le temps restant des locations en cours se recalcule une fois par minute.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -146,6 +188,10 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
   const current = useMemo(() => rentalRows(rentals, films, now), [rentals, films, now]);
   const past = useMemo(() => accountHistoryRows(history, reviewed, eligibility), [history, reviewed, eligibility]);
   const filmById = useMemo(() => new Map(films.map((f) => [f.id, f])), [films]);
+
+  if (adminOpen && authUser?.is_admin) {
+    return <KioskAdmin onBack={() => onAdminOpen(false)} films={films} />;
+  }
 
   if (prefOpen) {
     return (
@@ -211,6 +257,11 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
           ) : versionPref === null ? 'Automatique' : versionName(versionPref)}
         </span>
       </button>
+      {!!authUser?.is_admin && (
+        <button type="button" className={`${styles.kPrefLine} ${adminStyles.kAdminLine}`} onClick={() => onAdminOpen(true)}>
+          <span>{ADMIN_TEXTS.ligne}</span>
+        </button>
+      )}
 
       <div className={styles.kSearchResults}>
         <h3 className={styles.kAccountSection}>En cours</h3>
@@ -292,6 +343,36 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, onWatch, onReview, r
             );
           })}
         </div>
+
+        <h3 className={styles.kAccountSection}>{MY_ORDERS_TEXTS.titre}</h3>
+        {ordersFailed && <p className={styles.kSearchHint} role="alert">{MY_ORDERS_TEXTS.erreur}</p>}
+        {!ordersFailed && orders !== null && orders.length === 0 && <p className={styles.kSearchHint}>{MY_ORDERS_TEXTS.vide}</p>}
+        <div role="list">
+          {(orders ?? []).map((order) => {
+            const line = myOrderLine(order);
+            return (
+              <div key={order.id} role="listitem" className={`${styles.kSearchRow} ${styles.kAccountRow}`}>
+                {order.posterUrl && <img src={order.posterUrl} alt="" className={styles.kSearchPoster} />}
+                <span className={styles.kSearchText}>
+                  <span className={styles.kSearchTitle}>{order.title}</span>
+                  <span className={styles.kSearchMeta}>{line.state}</span>
+                  {line.detail && <span className={styles.kAccountReason}>{line.detail}</span>}
+                </span>
+                {line.voir && order.filmId !== null && (
+                  <span className={styles.kRentalActions}>
+                    <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${orderStyles.kOrderSee}`} onClick={() => onOpenFilm(order.filmId as number)}>
+                      Voir la fiche
+                    </button>
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <KioskReservations key={`reservations-${authUser?.id ?? 0}`} onOpenFilm={onOpenFilm} onNotice={onNotice} />
+
+        <KioskWatchlistSection key={`liste-${authUser?.id ?? 0}`} watchlist={watchlist} onOpenFilm={onOpenFilm} onNotice={onNotice} />
 
         <button type="button" className={`${styles.kNoticeBtn} ${styles.kAccountLogout}`} onClick={onLogout}>
           Se déconnecter

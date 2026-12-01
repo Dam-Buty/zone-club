@@ -9,6 +9,7 @@ import type { RentalHistoryEntry, ReviewEligibilityMap } from '../../store';
 import type { CastPhase, CastView } from '../../cast/cast-machine';
 import { NO_PLAYABLE_VERSION, resolvedVersion, versionLine } from '../../utils/version-choice.ts';
 import type { VersionDecision, VersionOffer } from '../../utils/version-choice.ts';
+import { untilText } from '../../utils/server-date.ts';
 
 // ===== Onglets =====
 
@@ -233,12 +234,27 @@ export function creditsLine(
 
 // ===== Bouton d'action =====
 
-export type RentAction = 'login' | 'watch' | 'unavailable' | 'unplayable' | 'out-of-stock' | 'insufficient' | 'rent';
+export type RentAction =
+  | 'login'
+  | 'watch'
+  | 'unavailable'
+  | 'unplayable'
+  | 'out-of-stock'
+  | 'reserve'
+  | 'reserved'
+  | 'insufficient'
+  | 'rent';
 
 /**
  * Ce que fait le bouton d'action de la fiche, par ordre de priorité. `copiesLeft` vaut `null` tant que le stock est
  * inconnu ; `playable` : le film a au moins une version lisible (`has_vf` / `has_vo` de la fiche, spec 2026-11-19 § 6).
  * Un film qui ne se loue pas le dit avant la connexion : un invité n'est pas envoyé s'inscrire pour rien.
+ *
+ * Réservations (spec 2026-11-30, § 8) : sans exemplaire libre POUR LUI (`copiesLeft`, compté par le serveur pour ce
+ * visiteur), un visiteur connecté réserve (`reserve`) ou, déjà en file, peut annuler (`reserved`). Le bouton suit
+ * `copiesLeft` et non la seule réservation : une tenue se loue comme d'habitude, mais une tenue sans exemplaire libre
+ * (stock baissé depuis par l'admin) reste « Toutes louées » ; en tête de file avec une copie revenue, il loue (le
+ * serveur avance la file avant la location et la lui donne). `out-of-stock` ne sert plus qu'à ce cas.
  */
 export function rentAction(i: {
   isAuthenticated: boolean;
@@ -248,12 +264,18 @@ export function rentAction(i: {
   copiesLeft: number | null;
   credits: number;
   cost: number;
+  /** Sa réservation pour ce film ; `null` sans réservation ou tant que le détail est inconnu. */
+  reservation?: 'en-file' | 'tenue' | null;
 }): RentAction {
   if (i.isRented) return 'watch';
   if (!i.isAvailable) return 'unavailable';
   if (!i.playable) return 'unplayable';
   if (!i.isAuthenticated) return 'login';
-  if (i.copiesLeft !== null && i.copiesLeft <= 0) return 'out-of-stock';
+  if (i.copiesLeft !== null && i.copiesLeft <= 0) {
+    if (i.reservation === 'en-file') return 'reserved';
+    if (i.reservation === 'tenue') return 'out-of-stock';
+    return 'reserve';
+  }
   if (i.credits < i.cost) return 'insufficient';
   return 'rent';
 }
@@ -268,6 +290,10 @@ export function actionLabel(action: RentAction, cost: number, renting: boolean):
   if (action === 'watch') return { text: 'Regarder', price: null };
   if (action === 'unavailable' || action === 'unplayable') return { text: 'Indisponible', price: null };
   if (action === 'out-of-stock') return { text: 'Toutes louées', price: null };
+  // Réserver ne coûte rien : pas de prix. Mêmes mots que RESERVATION_TEXTS.reserver / .annuler (kiosk-reservation-logic,
+  // qui importe ce module : écrits ici pour ne pas boucler ; un test vérifie qu'ils restent égaux).
+  if (action === 'reserve') return { text: 'Réserver', price: null };
+  if (action === 'reserved') return { text: 'Annuler ma réservation', price: null };
   return { text: 'Louer', price: creditsLabel(cost) };
 }
 
@@ -342,15 +368,13 @@ export async function rentFlow(
 /** Ajouté au message quand on ne sait pas si la location a été enregistrée. */
 export const RENT_UNKNOWN_HINT = 'Avant de réessayer, regardez « Mon compte » : la location y est peut-être déjà.';
 
-/** « 19 novembre à 18:42 » — l'échéance d'une location. `timeZone` ne sert qu'aux tests. */
+/**
+ * « 19 novembre à 18:42 », « 1er décembre à 09:05 » — l'échéance d'une location, à l'heure de Paris quel que soit
+ * l'appareil (la même que dans un avis écrit par le serveur), espaces insécables comprises (`untilText`).
+ * `timeZone` ne sert qu'aux tests.
+ */
 export function formatUntil(expiresAt: number, timeZone?: string): string {
-  return new Date(expiresAt).toLocaleString('fr-FR', {
-    day: 'numeric',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone,
-  });
+  return untilText(expiresAt, timeZone);
 }
 
 // ===== Distribution de la K7 =====
@@ -499,10 +523,12 @@ export type KioskBackAction =
   | 'close-ready'
   | 'close-review'
   | 'close-pref'
+  | 'close-admin'
   | 'close-account'
   | 'cancel-auth'
   | 'close-trailer'
   | 'close-detail'
+  | 'close-order'
   | 'close-search';
 
 /**
@@ -540,6 +566,10 @@ export function kioskBackAction(s: {
   reviewOpen?: boolean;
   /** La liste « Version préférée » remplace le contenu de « Mon compte » : le geste ramène au compte. */
   prefOpen?: boolean;
+  /** La page « Administration » remplace le contenu de « Mon compte » : le geste ramène au compte. */
+  adminOpen?: boolean;
+  /** L'écran « Commander un film », ouvert depuis la recherche : le geste ramène à la recherche. */
+  orderOpen?: boolean;
 }): KioskBackAction {
   if (s.playerOpen) return 'close-player';
   if (s.filmPlaying) return 'skip-film';
@@ -550,10 +580,12 @@ export function kioskBackAction(s: {
   if (s.readyOpen) return 'close-ready';
   if (s.reviewOpen) return 'close-review';
   if (s.prefOpen) return 'close-pref';
+  if (s.adminOpen) return 'close-admin';
   if (s.accountOpen) return 'close-account';
   if (s.phrasePending) return 'none';
   if (s.authOpen) return 'cancel-auth';
   if (s.detailOpen) return s.trailerOpen ? 'close-trailer' : 'close-detail';
+  if (s.orderOpen) return 'close-order';
   if (s.searchOpen) return 'close-search';
   return 'none';
 }
@@ -780,6 +812,36 @@ const STRIP_MIN = 30; // en dessous, les jaquettes de la bande deviennent trop p
 const STRIP_PREF = 34; // bande confortable : des jaquettes d'environ 30cqw de haut
 /** Boutons de la colonne des rayons : une page d'onglets et « Suite ». */
 const COLUMN_BUTTONS = KIOSK_TAB_PAGE_SIZE + 1;
+/** L'étoile « MA LISTE » de l'ardoise, seule et centrée depuis le 01/12/2026 (Rusmir) : sa hauteur, en cqw. */
+export const WATCH_STAR_H = 7;
+/** La ligne de l'ancien mot « TITRE » (2,8cqw × 1,1), vide depuis le 01/12/2026 : la colonne de l'étoile y descend. */
+export const TITLE_WORD_H = 3.08;
+/**
+ * Le mot « LISTE » à gauche de l'étoile, couché à 90° (Rusmir, 01/12/2026) : sa hauteur en cqw au corps des étiquettes
+ * (2,8cqw), mesurée dans Chrome (8,41cqw sur un téléphone de 412 px, 8,40 sur PC). Le corps est plafonné à 12 px
+ * (KioskWatchlist.module.css, .kWatchWord).
+ */
+export const WATCH_WORD_H = 8.4;
+/**
+ * La place que demande la ligne « MA LISTE » entre la valeur de « VERSION » et le haut de la zone du titre (ce que
+ * mesure slateWatchGap), en cqw, pour un écran de `pxPerCqw` pixels par cqw : le plus haut du mot (son corps plafonné
+ * à 12 px) et de l'étoile, et 1cqw de vide au-dessus et au-dessous, moins la ligne vide de l'ancien « TITRE », où la
+ * colonne descend (KioskWatchlist.module.css, .kSlateLeft).
+ */
+export function watchRowRoom(pxPerCqw: number): number {
+  const word = WATCH_WORD_H * Math.min(1, 12 / (2.8 * pxPerCqw));
+  return Math.max(WATCH_STAR_H, word) + 2 - TITLE_WORD_H;
+}
+/**
+ * Le vide entre la valeur de « VERSION » et l'étiquette « TITRE » de l'ardoise d'un téléphone, en cqw. Hauteurs de
+ * KioskBrowse.module.css : l'ardoise commence 6,6cqw sous le haut de la fiche ; la liste des valeurs 1,4cqw plus
+ * bas, quatre étiquettes (2,8 × 1,1 + 0,5 + 0,25 = 3,83cqw, chacune précédée de `metaGap`) et quatre valeurs
+ * (0,6cqw de marge ; 7,6cqw pour l'année, 4,8 pour les autres) ; la zone du titre (14,4cqw) à 1,4cqw du bas.
+ */
+export function slateWatchGap(cardH: number, metaGap: number): number {
+  const metaBottom = 1.4 + 4 * (metaGap + 3.83) + 4 * 0.6 + 7.6 + 3 * 4.8;
+  return cardH - 6.6 - 1.4 - 14.4 - metaBottom;
+}
 
 /**
  * Répartition de la hauteur de l'écran de la borne sur un téléphone, en cqw, pour un écran de
@@ -823,6 +885,10 @@ export function phoneLayout(pxPerCqw: number, castBar = false): KioskLayout {
   const castTop = btnTop + btnH + 1.8;
   const stripTop = castTop + castSpace;
   const stripH = SCREEN_H - 2.4 - stripTop;
+  // Les étiquettes de l'ardoise s'écartent quand la fiche est haute ; quand elle est basse (grand téléphone,
+  // tablette), elles se resserrent juste assez pour laisser sa place à l'étoile « MA LISTE ».
+  const metaGapRoomy = 1.7 + Math.max(0, cardH - 80) / 6;
+  const metaGap = Math.max(0, Math.min(metaGapRoomy, metaGapRoomy - (watchRowRoom(q) - slateWatchGap(cardH, metaGapRoomy)) / 4));
   return {
     navH,
     cardTop,
@@ -832,7 +898,7 @@ export function phoneLayout(pxPerCqw: number, castBar = false): KioskLayout {
     // le haut de la fiche), 1,5cqw au-dessus de la zone du titre (14,4cqw, à 1,4cqw du bas).
     // Maintenant à 1,4cqw du haut, et jusqu'à 1cqw au-dessus de la ligne du titre (14,4 − 3,83cqw).
     posterW: Math.min(POSTER_MAX_W, Math.min(38, (cardH - 26.7) / 1.5) * POSTER_GROWTH, (cardH - 6.6 - 1.4 - (14.4 - 3.83) - 1 - 1.4) / 1.5),
-    metaGap: 1.7 + Math.max(0, cardH - 80) / 6,
+    metaGap,
     underTop,
     underH,
     showUnder,
@@ -937,3 +1003,15 @@ export function steppedScroll(from: number, to: number, durationMs: number, fps:
     return Math.round(from + (to - from) * (1 - (1 - t) ** 3));
   });
 }
+
+/**
+ * Le « Quitter » de la barre du haut demande d'abord confirmation (Rusmir, 30/11/2026). Les autres
+ * sorties (accueil, « tournez le téléphone », boutons déjà présents dans des messages) sont des choix
+ * explicites et restent directes.
+ */
+export const QUIT_CONFIRM = {
+  title: 'Quitter la borne ?',
+  body: 'Vous revenez devant le vidéoclub. Vos locations et vos commandes restent dans votre compte.',
+  confirm: 'Quitter',
+  stay: 'Rester',
+} as const;

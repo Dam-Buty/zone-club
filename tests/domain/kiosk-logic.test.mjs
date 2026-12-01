@@ -67,9 +67,25 @@ test('BORNE: décision du bouton d\'action, par ordre de priorité', () => {
   assert.equal(K.rentAction({ ...base, isRented: true }), 'watch');
   assert.equal(K.rentAction({ ...base, isAuthenticated: false }), 'login');
   assert.equal(K.rentAction({ ...base, isAvailable: false }), 'unavailable');
-  assert.equal(K.rentAction({ ...base, copiesLeft: 0 }), 'out-of-stock');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 0 }), 'reserve', 'toutes louées : le visiteur connecté peut réserver');
   assert.equal(K.rentAction({ ...base, credits: 1, cost: 2 }), 'insufficient');
   assert.equal(K.rentAction({ ...base, copiesLeft: null }), 'rent');
+});
+// Réservations (livraison 4, tâche 3) : « Réserver » remplace « Toutes louées » pour un visiteur connecté, « Annuler ma
+// réservation » quand il est en file ; une tenue se loue comme d'habitude. Le bouton suit `copiesLeft` (relecture de la
+// tâche 2) : une tenue sans exemplaire libre (stock baissé par l'admin) ne propose pas « Louer ».
+test('RÉSERVATION: le bouton d\'action d\'un film loué — réserver, annuler, louer sa tenue', () => {
+  const base = { isAuthenticated: true, isRented: false, isAvailable: true, playable: true, copiesLeft: 0, credits: 3, cost: 1, reservation: null };
+  assert.equal(K.rentAction(base), 'reserve');
+  assert.equal(K.rentAction({ ...base, reservation: 'en-file' }), 'reserved');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 1, reservation: 'tenue' }), 'rent', 'sa tenue se loue');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 1, reservation: 'tenue', credits: 0 }), 'insufficient');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 0, reservation: 'tenue' }), 'out-of-stock', 'tenue mais stock baissé : pas de « Louer »');
+  assert.equal(K.rentAction({ ...base, copiesLeft: 1, reservation: 'en-file' }), 'rent', 'en tête de file avec une copie revenue : le serveur la lui donne à la location');
+  assert.equal(K.rentAction({ ...base, isAuthenticated: false }), 'login', 'un invité se connecte d\'abord');
+  assert.equal(K.rentAction({ ...base, isRented: true, reservation: 'en-file' }), 'watch');
+  assert.equal(K.rentAction({ ...base, playable: false }), 'unplayable', 'on ne réserve pas un film illisible');
+  assert.equal(K.rentAction({ ...base, isAvailable: false }), 'unavailable');
 });
 // Contrôle des fichiers (spec 2026-11-19-versions-et-erreurs-de-lecture, § 6) : un film dont plus aucune version n'est
 // lisible ne se loue pas, et la fiche le dit avant l'appui — à tout visiteur, connecté ou non (correctif 1 de la
@@ -129,7 +145,28 @@ test('BORNE: « crédit » s\'accorde — 0 et 1 au singulier', () => {
 });
 test('BORNE: échéance d\'une location, en français', () => {
   const expiresAt = Date.UTC(2026, 10, 19, 17, 42); // 19/11/2026 18:42 à Paris
-  assert.equal(K.formatUntil(expiresAt, 'Europe/Paris'), '19 novembre à 18:42');
+  // R4 (revue finale) : espaces insécables entre le jour et le mois, et entre « à » et l'heure.
+  assert.equal(K.formatUntil(expiresAt, 'Europe/Paris'), '19 novembre à 18:42');
+});
+test('BORNE R4: « 1er » pour le premier du mois, espaces insécables, heure de Paris par défaut', () => {
+  const premier = Date.UTC(2026, 11, 1, 20, 40); // 1/12/2026 21:40 à Paris
+  const deux = Date.UTC(2026, 11, 2, 8, 5); // 2/12/2026 09:05 à Paris
+  assert.equal(K.formatUntil(premier, 'Europe/Paris'), '1er décembre à 21:40');
+  assert.equal(K.formatUntil(deux, 'Europe/Paris'), '2 décembre à 09:05');
+  // Minuit à Paris le 1er (23:30 UTC la veille) : le jour est celui de Paris.
+  assert.equal(K.formatUntil(Date.UTC(2026, 10, 30, 23, 30), 'Europe/Paris'), '1er décembre à 00:30');
+  assert.ok(K.formatUntil(premier, 'Europe/Paris').includes(' décembre à '), 'insécables présentes');
+  // Sans fuseau : Europe/Paris, quel que soit celui de l'appareil (même heure sur la fiche et dans l'avis).
+  const before = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    assert.equal(new Date(premier).getHours(), 15, 'l\'appareil est bien à New York');
+    assert.equal(K.formatUntil(premier), '1er décembre à 21:40');
+  } finally {
+    if (before === undefined) delete process.env.TZ; else process.env.TZ = before;
+  }
+  // Un fuseau explicite reste honoré.
+  assert.equal(K.formatUntil(premier, 'America/New_York'), '1er décembre à 15:40');
 });
 
 // ===== Recherche (partagée avec le Minitel) =====
@@ -193,6 +230,14 @@ test('BORNE: le geste retour agit dans la borne et ne la quitte jamais', () => {
     const s2 = { playerOpen: !!(bits & 1), noticeOpen: !!(bits & 2), noticeClosable: !!(bits & 4), authOpen: !!(bits & 8), phrasePending: !!(bits & 16), searchOpen: !!(bits & 32) };
     assert.ok(allowed.has(K.kioskBackAction(s2)), JSON.stringify(s2));
   }
+});
+test('COMMANDE BORNE: le geste retour ferme l\'écran de commande et ramène à la recherche', () => {
+  const base = { playerOpen: false, noticeOpen: false, noticeClosable: true, authOpen: false, phrasePending: false, searchOpen: false };
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: true }), 'close-order');
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: true, noticeOpen: true }), 'close-notice', 'la confirmation d\'abord');
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: true, authOpen: true }), 'cancel-auth', 'la connexion est au-dessus de la commande');
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: true, playerOpen: true }), 'close-player');
+  assert.equal(K.kioskBackAction({ ...base, orderOpen: false }), 'none');
 });
 test('BORNE: sur un téléphone en paysage, la borne ne s\'affiche pas', () => {
   const phone = { coarsePointer: true, landscape: true, shortSide: 390 };
@@ -259,6 +304,8 @@ test('BORNE: quand il n\'y a rien à payer, le bouton ne montre pas de prix', ()
   assert.deepEqual(K.actionLabel('unplayable', 2, false), { text: 'Indisponible', price: null });
   assert.deepEqual(K.actionLabel('out-of-stock', 2, false), { text: 'Toutes louées', price: null });
   assert.deepEqual(K.actionLabel('rent', 2, true), { text: 'Location…', price: null });
+  assert.deepEqual(K.actionLabel('reserve', 2, false), { text: 'Réserver', price: null }, 'réserver ne coûte rien');
+  assert.deepEqual(K.actionLabel('reserved', 2, false), { text: 'Annuler ma réservation', price: null });
 });
 
 // ===== Titre de la fiche : le plus grand corps qui tient =====
@@ -534,7 +581,7 @@ test('DALLE: l\'angle de vue se répartit jusqu\'à 60°, et la position de face
 const H = 3600_000, D = 24 * H, M = 60_000;
 test('DISTRIBUTION: échéance du panneau « Votre K7 est prête »', () => {
   const t = Date.UTC(2026, 10, 19, 17, 42);
-  assert.equal(K.readyUntilText(t, 'Europe/Paris'), 'À rendre avant le 19 novembre à 18:42');
+  assert.equal(K.readyUntilText(t, 'Europe/Paris'), 'À rendre avant le 19\u00A0novembre à\u00A018:42');
 });
 test('DISTRIBUTION: temps restant d\'une location', () => {
   const now = Date.UTC(2026, 10, 17, 12, 0);
@@ -616,6 +663,17 @@ test('VERSION PRÉFÉRÉE: le geste retour ferme la liste, puis le compte', () =
   assert.equal(K.kioskBackAction({ ...base, accountOpen: true, prefOpen: true, detailOpen: true, searchOpen: true }), 'close-pref', 'la liste passe avant ce qui est sous le compte');
   assert.equal(K.kioskBackAction({ ...base, accountOpen: true, prefOpen: true, noticeOpen: true }), 'close-notice', 'un message reste au-dessus');
   assert.equal(K.kioskBackAction({ ...base, accountOpen: true, prefOpen: true, playerOpen: true }), 'close-player', 'le lecteur reste au-dessus');
+});
+// Livraison 2, tâche 6 : la page « Administration » remplace le contenu de « Mon compte » ; le geste la referme
+// d'abord (retour au compte), puis le compte.
+test('ADMIN BORNE: le geste retour ferme l\'administration, puis le compte', () => {
+  const base = { playerOpen: false, noticeOpen: false, noticeClosable: true, authOpen: false, phrasePending: false, searchOpen: false };
+  assert.equal(K.kioskBackAction({ ...base, accountOpen: true, adminOpen: true }), 'close-admin', 'la page d\'abord');
+  assert.equal(K.kioskBackAction({ ...base, accountOpen: true, adminOpen: false }), 'close-account', 'page fermée : le compte');
+  assert.equal(K.kioskBackAction({ ...base, accountOpen: true, adminOpen: true, detailOpen: true, searchOpen: true }), 'close-admin', 'la page passe avant ce qui est sous le compte');
+  assert.equal(K.kioskBackAction({ ...base, accountOpen: true, adminOpen: true, noticeOpen: true }), 'close-notice', 'un message reste au-dessus');
+  assert.equal(K.kioskBackAction({ ...base, accountOpen: true, adminOpen: true, playerOpen: true }), 'close-player', 'le lecteur reste au-dessus');
+  assert.equal(K.kioskBackAction({ ...base, accountOpen: true, adminOpen: true, reviewOpen: true }), 'close-review', 'la critique est au-dessus du compte');
 });
 test('PANNEAU: « Où voulez-vous regarder ? » dit où et comment', () => {
   assert.equal(K.watchHereLabel({ coarsePointer: true, shortSide: 412 }), 'Sur ce téléphone');
@@ -851,4 +909,19 @@ test('BORNE: un refus du serveur n\'est jamais revérifié', async () => {
   assert.equal(res.status, 'error');
   assert.equal(res.message, 'Crédits insuffisants');
   assert.equal(appels, 0, 'le serveur a répondu : sa réponse fait foi');
+});
+
+// Rusmir, 30/11/2026 : « le bouton quitter devrait demander une confirmation ».
+test('BORNE: « Quitter » du haut demande confirmation (textes exacts), les autres sorties restent directes', () => {
+  assert.deepEqual(K.QUIT_CONFIRM, {
+    title: 'Quitter la borne ?',
+    body: 'Vous revenez devant le vidéoclub. Vos locations et vos commandes restent dans votre compte.',
+    confirm: 'Quitter',
+    stay: 'Rester',
+  });
+  const view = readText(path.join(process.cwd(), 'src/components/kiosk/KioskView.tsx'));
+  const navBtn = view.slice(view.indexOf('kNavHint : \'\'}`}'), view.indexOf('Quitter', view.indexOf('kNavHint : \'\'}`}')));
+  assert.ok(navBtn.includes('onClick={askQuit}'), 'le bouton du haut ouvre la confirmation');
+  assert.ok(!navBtn.includes('onClick={quit}'), 'le bouton du haut n\'appelle plus quit directement');
+  assert.ok(view.includes('onQuit={quit}'), 'accueil et « tournez le téléphone » quittent toujours directement');
 });
