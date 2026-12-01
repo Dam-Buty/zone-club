@@ -1479,7 +1479,9 @@ test('MA LISTE: le texte puis l\'étoile dessinée ; connexion demandée ; l\'ap
   assert.match(css, /\.kWatch::after \{[^}]*height: max\(48px, 100%\)/, 'zone d\'appui de 48 px au moins');
   assert.match(css, /right: calc\(2cqw \+ var\(--k-poster-w\) \+ 8px\)/, 'la colonne s\'arrête 8 px avant la jaquette');
   assert.match(css, /\.kWatch::after \{[^}]*right: -2\.5cqw;/, 'la zone d\'appui dépasse l\'étoile et déborde sur la jaquette (Rusmir, 01/12)');
-  assert.match(css, /\.kWatch \{[^}]*width: max-content;[^}]*min-width: 100%;/, 'le bouton suit l\'étoile hors de la colonne');
+  assert.match(css, /\.kWatch \{[^}]*width: max-content;[^}]*max-width: 100%;/, 'le bouton ne dépasse jamais la colonne : l\'étoile reste à 8 px de la jaquette');
+  assert.match(css, /\.kWatchSpace \{[^}]*flex: 0 1 auto;[^}]*width: calc\(0\.62em \+ 2\.54cqw\);[^}]*min-width: 0\.62em;/, 'l\'écart va jusqu\'à 10 px et cède quand la place manque (Rusmir, 01/12)');
+  assert.ok(KIOSK('KioskBrowse.tsx').includes("<span className={styles.kTitleLabel} aria-hidden=\"true\">{'\\u00a0'}</span>"), 'le filet du titre reste, sans le mot « TITRE » (Rusmir, 01/12)');
 });
 
 test('MA LISTE: le hook lit la liste à chaque changement de compte, la vide à la déconnexion, un appel à la fois par film', () => {

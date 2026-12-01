@@ -66,7 +66,7 @@ export function KioskPoster({
  * L'ardoise du clap : année, durée, une troisième ligne (le rayon, ou le public conseillé sur la
  * fiche détaillée), versions, la jaquette et le titre. Commune au parcours et à la fiche détaillée.
  * `titleAction` : un bouton posé à droite du titre (« Fiche film » sur le parcours).
- * `watch` : la ligne « MA LISTE ☆ » (KioskWatchStar), sous la valeur de « VERSION », au-dessus de « TITRE ».
+ * `watch` : la ligne « MA LISTE ☆ » (KioskWatchStar), sous la valeur de « VERSION », au-dessus du filet du titre.
  */
 export function KioskSlate({
   film,
@@ -112,7 +112,10 @@ export function KioskSlate({
         )}
         {poster}
         <div className={styles.kTitleZone}>
-          <span className={styles.kTitleLabel}>TITRE</span>
+          {/* Le filet de l'ancienne étiquette « TITRE », sans le mot (Rusmir, 01/12/2026 : « les gens comprennent que le
+              nom du film est le titre ») : une espace insécable lui garde sa hauteur, donc la place de la ligne
+              « MA LISTE » (slateWatchGap) et celle du titre ne bougent pas. */}
+          <span className={styles.kTitleLabel} aria-hidden="true">{'\u00a0'}</span>
           <div className={styles.kTitleRow}>
             <div className={`${styles.kTitle} ${styles.kRise} ${{ lg: '', md: styles.kTitleMd, sm: styles.kTitleSm }[scale]}`}>
               <span>{film.title}</span>

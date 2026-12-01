@@ -54,6 +54,7 @@ export function KioskWatchStar({ film, watchlist, isAuthenticated, onRequestAuth
         onClick={press}
       >
         <span aria-hidden="true">{WATCH_TEXTS.maListe}</span>
+        <span className={styles.kWatchSpace} aria-hidden="true" />
         <svg className={styles.kStar} viewBox="0.4 0.4 23.2 21.9" aria-hidden="true">
           <path d={STAR} />
         </svg>

@@ -40,16 +40,14 @@
 /* Mêmes police, corps, graisse, interlettrage et gris que les étiquettes de l'ardoise (.kMeta dt), sans leur filet. */
 .kWatch {
   position: relative;
-  /* Toute la colonne au moins ; sur un téléphone, l'étoile dépasse de la colonne et le bouton la suit. */
+  /* La largeur du texte, de l'écart et de l'étoile, mais jamais plus que la colonne : sur un téléphone, c'est l'écart
+     (.kWatchSpace) qui cède, et l'étoile s'arrête au bord de la colonne, 8 px avant la jaquette. */
   width: max-content;
-  min-width: 100%;
-  /* … sans que la ligne (flex) ne le ramène à sa largeur. */
+  max-width: 100%;
   flex: none;
   display: flex;
   align-items: center;
-  /* 10 px de plus entre « MA LISTE » et l'étoile sur un téléphone de 412 px (demande de Rusmir du 01/12/2026), en cqw
-     pour garder la même proportion sur toutes les tailles d'ardoise. */
-  gap: calc(0.62em + 2.54cqw);
+  gap: 0;
   padding: 0;
   border: 0;
   background: none;
@@ -64,6 +62,16 @@
   pointer-events: auto;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* L'écart entre « MA LISTE » et l'étoile : 0,62em, plus 10 px sur un téléphone de 412 px quand la place le permet
+   (2,54cqw ; demande de Rusmir du 01/12/2026). Sur un téléphone, la colonne est trop étroite pour les 10 px : l'écart
+   se réduit juste assez pour que l'étoile reste à 8 px de la jaquette (« un peu trop proche de l'image du film »,
+   Rusmir, 01/12/2026), sans descendre sous 0,62em. */
+.kWatchSpace {
+  flex: 0 1 auto;
+  width: calc(0.62em + 2.54cqw);
+  min-width: 0.62em;
 }
 
 /* Dans la liste : seule l'étoile prend l'orange des valeurs de l'ardoise ; le texte « MA LISTE » reste gris (demande de
