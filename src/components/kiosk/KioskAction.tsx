@@ -124,6 +124,9 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
     onRenting(null);
 
     if (result.status === 'error') {
+      // Refusée (« Réservé pour un autre membre… », toutes louées) : les exemplaires ont changé au serveur, la fiche
+      // les relit sous le message.
+      onReservationChange();
       // Le refus du serveur est montré tel quel. « Se reconnecter » n'est proposé que pour une
       // session expirée (401 : le magasin croit le visiteur connecté, le serveur non) — pas pour
       // un refus de stock ou de crédits, que se reconnecter ne changerait pas.
@@ -159,13 +162,14 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
     setReservingId((current) => (current === film.id ? null : current));
     onReservationChange();
     if (result.status === 'error') {
-      // Le refus du serveur est montré tel quel (erreurLimite, erreurDeja…) ; sans réponse, erreurAction. Une session
-      // expirée (401) propose de se reconnecter, comme pour louer.
+      // Le refus du serveur est montré tel quel (erreurLimite, erreurDeja…) ; sans réponse ou en panne (5xx),
+      // erreurAction. Une session expirée (401) propose de se reconnecter, comme pour louer ; reconnecté, la fiche
+      // relit le détail pour ce compte (sa place, ses exemplaires).
       onNotice({
         title: result.message,
         primary: { label: 'Fermer', onPress: close },
         ...(result.httpStatus === 401
-          ? { secondary: { label: 'Se reconnecter', onPress: () => { close(); onRequestAuth(() => {}); } } }
+          ? { secondary: { label: 'Se reconnecter', onPress: () => { close(); onRequestAuth(() => onReservationChange()); } } }
           : {}),
       });
       return;

@@ -1566,6 +1566,18 @@ test('RÉSERVATION: « Réserver » en un appui, « Annuler ma réservation » a
   assert.match(KIOSK('useKioskReturn.ts'), /holds: \(film\.rental_status\.holds \?\? \[\]\)\.map/, 'le message du retour voit aussi les exemplaires tenus');
 });
 
+test('RÉSERVATION R5: la fiche se relit après un refus de location et après la reconnexion d\'une réservation', () => {
+  const action = KIOSK('KioskAction.tsx');
+  // Un refus de location (« Réservé pour un autre membre… », stock épuisé) : les exemplaires ont changé au serveur.
+  const rent = action.slice(action.indexOf('const rentNow = async'), action.indexOf('const reservationNow'));
+  const refused = rent.slice(rent.indexOf("if (result.status === 'error')"));
+  assert.ok(refused.indexOf('onReservationChange()') !== -1 && refused.indexOf('onReservationChange()') < refused.indexOf('return;'), 'refus de location : le détail se relit');
+  // Session expirée pendant une réservation : une fois reconnecté, le détail est relu pour CE compte.
+  const call = action.slice(action.indexOf('const reservationNow'), action.indexOf('const reserveNow'));
+  assert.match(call, /onRequestAuth\(\(\) => onReservationChange\(\)\)/, 'reconnexion : le détail se relit');
+  assert.ok(!call.includes('onRequestAuth(() => {})'), 'plus de reconnexion qui ne relit rien');
+});
+
 // ===== Livraison 4, tâche 4 : « Mes réservations » dans « Mon compte » =====
 test('RÉSERVATIONS: la section est entre « Mes commandes » et « À voir plus tard », remontée par compte, confirme l\'annulation comme la fiche', () => {
   const acc = KIOSK('KioskAccount.tsx');

@@ -71,6 +71,19 @@ test('RÉSERVATION: un seul appel à la fois ; le refus du serveur est montré t
   assert.equal(lock.busy, false, 'le verrou se relâche aussi après un échec');
 });
 
+test('RÉSERVATION R5: une erreur 5xx dit erreurAction, pas le message générique du serveur', async () => {
+  const lock = { busy: false };
+  for (const status of [500, 502, 503]) {
+    const broken = Object.assign(new Error('Le serveur ne répond pas correctement. Réessayez dans un instant.'), { status });
+    assert.deepEqual(await R.reservationCall(async () => { throw broken; }, lock), {
+      status: 'error', message: R.RESERVATION_TEXTS.erreurAction, httpStatus: status,
+    }, `${status} : erreurAction`);
+  }
+  // Un refus (4xx) reste montré tel quel, une session expirée (401) garde son statut pour « Se reconnecter ».
+  const expired = Object.assign(new Error('Non authentifié'), { status: 401 });
+  assert.deepEqual(await R.reservationCall(async () => { throw expired; }, lock), { status: 'error', message: 'Non authentifié', httpStatus: 401 });
+});
+
 test('RÉSERVATION: la réservation du serveur devient celle de la fiche — échéance UTC lue en millisecondes', () => {
   assert.deepEqual(R.myReservationFrom({ state: 'en-file', rank: 3 }), { state: 'en-file', rank: 3 });
   assert.deepEqual(R.myReservationFrom({ state: 'tenue', held_until: '2026-11-27 20:40:00' }), { state: 'tenue', untilMs: at });

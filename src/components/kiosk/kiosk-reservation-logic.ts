@@ -78,8 +78,8 @@ export type ReservationCallResult<T> =
 
 /**
  * Un appel de réservation (réserver ou annuler). Le verrou rend l'appui suivant sans effet tant que le premier n'a pas
- * répondu. Un refus du serveur (`ApiError`, qui porte un statut HTTP) est montré avec son texte ; sans réponse du
- * serveur, `erreurAction`.
+ * répondu. Un refus du serveur (`ApiError` 4xx) est montré avec son texte ; sans réponse du serveur, ou sur une panne
+ * du serveur (5xx, statut gardé), `erreurAction`.
  */
 export async function reservationCall<T>(call: () => Promise<T>, lock: { busy: boolean }): Promise<ReservationCallResult<T>> {
   if (lock.busy) return { status: 'busy' };
@@ -88,10 +88,11 @@ export async function reservationCall<T>(call: () => Promise<T>, lock: { busy: b
     return { status: 'ok', value: await call() };
   } catch (error) {
     const status = (error as { status?: unknown } | null)?.status;
-    if (typeof status === 'number' && error instanceof Error && error.message) {
-      return { status: 'error', message: error.message, httpStatus: status };
+    const httpStatus = typeof status === 'number' ? status : null;
+    if (httpStatus !== null && httpStatus < 500 && error instanceof Error && error.message) {
+      return { status: 'error', message: error.message, httpStatus };
     }
-    return { status: 'error', message: RESERVATION_TEXTS.erreurAction, httpStatus: null };
+    return { status: 'error', message: RESERVATION_TEXTS.erreurAction, httpStatus };
   } finally {
     lock.busy = false;
   }
