@@ -56,3 +56,14 @@ test('QUIZ: normalizeChoice et randomCrop', () => {
     assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1 && c.y + c.h <= 1);
   }
 });
+// Réglé à l'œil le 13/12/2026 sur vingt images réelles : collé aux bords, le détail tombait sur du vide (ciel, fond blanc,
+// porte dans l'ombre) ; en 40 % × 50 %, il laissait deux bandes vides dans le cadre 16:9 de la borne. 45 % × 45 % d'une
+// image 16:9 est un détail 16:9, d'un cinquième de l'image, à 10 % au moins de chaque bord.
+test('QUIZ: randomCrop garde une marge de 10 % sur chaque bord, au format de l’image', () => {
+  for (const v of [0, 0.5, 0.999]) {
+    const c = Q.randomCrop(() => v);
+    assert.equal(c.w, 0.45); assert.equal(c.h, 0.45);
+    assert.ok(c.x >= 0.1 - 1e-9 && c.x + c.w <= 0.9 + 1e-9, `x ${c.x}`);
+    assert.ok(c.y >= 0.1 - 1e-9 && c.y + c.h <= 0.9 + 1e-9, `y ${c.y}`);
+  }
+});

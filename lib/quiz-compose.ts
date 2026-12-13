@@ -135,9 +135,19 @@ export function composeQuestion(
   }
 }
 
-// Cadrage relatif d'un détail de l'image (valeurs de départ, à régler à l'œil).
+// Cadrage relatif d'un détail de l'image : 45 % × 45 % (un cinquième de l'image), à 10 % au moins de chaque bord.
+// Réglé à l'œil le 13/12/2026 sur vingt images réelles de cinq films : collé aux bords, le détail tombait souvent sur
+// du vide (ciel, fond blanc, porte dans l'ombre) ; à cette taille, il reste reconnaissable sans montrer la composition.
+// Largeur et hauteur égales en fractions : le détail d'une image 16:9 est lui-même 16:9 et remplit le cadre de la
+// borne (`.kQuizImage`), au lieu d'y laisser deux bandes vides comme en 40 % × 50 %.
+const CROP_MARGIN = 0.1;
 export function randomCrop(rand: () => number): RelCrop {
-  const w = 0.4;
-  const h = 0.5;
-  return { x: rand() * (1 - w), y: rand() * (1 - h), w, h };
+  const w = 0.45;
+  const h = 0.45;
+  return {
+    x: CROP_MARGIN + rand() * (1 - w - 2 * CROP_MARGIN),
+    y: CROP_MARGIN + rand() * (1 - h - 2 * CROP_MARGIN),
+    w,
+    h,
+  };
 }
