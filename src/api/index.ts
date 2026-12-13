@@ -611,6 +611,62 @@ export const reservations = {
   },
 };
 
+// --- Le Hess Quizz (types recopiés de lib/quiz.ts : le frontend n'importe rien de lib/) ---------------------------------
+
+export type QuizKind = 'personnage' | 'acteur' | 'image' | 'realisateur' | 'annee';
+
+export interface QuizQuestion {
+  id: number;
+  kind: QuizKind;
+  intro: string | null;
+  prompt: string;
+  choices: string[];
+  /** Secondes restantes selon le serveur : le compte à rebours part de là, jamais d'une date absolue. */
+  secondsLeft: number;
+  hasImage: boolean;
+}
+
+export type QuizStatusResponse = (
+  | { kind: 'quiz'; questionsLeft: number; open: QuizQuestion | null }
+  | { kind: 'coup-de-pouce'; amount: number }
+  | { kind: 'ferme'; reason: 'credits' | 'plafond' | 'questions' | 'aucun-film' }
+) & { expired: { prompt: string; answer: string } | null };
+
+export interface QuizAnswer {
+  outcome: 'juste' | 'faux' | 'temps';
+  answerIndex: number;
+  answer: string;
+  chosenIndex: number | null;
+  credited: number;
+  newBalance: number;
+  next: QuizStatusResponse;
+}
+
+export const quiz = {
+  async status(): Promise<QuizStatusResponse> {
+    return request('/api/me/quiz');
+  },
+
+  /** Ouvre une question (ou rend celle qui est déjà ouverte). Refus : 409 `closed`. */
+  async ask(): Promise<QuizQuestion> {
+    return request('/api/me/quiz', { method: 'POST' });
+  },
+
+  /** `null` = temps écoulé. Idempotent côté serveur : une seconde réponse rend le même résultat. */
+  async answer(id: number, choice: number | null): Promise<QuizAnswer> {
+    return request(`/api/me/quiz/${id}/answer`, { method: 'POST', body: JSON.stringify({ choice }) });
+  },
+
+  /** L'adresse change une fois la question close, pour que le navigateur recharge l'image entière. */
+  imageUrl(id: number, revealed: boolean): string {
+    return `${API_BASE}/api/me/quiz/${id}/image${revealed ? '?revele=1' : ''}`;
+  },
+
+  async claimStarter(): Promise<{ given: number; newBalance: number }> {
+    return request('/api/me/quiz/coup-de-pouce', { method: 'POST' });
+  },
+};
+
 export const me = {
   async get(): Promise<MeResponse> {
     return request('/api/me');
