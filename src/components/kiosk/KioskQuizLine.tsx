@@ -7,13 +7,14 @@ import styles from './KioskPanels.module.css';
 // La ligne « Le Hess Quizz » de « Mon compte », sous celle du bonus (spec § 5.3). Présente à zéro crédit seulement ;
 // la lecture du serveur n'a lieu qu'à zéro, à l'ouverture et à chaque changement de solde.
 
-export function KioskQuizLine({ onCreditHelp }: { onCreditHelp: (request: CreditHelpRequest) => void }) {
+export function KioskQuizLine({ onCreditHelp, creditHelpOpen }: { onCreditHelp: (request: CreditHelpRequest) => void; creditHelpOpen: boolean }) {
   const credits = useCredits();
   const [status, setStatus] = useState<QuizStatusResponse | null>(null);
 
   useEffect(() => {
     setStatus(null);
-    if (credits !== 0) return;
+    // Le panneau ouvert tient le statut : on relit à sa fermeture, pas pendant.
+    if (credits !== 0 || creditHelpOpen) return;
     // Une réponse qui arrive après le démontage ou après un nouveau changement de solde est ignorée.
     let current = true;
     quiz
@@ -27,7 +28,7 @@ export function KioskQuizLine({ onCreditHelp }: { onCreditHelp: (request: Credit
     return () => {
       current = false;
     };
-  }, [credits]);
+  }, [credits, creditHelpOpen]);
 
   const line = accountQuizLine(status, credits);
   // Lire l'état a clos une question périmée côté serveur : son résultat n'est rendu qu'une fois, ici (R9, spec § 7.6).

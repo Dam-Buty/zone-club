@@ -53,6 +53,8 @@ interface KioskAccountProps {
   onNotice: (notice: KioskNoticeSpec | null) => void;
   /** Ouvre le panneau « Crédits insuffisants » depuis la ligne du Hess Quizz. */
   onCreditHelp: (request: CreditHelpRequest) => void;
+  /** Le panneau « Crédits insuffisants » est ouvert : la ligne du quiz se relit quand il se ferme. */
+  creditHelpOpen: boolean;
   /** « Voir la fiche » d'une commande arrivée : ferme le compte et ouvre la fiche de ce film (`films.id`). */
   onOpenFilm: (filmId: number) => void;
   onLogout: () => void;
@@ -95,7 +97,7 @@ function ReviewLine({ state, onWrite }: { state: KioskReviewState; onWrite: () =
   return <span className={styles.kAccountReason}>{state.reason}</span>;
 }
 
-export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, watchlist, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onCreditHelp, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
+export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, watchlist, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onCreditHelp, creditHelpOpen, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
   const authUser = useStore((state) => state.authUser);
   const rentals = useStore((state) => state.rentals);
   const history = useStore((state) => state.rentalHistory);
@@ -251,7 +253,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
         )}
       </div>
       {bonusFailed && <p className={styles.kBonusFail} role="alert">Le bonus n’a pas pu être reçu. Réessayez dans un instant.</p>}
-      <KioskQuizLine onCreditHelp={onCreditHelp} />
+      <KioskQuizLine onCreditHelp={onCreditHelp} creditHelpOpen={creditHelpOpen} />
       <button type="button" className={styles.kPrefLine} onClick={openPref}>
         <span>Version préférée</span>
         <span className={styles.kPrefValue}>

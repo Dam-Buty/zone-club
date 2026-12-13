@@ -78,3 +78,10 @@ test('COMPTE: la ligne du quiz montre le résultat de la question périmée (R9)
   assert.match(src, /expiredLine\(/);
   assert.doesNotMatch(src, /\bdisabled\b/);
 });
+
+test('COMPTE: la ligne du quiz se relit au retour du panneau', () => {
+  const line = readText('src/components/kiosk/KioskQuizLine.tsx');
+  assert.match(line, /\[\s*credits\s*,\s*creditHelpOpen\s*\]/);
+  assert.match(readText('src/components/kiosk/KioskView.tsx'), /creditHelpOpen=\{creditHelp !== null\}/);
+  assert.match(readText('src/components/kiosk/KioskAccount.tsx'), /<KioskQuizLine[^>]*creditHelpOpen=\{creditHelpOpen\}/);
+});

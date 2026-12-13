@@ -1107,6 +1107,7 @@ export function KioskView() {
                       onRewind={rewind.start}
                       onNotice={setNotice}
                       onCreditHelp={setCreditHelp}
+                      creditHelpOpen={creditHelp !== null}
                       onOpenFilm={(filmId) => {
                         setAccountOpen(false);
                         openFilmById(filmId);
