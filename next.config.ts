@@ -24,7 +24,7 @@ const nextConfig: NextConfig = {
   // aucun preset (le dépôt appelle ffmpeg en direct), et le paquet ne sert que
   // côté serveur dans lib/media/ : l'externaliser retire le warning et évite de
   // bundler un wrapper qui ne fait que piloter des binaires.
-  serverExternalPackages: ['better-sqlite3', 'bcrypt', 'fluent-ffmpeg'],
+  serverExternalPackages: ['better-sqlite3', 'bcrypt', 'fluent-ffmpeg', 'sharp'],
   outputFileTracingIncludes: {
     '/**': ['./lib/schema.sql'],
   },
