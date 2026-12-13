@@ -120,6 +120,15 @@ export function answerLine(r: { outcome: 'juste' | 'faux' | 'temps'; answer: str
   return `Temps écoulé${NBSP}: c'était ${r.answer}.`;
 }
 
+/**
+ * Le message d'une panne sur l'écran du quiz. « Votre réponse n'est pas partie » seulement pour un choix touché :
+ * le « temps écoulé » qui part de lui-même à l'échéance, comme toute autre panne, dit que le quiz ne répond pas.
+ */
+export function quizFailureText(i: { failed: boolean; lostChoice: boolean }): string | null {
+  if (!i.failed) return null;
+  return i.lostChoice ? QUIZ_TEXTS.reponsePerdue : QUIZ_TEXTS.panne;
+}
+
 export function expiredLine(e: { answer: string }): string {
   return `Question précédente, temps écoulé${NBSP}: c'était ${e.answer}.`;
 }

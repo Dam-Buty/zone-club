@@ -102,3 +102,13 @@ test('QUIZ BORNE: « Fermer » pendant « Un instant… » abandonne la demande 
   assert.ok(onDone, 'le panneau passe onDone à l\'écran du quiz');
   assert.match(onDone[1], /if \(q\.busy && q\.question === null\) q\.abandon\(\);/, '« Fermer » sans question affichée abandonne la demande en route');
 });
+
+test('QUIZ BORNE: « Votre réponse n\'est pas partie » seulement pour un choix touché', () => {
+  const hook = readText(NEW[0]);
+  // Dans la panne de `answer`, la réponse perdue est celle d'un choix touché ; `answer(null)` est l'envoi automatique.
+  assert.match(hook, /setFailed\(true\);\s*setLostChoice\(choice !== null\);/);
+  assert.match(hook, /lostChoice: boolean;/);
+  const screen = readText(NEW[2]);
+  assert.match(screen, /quizFailureText\(\{ failed, lostChoice \}\)/);
+  assert.doesNotMatch(screen, /QUIZ_TEXTS\.reponsePerdue/, 'le choix du texte vit dans la logique testée');
+});

@@ -63,3 +63,9 @@ test('COMPTE: plus de question aujourd\'hui à zéro crédit', () => {
   assert.deepEqual(L.accountQuizLine({ kind: 'ferme', reason: 'questions', expired: null }, 0),
     { label: 'Le Hess Quizz', detail: "plus de question aujourd'hui, revenez demain", button: null });
 });
+test('PANNE: la réponse automatique qui échoue n\'accuse pas le visiteur de n\'avoir rien touché', () => {
+  assert.equal(L.quizFailureText({ failed: false, lostChoice: false }), null);
+  assert.equal(L.quizFailureText({ failed: true, lostChoice: true }), L.QUIZ_TEXTS.reponsePerdue);
+  // Le « temps écoulé » envoyé de lui-même à l'échéance, ou toute autre panne : le quiz ne répond pas.
+  assert.equal(L.quizFailureText({ failed: true, lostChoice: false }), L.QUIZ_TEXTS.panne);
+});

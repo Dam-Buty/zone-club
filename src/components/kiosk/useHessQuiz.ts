@@ -16,6 +16,8 @@ const STATUS_FRESH_MS = 5_000;
 export type HessQuiz = {
   status: QuizStatusResponse | null;
   failed: boolean;
+  /** La panne est celle d'un choix touché qui n'est pas parti (pas de l'envoi automatique à l'échéance). */
+  lostChoice: boolean;
   question: QuizQuestion | null;
   deadlineAtMs: number | null;
   result: QuizAnswer | null;
@@ -47,6 +49,7 @@ export function useHessQuiz(): HessQuiz {
   const userId = useStore((s) => s.authUser?.id);
   const [status, setStatus] = useState<QuizStatusResponse | null>(null);
   const [failed, setFailed] = useState(false);
+  const [lostChoice, setLostChoice] = useState(false);
   const [question, setQuestion] = useState<QuizQuestion | null>(null);
   const [deadlineAtMs, setDeadlineAtMs] = useState<number | null>(null);
   const [result, setResult] = useState<QuizAnswer | null>(null);
@@ -71,6 +74,7 @@ export function useHessQuiz(): HessQuiz {
     lockRef.current = true;
     setBusy(true);
     setFailed(false);
+    setLostChoice(false);
     return { epoch: epochRef.current, owner: useStore.getState().authUser?.id };
   }, []);
 
@@ -181,7 +185,9 @@ export function useHessQuiz(): HessQuiz {
         return;
       }
       // Pas de réponse : la question reste affichée, un nouvel appui renvoie la réponse (idempotente au serveur).
+      // `answer(null)` est l'envoi automatique à l'échéance : le visiteur n'a rien touché, rien n'est « à toucher à nouveau ».
       setFailed(true);
+      setLostChoice(choice !== null);
     } finally {
       end(call);
     }
@@ -249,11 +255,12 @@ export function useHessQuiz(): HessQuiz {
     timedOutRef.current = null;
     setStatus(null);
     setFailed(false);
+    setLostChoice(false);
     setQuestion(null);
     setDeadlineAtMs(null);
     setResult(null);
     setBusy(false);
   }, [userId]);
 
-  return { status, failed, question, deadlineAtMs, result, busy, refresh, ask, answer, claimStarter, abandon };
+  return { status, failed, lostChoice, question, deadlineAtMs, result, busy, refresh, ask, answer, claimStarter, abandon };
 }

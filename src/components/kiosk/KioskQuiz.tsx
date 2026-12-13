@@ -8,6 +8,7 @@ import {
   expiredLine,
   helpQuizLine,
   questionsLeftText,
+  quizFailureText,
   secondsShown,
   type CreditHelpRequest,
 } from './kiosk-quiz-logic';
@@ -43,7 +44,7 @@ function ClockIcon() {
 }
 
 export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
-  const { status, failed, question, deadlineAtMs, result, busy } = state;
+  const { status, failed, lostChoice, question, deadlineAtMs, result, busy } = state;
   const running = question !== null && result === null && deadlineAtMs !== null;
 
   // Le chiffre se recalcule à chaque seconde pleine avant l'échéance.
@@ -73,7 +74,7 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
 
   const seconds = question && deadlineAtMs !== null ? Math.min(question.secondsLeft, secondsShown(deadlineAtMs, now)) : 0;
 
-  const failure = failed ? (question !== null && result === null ? QUIZ_TEXTS.reponsePerdue : QUIZ_TEXTS.panne) : null;
+  const failure = quizFailureText({ failed, lostChoice });
   const more = useMoreBelow();
 
   return (
