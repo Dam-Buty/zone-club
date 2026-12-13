@@ -1038,7 +1038,7 @@ export function KioskView() {
                 {/* Sous la fiche détaillée, le parcours reste monté (rayon, page, position de la bande) mais caché. */}
                 <div
                   className={styles.kPane}
-                  inert={welcome || overlay !== null || busy || authVisible || mode === 'search' || mode === 'order' || detailOpen || accountOpen}
+                  inert={welcome || overlay !== null || busy || authVisible || mode === 'search' || mode === 'order' || detailOpen || accountOpen || creditHelp !== null}
                   style={detailOpen ? { visibility: 'hidden' } : undefined}
                 >
                   {catalog === 'loading' && (
@@ -1071,12 +1071,12 @@ export function KioskView() {
                 </div>
 
                 {detailOpen && catalog === 'ready' && displayed && (
-                  <div className={styles.kLayer} inert={overlay !== null || busy || authVisible}>
+                  <div className={styles.kLayer} inert={overlay !== null || busy || authVisible || creditHelp !== null}>
                     <KioskDetail
                       film={displayed}
                       detail={currentDetail}
                       detailFailed={currentDetail === null && detailFailed === displayedId}
-                      covered={overlay !== null || busy || authVisible || isPlayerOpen || hidden}
+                      covered={overlay !== null || busy || authVisible || isPlayerOpen || hidden || creditHelp !== null}
                       tab={detailTab}
                       onTab={setDetailTab}
                       onBack={closeDetail}

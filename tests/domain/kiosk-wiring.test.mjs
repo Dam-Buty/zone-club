@@ -1150,7 +1150,13 @@ test('FICHE (batterie du 25/11/2026): la bande-annonce se tait dès qu\'autre ch
   assert.match(readText(path.join(ROOT, 'src/hooks/useTrailer.ts')), /if \(!playing\) \{\s*el\.pause\(\);/, 'en pause dès qu\'elle ne doit plus jouer');
   assert.match(detail, /ref=\{trailerVideo\}[\s\S]*?onError=\{\(\) => setTrailerBroken\(tmdbId\)\}/, 'fichier illisible : un message, pas un lecteur gris');
   const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
-  assert.match(view, /covered=\{overlay !== null \|\| busy \|\| authVisible \|\| isPlayerOpen \|\| hidden\}/, 'la borne dit à la fiche quand elle est recouverte');
+  // (13/12/2026 : le panneau « Crédits insuffisants » et l'écran du Hess Quizz qu'il porte passent devant aussi ; il
+  // s'ouvre depuis LOUER, présent sur l'onglet de la bande-annonce.)
+  assert.match(view, /covered=\{overlay !== null \|\| busy \|\| authVisible \|\| isPlayerOpen \|\| hidden \|\| creditHelp !== null\}/, 'la borne dit à la fiche quand elle est recouverte');
+  const ficheLayer = view.match(/<div className=\{styles\.kLayer\} inert=\{([^}]*)\}>\s*<KioskDetail/);
+  assert.ok(ficheLayer && /creditHelp !== null/.test(ficheLayer[1]), 'la fiche est inerte sous le panneau');
+  const rayons = view.match(/className=\{styles\.kPane\}\s*inert=\{([^}]*)\}/);
+  assert.ok(rayons && /creditHelp !== null/.test(rayons[1]), 'les rayons sont inertes sous le panneau, comme sous les autres couches');
   // En paysage la borne doit vraiment disparaître : `.rootHidden` perdait contre `.root { display: flex }`.
   assert.match(readText(path.join(ROOT, 'src/components/kiosk/KioskStates.module.css')), /\.rootHidden \{\s*display: none !important;/, 'la borne cachée est vraiment cachée');
 });
