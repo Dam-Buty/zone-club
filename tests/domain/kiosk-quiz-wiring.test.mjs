@@ -129,3 +129,11 @@ test('PANNEAU: la ligne du bonus est toujours là, avec son état', () => {
   assert.match(panel, /bonusLineText\(bonus\)/, 'rien à recevoir : l\'état du bonus (« déjà reçu »), comme dans « Mon compte »');
   assert.doesNotMatch(panel, /\(bonus\.state === 'available' \|\| bonusGot !== null\) &&/, 'plus de ligne cachée quand le bonus n\'attend pas');
 });
+
+test('PANNEAU: bonus, coup de pouce et « Jouer » attendent le compte relu', () => {
+  // Le compte relu à l'ouverture (fetchMe) écraserait un solde plus récent, reçu par un appui arrivé avant lui.
+  const panel = readText(NEW[1]);
+  assert.match(panel, /\{accountRead && \(\s*<div className=\{styles\.kBonusLine\} data-testid="borne-aide-bonus"/, 'le bouton du bonus');
+  assert.match(panel, /const line = accountRead \? helpQuizLine\(q\.status\) : helpQuizLine\(null\);/, '« Jouer » et le coup de pouce');
+  assert.match(panel, /\{accountRead && q\.status === null && !q\.busy && \(/, '« Jouer » quand l\'état n\'a pas pu être lu');
+});

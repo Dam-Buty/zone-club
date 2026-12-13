@@ -167,8 +167,10 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
   }
 
   const text = insufficientText({ cost: request.from === 'fiche' ? request.cost : 0, credits, bonus: NO_BONUS });
-  const line = helpQuizLine(q.status);
-  const expired = q.status?.expired ? expiredLine(q.status.expired) : null;
+  // Les boutons du bonus, du coup de pouce et « Jouer » attendent le compte relu, comme les astuces : un solde reçu par
+  // un appui arrivé avant la fin de cette relecture serait écrasé par elle (lue plus tôt, avec l'ancien solde).
+  const line = accountRead ? helpQuizLine(q.status) : helpQuizLine(null);
+  const expired = accountRead && q.status?.expired ? expiredLine(q.status.expired) : null;
   const canRent = request.from === 'fiche' && credits >= request.cost;
   const failure = q.failed ? (giftTapped ? QUIZ_TEXTS.cadeauPerdu : QUIZ_TEXTS.panne) : null;
 
@@ -187,23 +189,25 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
       <div ref={more.frameRef} className={quizStyles.kScrollFrame}>
         <div ref={more.scrollRef} className={styles.kSearchResults}>
           {/* Toujours là, comme dans « Mon compte » : le bouton s'il attend, sinon son état (« déjà reçu »). */}
-          <div className={styles.kBonusLine} data-testid="borne-aide-bonus">
-            <span>Bonus de la semaine</span>
-            {bonus.state === 'available' ? (
-              <button
-                type="button"
-                className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`}
-                aria-busy={bonusBusy}
-                onClick={() => void claimBonus(bonus.amount)}
-              >
-                {`Recevoir ${creditsLabel(bonus.amount)}`}
-              </button>
-            ) : (
-              <span className={styles.kBonusState}>
-                {bonusGot !== null ? `+${creditsLabel(bonusGot)} reçu${bonusGot > 1 ? 's' : ''}` : bonusLineText(bonus)}
-              </span>
-            )}
-          </div>
+          {accountRead && (
+            <div className={styles.kBonusLine} data-testid="borne-aide-bonus">
+              <span>Bonus de la semaine</span>
+              {bonus.state === 'available' ? (
+                <button
+                  type="button"
+                  className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`}
+                  aria-busy={bonusBusy}
+                  onClick={() => void claimBonus(bonus.amount)}
+                >
+                  {`Recevoir ${creditsLabel(bonus.amount)}`}
+                </button>
+              ) : (
+                <span className={styles.kBonusState}>
+                  {bonusGot !== null ? `+${creditsLabel(bonusGot)} reçu${bonusGot > 1 ? 's' : ''}` : bonusLineText(bonus)}
+                </span>
+              )}
+            </div>
+          )}
 
           {accountRead && tips.length > 0 && (
             <>
