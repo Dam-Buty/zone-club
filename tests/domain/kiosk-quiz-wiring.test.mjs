@@ -66,3 +66,15 @@ test('VUE: le panneau est branché, fermé par le geste retour', () => {
   assert.match(src, /'close-credit-help'/);
   assert.equal((src.match(/onCreditHelp=\{setCreditHelp\}/g) || []).length >= 2, true);
 });
+
+test('COMPTE: la ligne du quiz suit celle du bonus', () => {
+  const src = readText('src/components/kiosk/KioskAccount.tsx');
+  assert.ok(src.indexOf('<KioskQuizLine') > src.indexOf('data-testid="borne-bonus"'));
+  assert.match(readText('src/components/kiosk/KioskQuizLine.tsx'), /accountQuizLine\(/);
+});
+
+test('COMPTE: la ligne du quiz montre le résultat de la question périmée (R9)', () => {
+  const src = readText('src/components/kiosk/KioskQuizLine.tsx');
+  assert.match(src, /expiredLine\(/);
+  assert.doesNotMatch(src, /\bdisabled\b/);
+});
