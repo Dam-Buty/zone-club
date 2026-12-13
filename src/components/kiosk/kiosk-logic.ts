@@ -522,6 +522,7 @@ export type KioskBackAction =
   | 'close-version'
   | 'close-ready'
   | 'close-review'
+  | 'close-credit-help'
   | 'close-pref'
   | 'close-admin'
   | 'close-account'
@@ -564,6 +565,8 @@ export function kioskBackAction(s: {
   accountOpen?: boolean;
   /** Le formulaire de critique est ouvert (par-dessus « Mon compte »). */
   reviewOpen?: boolean;
+  /** Le panneau « Crédits insuffisants » (astuces, Hess Quizz, coup de pouce) est ouvert, par-dessus « Mon compte » et la fiche. */
+  creditHelpOpen?: boolean;
   /** La liste « Version préférée » remplace le contenu de « Mon compte » : le geste ramène au compte. */
   prefOpen?: boolean;
   /** La page « Administration » remplace le contenu de « Mon compte » : le geste ramène au compte. */
@@ -579,6 +582,7 @@ export function kioskBackAction(s: {
   if (s.versionOpen) return 'close-version';
   if (s.readyOpen) return 'close-ready';
   if (s.reviewOpen) return 'close-review';
+  if (s.creditHelpOpen) return 'close-credit-help';
   if (s.prefOpen) return 'close-pref';
   if (s.adminOpen) return 'close-admin';
   if (s.accountOpen) return 'close-account';

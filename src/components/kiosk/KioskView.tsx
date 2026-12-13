@@ -23,6 +23,8 @@ import { useKioskReturn, useReturnPrompt } from './useKioskReturn';
 import { MOBILE_RETURN, PC_RETURN, useReturnFilm } from './useReturnFilm';
 import { useKioskRewind } from './useKioskRewind';
 import { KioskReview } from './KioskReview';
+import { KioskCreditHelp } from './KioskCreditHelp';
+import type { CreditHelpRequest } from './kiosk-quiz-logic';
 import { KioskNotice, type KioskNoticeSpec } from './KioskNotice';
 import { KioskOrder } from './KioskOrder';
 import { useOpenFilmById } from './useOpenFilmById';
@@ -351,6 +353,8 @@ export function KioskView() {
   const [adminOpen, setAdminOpen] = useState(false);
   // Film dont la critique s'écrit (formulaire de la tâche 6 du plan « Mon compte »).
   const [reviewFilmId, setReviewFilmId] = useState<number | null>(null);
+  // Le panneau « Crédits insuffisants » (spec 2026-12-11-borne-quiz-credits), ouvert par la fiche ou par « Mon compte ».
+  const [creditHelp, setCreditHelp] = useState<CreditHelpRequest | null>(null);
   const onRenting = useCallback((filmId: number | null) => {
     setDistribution(filmId === null ? null : { phase: 'waiting', filmId, fresh: true });
   }, []);
@@ -782,6 +786,8 @@ export function KioskView() {
       requestAuth(() => setAccountOpen(true));
     }
   }, [accountOpen, isAuthenticated, requestAuth]);
+  // Un autre visiteur sur la borne partagée (ou une déconnexion) : le panneau, donc le quiz en cours, est démonté.
+  useEffect(() => { setCreditHelp(null); }, [authUser?.id]);
   // Compte fermé, déconnexion ou droits perdus (relecture du compte) : la page « Administration » se ferme.
   useEffect(() => {
     if (!accountOpen || !authUser?.is_admin) setAdminOpen(false);
@@ -814,7 +820,7 @@ export function KioskView() {
       : notice ?? rentalOverNotice;
 
   // La proposition de rendre un film vu, une fois par ouverture de la borne, quand rien d'autre n'est ouvert.
-  const atRest = !welcome && isAuthenticated && !isPlayerOpen && overlay === null && !busy && reviewFilmId === null && !authVisible;
+  const atRest = !welcome && isAuthenticated && !isPlayerOpen && overlay === null && !busy && reviewFilmId === null && creditHelp === null && !authVisible;
   const { settled: returnSettled } = useReturnPrompt({
     active: atRest,
     startReturn,
@@ -859,6 +865,7 @@ export function KioskView() {
       versionOpen: readyOpen && readySub.view === 'versions',
       accountOpen,
       reviewOpen: reviewFilmId !== null,
+      creditHelpOpen: creditHelp !== null,
       prefOpen: accountOpen && prefOpen,
       adminOpen: accountOpen && adminOpen && !!authUser?.is_admin,
       noticeClosable: catalog !== 'unavailable',
@@ -880,6 +887,7 @@ export function KioskView() {
     else if (action === 'close-question' || action === 'close-version') setReadySub(READY_PANEL);
     else if (action === 'close-ready') closeReady();
     else if (action === 'close-review') setReviewFilmId(null);
+    else if (action === 'close-credit-help') setCreditHelp(null);
     else if (action === 'close-pref') setPrefOpen(false);
     else if (action === 'close-admin') setAdminOpen(false);
     else if (action === 'close-account') setAccountOpen(false);
@@ -1052,7 +1060,7 @@ export function KioskView() {
                       }}
                       onOpenDetail={openDetail}
                       actionSlot={(film) => (
-                        <KioskAction film={film} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} onReservationChange={refreshDetail} />
+                        <KioskAction film={film} detail={currentDetail} onNotice={setNotice} onCreditHelp={setCreditHelp} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} onReservationChange={refreshDetail} />
                       )}
                       watchSlot={watchStar}
                     />
@@ -1076,14 +1084,14 @@ export function KioskView() {
                         setSelectedId(film.id);
                         setDetailTab('resume');
                       }}
-                      action={<KioskAction film={displayed} detail={currentDetail} onNotice={setNotice} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} onReservationChange={refreshDetail} />}
+                      action={<KioskAction film={displayed} detail={currentDetail} onNotice={setNotice} onCreditHelp={setCreditHelp} onRequestAuth={requestAuth} onRenting={onRenting} onRented={onRented} onConfirmOpen={wantFilm} onWatch={watch} onReservationChange={refreshDetail} />}
                       watch={watchStar(displayed)}
                     />
                   </div>
                 )}
 
                 {accountOpen && (
-                  <div className={styles.kLayer} inert={overlay !== null || busy || authVisible || reviewFilmId !== null}>
+                  <div className={styles.kLayer} inert={overlay !== null || busy || authVisible || reviewFilmId !== null || creditHelp !== null}>
                     <KioskAccount
                       films={catalogue}
                       prefOpen={prefOpen}
@@ -1116,6 +1124,19 @@ export function KioskView() {
                         });
                       }}
                       onBack={() => setAccountOpen(false)}
+                    />
+                  </div>
+                )}
+
+                {creditHelp !== null && (
+                  <div className={styles.kLayer} inert={overlay !== null || busy || authVisible}>
+                    <KioskCreditHelp
+                      request={creditHelp}
+                      films={catalogue}
+                      onClose={() => setCreditHelp(null)}
+                      onOpenAccount={() => { setCreditHelp(null); setAccountOpen(true); }}
+                      onReview={(filmId) => { setCreditHelp(null); setReviewFilmId(filmId); }}
+                      onNotice={setNotice}
                     />
                   </div>
                 )}

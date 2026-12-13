@@ -53,3 +53,16 @@ test('QUIZ BORNE: le solde suit le serveur sans toucher au store', () => {
   const calls = src.match(new RegExp(`\\b${helper[1]}\\(\\s*\\w+\\.newBalance\\s*\\)`, 'g')) ?? [];
   assert.ok(calls.length >= 2, `${helper[1]}(<réponse>.newBalance) après une réponse et après le coup de pouce (${calls.length} appel(s))`);
 });
+
+test('FICHE: « Crédits insuffisants » ouvre le panneau, plus l\'ancien avis', () => {
+  const src = readText('src/components/kiosk/KioskAction.tsx');
+  assert.match(src, /onCreditHelp\(\{\s*from: 'fiche'/);
+  assert.doesNotMatch(src, /insufficientText\(/);
+});
+
+test('VUE: le panneau est branché, fermé par le geste retour', () => {
+  const src = readText('src/components/kiosk/KioskView.tsx');
+  assert.match(src, /<KioskCreditHelp/);
+  assert.match(src, /'close-credit-help'/);
+  assert.equal((src.match(/onCreditHelp=\{setCreditHelp\}/g) || []).length >= 2, true);
+});

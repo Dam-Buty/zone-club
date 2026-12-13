@@ -1136,7 +1136,10 @@ test('BONUS: le bonus de la semaine se reçoit dans la borne — « Mon compte �
   const ligne = account.indexOf('<span>Bonus de la semaine</span>');
   assert.ok(solde > 0 && solde < ligne && ligne < account.indexOf('<span>Version préférée</span>'), 'sous le solde, au même endroit');
   const action = readText(path.join(ROOT, 'src/components/kiosk/KioskAction.tsx'));
-  assert.match(action, /if \(now === 'insufficient'\) \{[\s\S]{0,900}insufficientText\([\s\S]{0,900}claimWeeklyBonus\(\)[\s\S]{0,300}press\(\)/, 'crédits insuffisants : le bonus est proposé, puis la location reprend');
+  // Depuis le Hess Quizz, « Crédits insuffisants » ouvre le panneau d'aide : le bonus s'y propose, puis la location reprend.
+  assert.match(action, /if \(now === 'insufficient'\) \{[\s\S]{0,700}refreshWeeklyBonus\(\)[\s\S]{0,300}onCreditHelp\(\{ from: 'fiche'[\s\S]{0,200}press\(\)/, 'crédits insuffisants : le panneau s\'ouvre, la location reprend par resume');
+  const help = readText(path.join(ROOT, 'src/components/kiosk/KioskCreditHelp.tsx'));
+  assert.ok(help.includes('insufficientText(') && help.includes('claimWeeklyBonus'), 'le panneau propose le bonus de la semaine');
   const view = readText(path.join(ROOT, 'src/components/kiosk/KioskView.tsx'));
   assert.ok(view.includes('styles.kNavBonus') && view.includes('const waitingBonus = useWaitingBonus();'), 'le bouton « Compte » rappelle le bonus qui attend');
   assert.match(readText(path.join(ROOT, 'src/components/kiosk/kiosk-hooks.ts')), /\[isAuthenticated, credits, refreshWeeklyBonus\]/, 'l\'état du bonus est relu quand le solde bouge');

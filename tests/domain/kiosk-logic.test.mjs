@@ -925,3 +925,9 @@ test('BORNE: « Quitter » du haut demande confirmation (textes exacts), les aut
   assert.ok(!navBtn.includes('onClick={quit}'), 'le bouton du haut n\'appelle plus quit directement');
   assert.ok(view.includes('onQuit={quit}'), 'accueil et « tournez le téléphone » quittent toujours directement');
 });
+test('RETOUR: le panneau des crédits se ferme avant la fiche et le compte, après une critique', () => {
+  const BASE = { playerOpen: false, noticeOpen: false, noticeClosable: true, authOpen: false, phrasePending: false, searchOpen: false };
+  assert.equal(K.kioskBackAction({ ...BASE, creditHelpOpen: true, detailOpen: true, accountOpen: true }), 'close-credit-help');
+  assert.equal(K.kioskBackAction({ ...BASE, creditHelpOpen: true, reviewOpen: true }), 'close-review');
+  assert.equal(K.kioskBackAction({ ...BASE, creditHelpOpen: true, noticeOpen: true, noticeClosable: true }), 'close-notice');
+});
