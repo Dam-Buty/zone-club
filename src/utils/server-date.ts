@@ -9,6 +9,11 @@
 /** Le fuseau du club : une échéance se dit à l'heure de Paris, sur la fiche comme dans un avis écrit par le serveur. */
 export const CLUB_TIME_ZONE = 'Europe/Paris';
 
+/** Le jour civil à Paris, « AAAA-MM-JJ » : la borne compte « par jour » d'après lui, pas d'après l'UTC du serveur. */
+export function parisDay(ms: number): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: CLUB_TIME_ZONE }).format(new Date(ms));
+}
+
 const NBSP = ' ';
 
 /**
