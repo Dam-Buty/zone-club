@@ -1,0 +1,336 @@
+/* Borne de location — le panneau « Crédits insuffisants » (KioskCreditHelp) et l'écran du Hess Quizz (KioskQuiz).
+   Le cadre, les lignes et les boutons reprennent les classes des panneaux (KioskPanels.module.css) ; seules les classes
+   propres au quiz vivent ici : grille des réponses, compte à rebours, image, états juste/faux, astuces, coup de pouce.
+
+   Ces classes se posent à côté de `.kNoticeBtn` ou `.kBonusLine` de KioskPanels, un autre module : l'ordre de
+   chargement des deux feuilles n'est pas garanti, d'où la classe doublée, qui l'emporte quel que soit cet ordre.
+   Tout bouton fait 48 px de haut au moins. */
+
+/* ===== Panneau « Crédits insuffisants » (spec § 5.2) ===== */
+
+/* « Ce film coûte 2 crédits. Vous en avez 0. » sous le titre. */
+.kHelpBody {
+  margin-top: 1.6cqw;
+  font-family: var(--k-font-text);
+  font-size: 4.9cqw;
+  font-weight: 500;
+  line-height: 1.28;
+  overflow-wrap: anywhere;
+  color: #e3f1ff;
+}
+
+/* Une ligne au cadre de « Bonus de la semaine » dont le texte peut passer sur deux lignes (le quiz, une raison). */
+.kHelpRow.kHelpRow > span:first-child {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+}
+
+.kHelpRowText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6cqw;
+  line-height: 1.15;
+}
+
+.kHelpDetail {
+  font-family: var(--k-font-text);
+  font-size: 4.1cqw;
+  font-weight: 600;
+  color: #9fb8d8;
+}
+
+/* Le bouton d'une ligne (« Recevoir 3 crédits », « Jouer ») : à droite, sans s'étirer. */
+.kHelpBtn.kHelpBtn {
+  flex: none;
+  margin-left: auto;
+  min-height: max(48px, 11cqw);
+  padding: 0 3.4cqw;
+  font-size: 4.4cqw;
+  white-space: nowrap;
+}
+
+/* « Pour en regagner tout de suite : » puis une ligne par geste qui rapporte un crédit maintenant. */
+.kTips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kTip {
+  display: flex;
+  align-items: center;
+  gap: 3cqw;
+  margin-bottom: 1.4cqw;
+  padding: 1.2cqw 1.4cqw 1.2cqw 3cqw;
+  font-family: var(--k-font-text);
+  font-size: 4.7cqw;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #e3f1ff;
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.8) 0%, rgba(2, 12, 50, 0.8) 100%);
+}
+
+.kTip > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* « +1 » : un carré d'au moins 48 px. */
+.kTipBtn.kTipBtn {
+  flex: none;
+  min-width: max(48px, 14cqw);
+  min-height: max(48px, 11cqw);
+  padding: 0 2cqw;
+  font-size: 5cqw;
+}
+
+/* Le coup de pouce du débutant (§ 8) : le mot de Michel, sa signature, son bouton. */
+.kStarter {
+  margin-top: 3cqw;
+  padding: 3.4cqw 3.4cqw 3cqw;
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.85) 0%, rgba(2, 12, 50, 0.85) 100%);
+}
+
+.kStarterText {
+  font-family: var(--k-font-text);
+  font-size: 5cqw;
+  font-weight: 500;
+  font-style: italic;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  color: #e3f1ff;
+}
+
+.kStarterSign {
+  margin-top: 1.6cqw;
+  text-align: right;
+  font-size: 5cqw;
+  font-weight: 700;
+  color: #ffb347;
+}
+
+.kStarterBtn.kStarterBtn {
+  display: block;
+  width: 100%;
+  margin-top: 3cqw;
+  min-height: max(48px, 12cqw);
+  font-size: 4.8cqw;
+}
+
+/* « Question précédente, temps écoulé : c'était … » — dans le panneau comme sur l'écran du quiz. */
+.kExpired {
+  margin-top: 2.4cqw;
+  font-family: var(--k-font-text);
+  font-size: 4.4cqw;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  color: #ffb0a0;
+}
+
+/* En bas de l'écran, hors de la zone qui défile : « Louer « X » », « Fermer ». */
+.kHelpActions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2.4cqw;
+  margin-top: 3cqw;
+}
+
+.kActionBtn.kActionBtn {
+  flex: 1 1 34cqw;
+  min-height: max(48px, 11cqw);
+  font-size: 4.6cqw;
+  line-height: 1.1;
+}
+
+/* ===== Écran du Hess Quizz (spec § 7.4) ===== */
+
+.kQuizHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3cqw;
+  margin-top: 3.4cqw;
+}
+
+.kQuizTitle {
+  font-size: 6cqw;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #ffb347;
+}
+
+/* Le compte à rebours : un chiffre net, qui passe au rouge dans les 5 dernières secondes. */
+.kQuizClock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1.2cqw;
+  font-size: 6.4cqw;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #9fe3ff;
+}
+
+.kQuizClockLow {
+  color: #ff8a7a;
+}
+
+.kQuizClockIcon {
+  width: 5.2cqw;
+  height: 5.2cqw;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* La barre qui se vide pendant les secondes restantes, en une seule animation CSS posée à l'arrivée de la question. */
+.kQuizTrack {
+  display: block;
+  height: 1.8cqw;
+  margin-top: 1.6cqw;
+  overflow: hidden;
+  border: 0.3cqw solid var(--k-frame);
+  border-radius: 0.9cqw;
+  background: #041a52;
+}
+
+.kQuizBar {
+  display: block;
+  height: 100%;
+  background: #ffb347;
+  transform-origin: left center;
+  animation-name: kQuizDrain;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes kQuizDrain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+/* « Moins de mouvement » demandé : le chiffre seul, sans barre ni animation. */
+@media (prefers-reduced-motion: reduce) {
+  .kQuizTrack { display: none; }
+  .kQuizBar { animation: none; }
+}
+
+.kQuizIntro {
+  margin-top: 1.6cqw;
+  font-family: var(--k-font-text);
+  font-size: 4.7cqw;
+  font-weight: 500;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  color: #d6ecff;
+}
+
+.kQuizPrompt {
+  margin-top: 1.4cqw;
+  font-size: 5.8cqw;
+  font-weight: 800;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+  color: #fff;
+  text-shadow: var(--k-text-shadow);
+}
+
+/* Le détail recadré, puis l'image entière une fois la réponse connue. */
+.kQuizImage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-top: 2.4cqw;
+  object-fit: contain;
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: #041a52;
+}
+
+/* Quatre réponses en grille 2 × 2. */
+.kQuizGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.4cqw;
+  margin-top: 3.4cqw;
+}
+
+.kQuizChoice.kQuizChoice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: max(48px, 13cqw);
+  padding: 1.4cqw 2cqw;
+  text-align: center;
+  font-size: 4.6cqw;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+/* Après la réponse : la bonne en vert, la mauvaise choisie en rouge, les autres en retrait. */
+.kQuizRight.kQuizRight {
+  border-color: #c4f7d6;
+  background: linear-gradient(180deg, #3aae6b 0%, #23864d 55%, #1f7a45 100%);
+}
+
+.kQuizWrong.kQuizWrong {
+  border-color: var(--k-edge-red);
+  background: var(--k-skin-red);
+}
+
+.kQuizDim.kQuizDim {
+  opacity: 0.5;
+}
+
+.kQuizChoice[aria-busy="true"] {
+  opacity: 0.7;
+}
+
+/* « Bonne réponse ! +1 crédit », « Raté : c'était … ». */
+.kQuizOutcome {
+  margin-top: 3.4cqw;
+  font-size: 5.6cqw;
+  font-weight: 800;
+  line-height: 1.18;
+  overflow-wrap: anywhere;
+}
+
+.kQuizOutcomeOk {
+  color: #6fe39a;
+}
+
+.kQuizOutcomeKo {
+  color: #ffb0a0;
+}
+
+/* « encore 2 questions aujourd'hui », ou pourquoi il n'y en a plus. */
+.kQuizNote {
+  margin-top: 1.4cqw;
+  font-family: var(--k-font-text);
+  font-size: 4.5cqw;
+  font-weight: 500;
+  line-height: 1.25;
+  color: #bfe3ff;
+}
+
+.kQuizActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2.4cqw;
+  margin-top: 4cqw;
+}
