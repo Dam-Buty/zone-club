@@ -89,7 +89,10 @@ export function helpQuizLine(status: QuizStatusResponse | null): HelpQuizLine {
   if (status.kind === 'coup-de-pouce') return { kind: 'coup-de-pouce' };
   if (status.reason === 'plafond') return { kind: 'info', text: 'Vous avez gagné vos 2 crédits du jour. Revenez demain.' };
   if (status.reason === 'questions') return { kind: 'info', text: "Plus de question aujourd'hui. Revenez demain." };
-  return { kind: 'aucun' };
+  // Coup de pouce déjà reçu, aucun film vu jusqu'au bout : le chemin vers le quiz.
+  if (status.reason === 'aucun-film') return { kind: 'info', text: "Regardez un film jusqu'au bout pour jouer au Hess Quizz." };
+  // Le solde n'est pas à zéro (1 crédit devant un film à 2, ou un crédit tout juste gagné).
+  return { kind: 'info', text: 'Un film à 1 crédit reste possible.' };
 }
 
 export function accountQuizLine(

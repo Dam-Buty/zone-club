@@ -123,3 +123,9 @@ test('QUIZ BORNE: le résultat périmé montre sa question au-dessus, partout o�
     assert.ok(question > 0 && result > question, `${p} : la question, puis le résultat`);
   }
 });
+
+test('PANNEAU: la ligne du bonus est toujours là, avec son état', () => {
+  const panel = readText(NEW[1]);
+  assert.match(panel, /bonusLineText\(bonus\)/, 'rien à recevoir : l\'état du bonus (« déjà reçu »), comme dans « Mon compte »');
+  assert.doesNotMatch(panel, /\(bonus\.state === 'available' \|\| bonusGot !== null\) &&/, 'plus de ligne cachée quand le bonus n\'attend pas');
+});

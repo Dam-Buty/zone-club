@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCredits, useStore } from '../../store';
 import type { Film } from '../../types';
-import { bonusLine, insufficientText } from './kiosk-account-logic';
+import { bonusLine, bonusLineText, insufficientText } from './kiosk-account-logic';
 import { creditsLabel, reviewStateFor } from './kiosk-logic';
 import {
   QUIZ_TEXTS,
@@ -186,23 +186,24 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
 
       <div ref={more.frameRef} className={quizStyles.kScrollFrame}>
         <div ref={more.scrollRef} className={styles.kSearchResults}>
-          {(bonus.state === 'available' || bonusGot !== null) && (
-            <div className={styles.kBonusLine}>
-              <span>Bonus de la semaine</span>
-              {bonus.state === 'available' ? (
-                <button
-                  type="button"
-                  className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`}
-                  aria-busy={bonusBusy}
-                  onClick={() => void claimBonus(bonus.amount)}
-                >
-                  {`Recevoir ${creditsLabel(bonus.amount)}`}
-                </button>
-              ) : (
-                <span className={styles.kBonusState}>{`+${creditsLabel(bonusGot ?? 0)} reçu${(bonusGot ?? 0) > 1 ? 's' : ''}`}</span>
-              )}
-            </div>
-          )}
+          {/* Toujours là, comme dans « Mon compte » : le bouton s'il attend, sinon son état (« déjà reçu »). */}
+          <div className={styles.kBonusLine} data-testid="borne-aide-bonus">
+            <span>Bonus de la semaine</span>
+            {bonus.state === 'available' ? (
+              <button
+                type="button"
+                className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`}
+                aria-busy={bonusBusy}
+                onClick={() => void claimBonus(bonus.amount)}
+              >
+                {`Recevoir ${creditsLabel(bonus.amount)}`}
+              </button>
+            ) : (
+              <span className={styles.kBonusState}>
+                {bonusGot !== null ? `+${creditsLabel(bonusGot)} reçu${bonusGot > 1 ? 's' : ''}` : bonusLineText(bonus)}
+              </span>
+            )}
+          </div>
 
           {accountRead && tips.length > 0 && (
             <>

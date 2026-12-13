@@ -32,7 +32,10 @@ test('QUIZ: la ligne du panneau selon l\'état du serveur', () => {
   assert.deepEqual(L.helpQuizLine({ kind: 'coup-de-pouce', amount: 2, expired: null }), { kind: 'coup-de-pouce' });
   assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'plafond', expired: null }), { kind: 'info', text: 'Vous avez gagné vos 2 crédits du jour. Revenez demain.' });
   assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'questions', expired: null }), { kind: 'info', text: 'Plus de question aujourd\'hui. Revenez demain.' });
-  for (const reason of ['credits', 'aucun-film']) assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason, expired: null }), { kind: 'aucun' });
+  // Le panneau ne reste jamais sans piste : ce qui reste possible quand le quiz n'est pas ouvert.
+  assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'aucun-film', expired: null }),
+    { kind: 'info', text: 'Regardez un film jusqu\'au bout pour jouer au Hess Quizz.' });
+  assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'credits', expired: null }), { kind: 'info', text: 'Un film à 1 crédit reste possible.' });
   assert.deepEqual(L.helpQuizLine(null), { kind: 'aucun' });
 });
 test('COMPTE: la ligne de « Mon compte », seulement à zéro', () => {
