@@ -11,7 +11,20 @@ test('QUIZ BORNE: aucun bouton éteint', () => {
 });
 
 test('QUIZ BORNE: l\'état se vide au changement de compte', () => {
-  assert.match(readText(NEW[0]), /authUser\?\.id/);
+  const src = readText(NEW[0]);
+  // L'identifiant du compte, lu dans le store…
+  const id = src.match(/const (\w+) = useStore\(\(\s*\w+\s*\) => \w+\.authUser\?\.id\)/);
+  assert.ok(id, 'le crochet lit authUser?.id dans le store');
+  // … est la seule dépendance d'un effet qui vide l'état : on remonte de sa liste de dépendances à son useEffect.
+  const deps = src.indexOf(`}, [${id[1]}]);`);
+  assert.ok(deps > 0, `un useEffect dont la dépendance est [${id[1]}]`);
+  const start = src.lastIndexOf('useEffect(', deps);
+  assert.ok(start >= 0, 'cet effet est un useEffect');
+  const body = src.slice(start, deps);
+  assert.match(body, /epoch\w*\.current\s*\+=\s*1/, 'les appels en route de l\'ancien compte n\'écriront plus rien');
+  for (const reset of ['setStatus(null)', 'setQuestion(null)', 'setResult(null)', 'setDeadlineAtMs(null)', 'setFailed(false)', 'setBusy(false)']) {
+    assert.ok(body.includes(reset), `l'effet du changement de compte fait ${reset}`);
+  }
 });
 
 test('QUIZ BORNE: le compte à rebours part des secondes envoyées', () => {
@@ -26,5 +39,17 @@ test('QUIZ BORNE: les textes viennent de la logique testée', () => {
 });
 
 test('QUIZ BORNE: le solde suit le serveur sans toucher au store', () => {
-  assert.match(readText(NEW[0]), /newBalance/);
+  const src = readText(NEW[0]);
+  // L'écriture du brief, mot pour mot : le solde du compte affiché devient `newBalance`, rien d'autre ne change.
+  const write = /useStore\.setState\(\s*\(\s*(\w+)\s*\)\s*=>\s*\(?\s*\1\.authUser\s*\?\s*\{\s*authUser:\s*\{\s*\.\.\.\1\.authUser,\s*credits:\s*((?:\w+\.)?newBalance)\s*\}\s*\}\s*:\s*\{\}\s*\)?\s*\)/;
+  const found = src.match(write);
+  assert.ok(found, 'useStore.setState((s) => s.authUser ? { authUser: { ...s.authUser, credits: newBalance } } : {})');
+  // Et c'est bien le solde rendu par le serveur qui y arrive : écrit sur place (`credits: answered.newBalance`), ou
+  // passé à la fonction qui porte l'écriture, après une réponse comme après le coup de pouce.
+  if (found[2].includes('.')) return;
+  const before = src.slice(0, found.index);
+  const helper = [...before.matchAll(/function (\w+)\(\s*newBalance\b/g)].pop();
+  assert.ok(helper, 'l\'écriture vit dans une fonction qui reçoit newBalance');
+  const calls = src.match(new RegExp(`\\b${helper[1]}\\(\\s*\\w+\\.newBalance\\s*\\)`, 'g')) ?? [];
+  assert.ok(calls.length >= 2, `${helper[1]}(<réponse>.newBalance) après une réponse et après le coup de pouce (${calls.length} appel(s))`);
 });
