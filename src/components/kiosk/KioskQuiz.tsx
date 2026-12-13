@@ -12,12 +12,15 @@ import {
   type CreditHelpRequest,
 } from './kiosk-quiz-logic';
 import type { useHessQuiz } from './useHessQuiz';
+import { useMoreBelow } from './useMoreBelow';
 import styles from './KioskPanels.module.css';
 import quizStyles from './KioskQuiz.module.css';
 
 // L'écran du Hess Quizz (spec 2026-12-11-borne-quiz-credits-design, § 7.4) : le compte à rebours, la question, quatre
 // réponses en grille 2 × 2, puis le résultat avec la bonne réponse mise en évidence et la suite possible. Les réponses
 // ne se grisent jamais : un appui pendant qu'une réponse est en route est simplement ignoré.
+// Les boutons de la suite sont en bas de l'écran, hors de la zone qui défile, comme dans le panneau : une question
+// haute (image, choix sur deux lignes) ne les pousse jamais sous le pli ; la zone signale ce qui reste en dessous.
 
 interface KioskQuizProps {
   state: ReturnType<typeof useHessQuiz>;
@@ -71,6 +74,7 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
   const seconds = question && deadlineAtMs !== null ? Math.min(question.secondsLeft, secondsShown(deadlineAtMs, now)) : 0;
 
   const failure = failed ? (question !== null && result === null ? QUIZ_TEXTS.reponsePerdue : QUIZ_TEXTS.panne) : null;
+  const more = useMoreBelow();
 
   return (
     <div className={styles.kSearchPane} data-testid="borne-quiz">
@@ -89,118 +93,123 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
         </span>
       )}
 
-      <div className={styles.kSearchResults}>
-        {status?.expired && <p className={quizStyles.kExpired} role="status">{expiredLine(status.expired)}</p>}
+      <div ref={more.frameRef} className={quizStyles.kScrollFrame}>
+        <div ref={more.scrollRef} className={styles.kSearchResults}>
+          {status?.expired && <p className={quizStyles.kExpired} role="status">{expiredLine(status.expired)}</p>}
 
-        {question ? (
-          <>
-            {question.intro && <p className={quizStyles.kQuizIntro}>{question.intro}</p>}
-            <p className={quizStyles.kQuizPrompt}>{question.prompt}</p>
-            {question.hasImage && (
-              <img className={quizStyles.kQuizImage} src={quiz.imageUrl(question.id, result !== null)} alt={QUIZ_TEXTS.imageAlt} />
-            )}
+          {question ? (
+            <>
+              {question.intro && <p className={quizStyles.kQuizIntro}>{question.intro}</p>}
+              <p className={quizStyles.kQuizPrompt}>{question.prompt}</p>
+              {question.hasImage && (
+                <img className={quizStyles.kQuizImage} src={quiz.imageUrl(question.id, result !== null)} alt={QUIZ_TEXTS.imageAlt} />
+              )}
 
-            <div className={quizStyles.kQuizGrid} role="group" aria-label={question.prompt}>
-              {question.choices.map((choice, i) => {
-                const cell = `${styles.kNoticeBtn} ${quizStyles.kQuizChoice}`;
-                if (result) {
-                  // La réponse est connue : plus rien à toucher, la grille montre la bonne (et la mauvaise choisie).
-                  const mark = i === result.answerIndex ? quizStyles.kQuizRight : i === result.chosenIndex ? quizStyles.kQuizWrong : quizStyles.kQuizDim;
+              <div className={quizStyles.kQuizGrid} role="group" aria-label={question.prompt}>
+                {question.choices.map((choice, i) => {
+                  const cell = `${styles.kNoticeBtn} ${quizStyles.kQuizChoice}`;
+                  if (result) {
+                    // La réponse est connue : plus rien à toucher, la grille montre la bonne (et la mauvaise choisie).
+                    const mark = i === result.answerIndex ? quizStyles.kQuizRight : i === result.chosenIndex ? quizStyles.kQuizWrong : quizStyles.kQuizDim;
+                    return (
+                      <div key={i} className={`${cell} ${mark}`} data-testid="borne-quiz-choix">
+                        {choice}
+                      </div>
+                    );
+                  }
                   return (
-                    <div key={i} className={`${cell} ${mark}`} data-testid="borne-quiz-choix">
+                    <button
+                      key={i}
+                      type="button"
+                      className={cell}
+                      data-testid="borne-quiz-choix"
+                      aria-busy={pending === i}
+                      onClick={() => {
+                        if (busy) return;
+                        setTapped({ questionId: question.id, index: i });
+                        void state.answer(i);
+                      }}
+                    >
                       {choice}
-                    </div>
-                  );
-                }
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    className={cell}
-                    data-testid="borne-quiz-choix"
-                    aria-busy={pending === i}
-                    onClick={() => {
-                      if (busy) return;
-                      setTapped({ questionId: question.id, index: i });
-                      void state.answer(i);
-                    }}
-                  >
-                    {choice}
-                  </button>
-                );
-              })}
-            </div>
-
-            {result && (
-              <>
-                <p className={`${quizStyles.kQuizOutcome} ${result.outcome === 'juste' ? quizStyles.kQuizOutcomeOk : quizStyles.kQuizOutcomeKo}`} role="status">
-                  {answerLine(result)}
-                </p>
-                {next?.kind === 'quiz' && <p className={quizStyles.kQuizNote}>{questionsLeftText(next.questionsLeft)}</p>}
-                {info && <p className={quizStyles.kQuizNote}>{info}</p>}
-              </>
-            )}
-            {failure && <p className={styles.kBonusFail} role="alert">{failure}</p>}
-
-            {result && next && (
-              <div className={quizStyles.kQuizActions}>
-                {afterAnswerActions({ next, credits, request }).map((action, _i, all) => {
-                  if (action === 'suivante') {
-                    const primary = !all.includes('louer');
-                    return (
-                      <button
-                        key={action}
-                        type="button"
-                        className={`${styles.kNoticeBtn} ${primary ? styles.kNoticeBtnPrimary : ''} ${quizStyles.kActionBtn}`}
-                        aria-busy={busy}
-                        onClick={() => void state.ask()}
-                      >
-                        {QUIZ_TEXTS.suivante}
-                      </button>
-                    );
-                  }
-                  if (action === 'louer') {
-                    return (
-                      <button key={action} type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kActionBtn}`} onClick={() => onDone('louer')}>
-                        {louerLabel}
-                      </button>
-                    );
-                  }
-                  return (
-                    <button key={action} type="button" className={`${styles.kNoticeBtn} ${quizStyles.kActionBtn}`} onClick={() => onDone('fermer')}>
-                      {QUIZ_TEXTS.fermer}
                     </button>
                   );
                 })}
               </div>
-            )}
-          </>
-        ) : (
-          <>
-            {/* Pas encore de question : elle arrive, la lecture a échoué, ou la porte s'est fermée (le panneau reprend
-                alors la main). Au repos, quiz ouvert, « Jouer » la demande : l'écran n'attend jamais sans rien proposer. */}
-            {failure ? (
-              <p className={styles.kBonusFail} role="alert">{failure}</p>
-            ) : busy || status === null ? (
-              <p className={styles.kSearchHint}>Un instant…</p>
-            ) : line.kind === 'quiz' ? (
-              <p className={quizStyles.kQuizNote}>{`${line.title} · ${line.detail}`}</p>
-            ) : (
-              info && <p className={quizStyles.kQuizNote}>{info}</p>
-            )}
-            <div className={quizStyles.kQuizActions}>
-              {(failed || (!busy && line.kind === 'quiz')) && (
-                <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kActionBtn}`} aria-busy={busy} onClick={() => void state.ask()}>
-                  {QUIZ_TEXTS.jouer}
-                </button>
+
+              {result && (
+                <>
+                  <p className={`${quizStyles.kQuizOutcome} ${result.outcome === 'juste' ? quizStyles.kQuizOutcomeOk : quizStyles.kQuizOutcomeKo}`} role="status">
+                    {answerLine(result)}
+                  </p>
+                  {next?.kind === 'quiz' && <p className={quizStyles.kQuizNote}>{questionsLeftText(next.questionsLeft)}</p>}
+                  {info && <p className={quizStyles.kQuizNote}>{info}</p>}
+                </>
               )}
-              <button type="button" className={`${styles.kNoticeBtn} ${quizStyles.kActionBtn}`} onClick={() => onDone('fermer')}>
+              {failure && <p className={styles.kBonusFail} role="alert">{failure}</p>}
+            </>
+          ) : (
+            <>
+              {/* Pas encore de question : elle arrive, la lecture a échoué, ou la porte s'est fermée (le panneau reprend
+                  alors la main). Au repos, quiz ouvert, « Jouer » la demande : l'écran n'attend jamais sans rien proposer. */}
+              {failure ? (
+                <p className={styles.kBonusFail} role="alert">{failure}</p>
+              ) : busy || status === null ? (
+                <p className={styles.kSearchHint}>Un instant…</p>
+              ) : line.kind === 'quiz' ? (
+                <p className={quizStyles.kQuizNote}>{`${line.title} · ${line.detail}`}</p>
+              ) : (
+                info && <p className={quizStyles.kQuizNote}>{info}</p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Hors de la zone qui défile : la suite d'une réponse, ou « Jouer » et « Fermer » tant qu'il n'y a pas de question. */}
+      {question && result && next && (
+        <div className={quizStyles.kQuizActions}>
+          {afterAnswerActions({ next, credits, request }).map((action, _i, all) => {
+            if (action === 'suivante') {
+              const primary = !all.includes('louer');
+              return (
+                <button
+                  key={action}
+                  type="button"
+                  className={`${styles.kNoticeBtn} ${primary ? styles.kNoticeBtnPrimary : ''} ${quizStyles.kActionBtn}`}
+                  aria-busy={busy}
+                  onClick={() => void state.ask()}
+                >
+                  {QUIZ_TEXTS.suivante}
+                </button>
+              );
+            }
+            if (action === 'louer') {
+              return (
+                <button key={action} type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kActionBtn}`} onClick={() => onDone('louer')}>
+                  {louerLabel}
+                </button>
+              );
+            }
+            return (
+              <button key={action} type="button" className={`${styles.kNoticeBtn} ${quizStyles.kActionBtn}`} onClick={() => onDone('fermer')}>
                 {QUIZ_TEXTS.fermer}
               </button>
-            </div>
-          </>
-        )}
-      </div>
+            );
+          })}
+        </div>
+      )}
+      {!question && (
+        <div className={quizStyles.kQuizActions}>
+          {(failed || (!busy && line.kind === 'quiz')) && (
+            <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kActionBtn}`} aria-busy={busy} onClick={() => void state.ask()}>
+              {QUIZ_TEXTS.jouer}
+            </button>
+          )}
+          <button type="button" className={`${styles.kNoticeBtn} ${quizStyles.kActionBtn}`} onClick={() => onDone('fermer')}>
+            {QUIZ_TEXTS.fermer}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

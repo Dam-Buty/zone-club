@@ -19,6 +19,13 @@ test('ASTUCES: seulement ce qui rapporte tout de suite, dans l\'ordre', () => {
     ] });
   assert.deepEqual(tips.map((t) => t.text), ['Rembobiner « Alien »', 'Rendre « Heat » avant 21 h 40', 'Écrire votre critique de « Ran »']);
 });
+test('ASTUCES: l\'heure s\'écrit sans zéro devant (« 9 h 05 », pas « 09 h 05 »)', () => {
+  const rendre = (rentedAt, nowMs) => L.creditTips({ nowMs, timeZone: 'Europe/Paris', reviewableFilmIds: [], titleOf: () => 'Heat',
+    rentals: [{ filmId: 2, rentedAt, watchProgress: 10, rewindClaimed: false }] })[0].text;
+  // Louée à 1 h 05 (Paris, heure d'hiver) : à rendre avant 9 h 05 ; louée à 17 h 30 : avant 1 h 30 le lendemain.
+  assert.equal(rendre(Date.UTC(2026, 11, 12, 0, 5), Date.UTC(2026, 11, 12, 2, 0)), 'Rendre « Heat » avant 9 h 05');
+  assert.equal(rendre(Date.UTC(2026, 11, 12, 16, 30), Date.UTC(2026, 11, 12, 18, 0)), 'Rendre « Heat » avant 1 h 30');
+});
 test('QUIZ: la ligne du panneau selon l\'état du serveur', () => {
   assert.deepEqual(L.helpQuizLine({ kind: 'quiz', questionsLeft: 3, open: null, expired: null }),
     { kind: 'quiz', title: 'Le Hess Quizz : +1 crédit par bonne réponse', detail: 'encore 3 questions aujourd\'hui' });

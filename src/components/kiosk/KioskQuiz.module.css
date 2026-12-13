@@ -136,6 +136,36 @@
   color: #ffb0a0;
 }
 
+/* La zone qui défile (panneau et écran du quiz) et son cadre, posé par useMoreBelow : tant qu'il reste du contenu sous
+   le pli, le triangle de la rubrique de la fiche (`.kDetailBody::after`, KioskBrowse.module.css), même forme et même
+   dégradé, au même coin bas à droite. Il est posé juste SOUS la zone, dans l'espace qui la sépare des boutons : la liste
+   n'a pas de cadre intérieur comme la fiche, et le triangle couvrirait sinon le bouton « +1 » ou « Jouer » d'une ligne. */
+.kScrollFrame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kScrollFrame::after {
+  content: "";
+  position: absolute;
+  right: 1.6cqw;
+  bottom: -2.8cqw;
+  width: 4.4cqw;
+  height: 2.6cqw;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(180deg, #6fd4f6 0%, #2a8fc4 55%, #0f5f9c 100%);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transition: opacity 0.2s;
+}
+
+.kScrollFrame[data-more="true"]::after {
+  opacity: 1;
+}
+
 /* En bas de l'écran, hors de la zone qui défile : « Louer « X » », « Fermer ». */
 .kHelpActions {
   flex: none;
@@ -328,9 +358,12 @@
   color: #bfe3ff;
 }
 
+/* Comme `.kHelpActions` : en bas de l'écran, hors de la zone qui défile. Une question haute (image au PC, choix sur deux
+   lignes, ligne de la question périmée) ne pousse plus « Question suivante » ni « Fermer » sous le pli. */
 .kQuizActions {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   gap: 2.4cqw;
-  margin-top: 4cqw;
+  margin-top: 3cqw;
 }

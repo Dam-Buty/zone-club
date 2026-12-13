@@ -31,16 +31,17 @@ export type CreditHelpRequest =
 
 export type CreditTip = { kind: 'rembobiner' | 'rendre' | 'critique'; filmId: number; text: string };
 
-/** « 21 h 40 » : l'heure, 24 h, deux espaces insécables autour du « h ». */
+/** « 21 h 40 », « 9 h 05 » : l'heure sur 24 h sans zéro devant, les minutes sur deux chiffres, deux espaces insécables autour du « h ». */
 function hourText(atMs: number, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('fr-FR', {
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
     hourCycle: 'h23',
     timeZone,
   }).formatToParts(new Date(atMs));
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${part('hour')}${NBSP}h${NBSP}${part('minute')}`;
+  // `Number` retire un zéro de tête que certaines versions d'ICU gardent en français (« 0 h 15 » reste juste).
+  return `${Number(part('hour'))}${NBSP}h${NBSP}${part('minute')}`;
 }
 
 /** Ce qui rapporte un crédit tout de suite : rembobiner, puis rendre dans les 8 h, puis écrire une critique. */

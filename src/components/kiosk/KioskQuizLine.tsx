@@ -3,9 +3,12 @@ import { quiz, type QuizStatusResponse } from '../../api';
 import { useCredits } from '../../store';
 import { accountQuizLine, expiredLine, type CreditHelpRequest } from './kiosk-quiz-logic';
 import styles from './KioskPanels.module.css';
+import quizStyles from './KioskQuiz.module.css';
 
 // La ligne « Le Hess Quizz » de « Mon compte », sous celle du bonus (spec § 5.3). Présente à zéro crédit seulement ;
 // la lecture du serveur n'a lieu qu'à zéro, à l'ouverture et à chaque changement de solde.
+// Même forme que la ligne du quiz du panneau « Crédits insuffisants » : le nom, puis le détail en dessous ; le texte
+// passe à la ligne et le bouton (48 px au moins) reste dans le cadre (`kHelpRow`, `kHelpBtn`).
 
 export function KioskQuizLine({ onCreditHelp, creditHelpOpen }: { onCreditHelp: (request: CreditHelpRequest) => void; creditHelpOpen: boolean }) {
   const credits = useCredits();
@@ -39,12 +42,15 @@ export function KioskQuizLine({ onCreditHelp, creditHelpOpen }: { onCreditHelp: 
   return (
     <>
       {line && (
-        <div className={styles.kBonusLine} data-testid="borne-quiz-ligne">
-          <span>{line.detail ? `${line.label} : ${line.detail}` : line.label}</span>
+        <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`} data-testid="borne-quiz-ligne">
+          <span className={quizStyles.kHelpRowText}>
+            <span>{line.label}</span>
+            {line.detail && <span className={quizStyles.kHelpDetail}>{line.detail}</span>}
+          </span>
           {button && (
             <button
               type="button"
-              className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${styles.kBonusGet}`}
+              className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`}
               onClick={() => onCreditHelp({ from: 'compte', start: button.start })}
             >
               {button.label}

@@ -18,6 +18,7 @@ import {
 import type { KioskNoticeSpec } from './KioskNotice';
 import { KioskQuiz } from './KioskQuiz';
 import { useHessQuiz } from './useHessQuiz';
+import { useMoreBelow } from './useMoreBelow';
 import styles from './KioskPanels.module.css';
 import quizStyles from './KioskQuiz.module.css';
 
@@ -89,6 +90,10 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
       films.find((f) => f.id === filmId)?.title ?? (history.find((h) => h.filmId === filmId)?.title?.trim() || null);
     return creditTips({ rentals, reviewableFilmIds, titleOf, nowMs: now });
   }, [rentals, history, userReviews, eligibility, films, now]);
+
+  // La liste défile quand elle est longue (bonus, plusieurs astuces, puis le quiz) : un triangle sous la liste le dit,
+  // comme dans la rubrique de la fiche, pour que la ligne du quiz ne reste pas cachée sous le pli.
+  const more = useMoreBelow();
 
   // ----- Le bonus de la semaine : il garde son comportement (reçu depuis une fiche, la location reprend) -----
   const [bonusBusy, setBonusBusy] = useState(false);
@@ -176,89 +181,91 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
         </p>
       )}
 
-      <div className={styles.kSearchResults}>
-        {(bonus.state === 'available' || bonusGot !== null) && (
-          <div className={styles.kBonusLine}>
-            <span>Bonus de la semaine</span>
-            {bonus.state === 'available' ? (
+      <div ref={more.frameRef} className={quizStyles.kScrollFrame}>
+        <div ref={more.scrollRef} className={styles.kSearchResults}>
+          {(bonus.state === 'available' || bonusGot !== null) && (
+            <div className={styles.kBonusLine}>
+              <span>Bonus de la semaine</span>
+              {bonus.state === 'available' ? (
+                <button
+                  type="button"
+                  className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`}
+                  aria-busy={bonusBusy}
+                  onClick={() => void claimBonus(bonus.amount)}
+                >
+                  {`Recevoir ${creditsLabel(bonus.amount)}`}
+                </button>
+              ) : (
+                <span className={styles.kBonusState}>{`+${creditsLabel(bonusGot ?? 0)} reçu${(bonusGot ?? 0) > 1 ? 's' : ''}`}</span>
+              )}
+            </div>
+          )}
+
+          {accountRead && tips.length > 0 && (
+            <>
+              <h3 className={styles.kAccountSection}>{TIPS_TITLE}</h3>
+              <ul className={quizStyles.kTips}>
+                {tips.map((tip) => (
+                  <li key={`${tip.kind}-${tip.filmId}`} className={quizStyles.kTip}>
+                    <span>{tip.text}</span>
+                    <button
+                      type="button"
+                      className={`${styles.kNoticeBtn} ${quizStyles.kTipBtn}`}
+                      aria-label={`${tip.text} (+1 crédit)`}
+                      onClick={() => (tip.kind === 'critique' ? onReview(tip.filmId) : onOpenAccount())}
+                    >
+                      +1
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {q.status?.expired && <p className={quizStyles.kExpired} role="status">{expiredLine(q.status.expired)}</p>}
+
+          {line.kind === 'quiz' && (
+            <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`}>
+              <span className={quizStyles.kHelpRowText}>
+                <span>{line.title}</span>
+                <span className={quizStyles.kHelpDetail}>{line.detail}</span>
+              </span>
+              <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`} aria-busy={q.busy} onClick={play}>
+                {QUIZ_TEXTS.jouer}
+              </button>
+            </div>
+          )}
+          {line.kind === 'info' && (
+            <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`}>
+              <span>{line.text}</span>
+            </div>
+          )}
+          {line.kind === 'coup-de-pouce' && (
+            <div className={quizStyles.kStarter}>
+              <p className={quizStyles.kStarterText}>{`« ${STARTER_TEXT} »`}</p>
+              <p className={quizStyles.kStarterSign}>{STARTER_SIGNATURE}</p>
               <button
                 type="button"
-                className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`}
-                aria-busy={bonusBusy}
-                onClick={() => void claimBonus(bonus.amount)}
+                className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kStarterBtn}`}
+                data-testid="borne-coup-de-pouce"
+                aria-busy={q.busy}
+                onClick={() => void claimGift()}
               >
-                {`Recevoir ${creditsLabel(bonus.amount)}`}
+                {STARTER_BUTTON}
               </button>
-            ) : (
-              <span className={styles.kBonusState}>{`+${creditsLabel(bonusGot ?? 0)} reçu${(bonusGot ?? 0) > 1 ? 's' : ''}`}</span>
-            )}
-          </div>
-        )}
-
-        {accountRead && tips.length > 0 && (
-          <>
-            <h3 className={styles.kAccountSection}>{TIPS_TITLE}</h3>
-            <ul className={quizStyles.kTips}>
-              {tips.map((tip) => (
-                <li key={`${tip.kind}-${tip.filmId}`} className={quizStyles.kTip}>
-                  <span>{tip.text}</span>
-                  <button
-                    type="button"
-                    className={`${styles.kNoticeBtn} ${quizStyles.kTipBtn}`}
-                    aria-label={`${tip.text} (+1 crédit)`}
-                    onClick={() => (tip.kind === 'critique' ? onReview(tip.filmId) : onOpenAccount())}
-                  >
-                    +1
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-
-        {q.status?.expired && <p className={quizStyles.kExpired} role="status">{expiredLine(q.status.expired)}</p>}
-
-        {line.kind === 'quiz' && (
-          <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`}>
-            <span className={quizStyles.kHelpRowText}>
-              <span>{line.title}</span>
-              <span className={quizStyles.kHelpDetail}>{line.detail}</span>
-            </span>
-            <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`} aria-busy={q.busy} onClick={play}>
-              {QUIZ_TEXTS.jouer}
-            </button>
-          </div>
-        )}
-        {line.kind === 'info' && (
-          <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`}>
-            <span>{line.text}</span>
-          </div>
-        )}
-        {line.kind === 'coup-de-pouce' && (
-          <div className={quizStyles.kStarter}>
-            <p className={quizStyles.kStarterText}>{`« ${STARTER_TEXT} »`}</p>
-            <p className={quizStyles.kStarterSign}>{STARTER_SIGNATURE}</p>
-            <button
-              type="button"
-              className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kStarterBtn}`}
-              data-testid="borne-coup-de-pouce"
-              aria-busy={q.busy}
-              onClick={() => void claimGift()}
-            >
-              {STARTER_BUTTON}
-            </button>
-          </div>
-        )}
-        {/* L'état du quiz n'a pas pu être lu : « Jouer » le relit (et ne pose une question que si le quiz est ouvert). */}
-        {q.status === null && q.failed && (
-          <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`}>
-            <span>{QUIZ_TEXTS.panne}</span>
-            <button type="button" className={`${styles.kNoticeBtn} ${quizStyles.kHelpBtn}`} aria-busy={q.busy} onClick={play}>
-              {QUIZ_TEXTS.jouer}
-            </button>
-          </div>
-        )}
-        {failure && q.status !== null && <p className={styles.kBonusFail} role="alert">{failure}</p>}
+            </div>
+          )}
+          {/* L'état du quiz n'a pas pu être lu : « Jouer » le relit (et ne pose une question que si le quiz est ouvert). */}
+          {q.status === null && q.failed && (
+            <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`}>
+              <span>{QUIZ_TEXTS.panne}</span>
+              <button type="button" className={`${styles.kNoticeBtn} ${quizStyles.kHelpBtn}`} aria-busy={q.busy} onClick={play}>
+                {QUIZ_TEXTS.jouer}
+              </button>
+            </div>
+          )}
+          {failure && q.status !== null && <p className={styles.kBonusFail} role="alert">{failure}</p>}
+        </div>
       </div>
 
       <div className={quizStyles.kHelpActions}>
