@@ -24,6 +24,7 @@ export type HessQuiz = {
   ask(): Promise<void>;
   answer(choice: number | null): Promise<void>;
   claimStarter(): Promise<boolean>;
+  abandon(): void;
 };
 
 /** L'échéance locale : les secondes restantes envoyées par le serveur, comptées depuis la réception (l'horloge du téléphone peut être décalée). */
@@ -212,6 +213,17 @@ export function useHessQuiz(): HessQuiz {
     }
   }, [begin, end, live, loadStatus, putStatus]);
 
+  // « Fermer » pendant « Un instant… » : la demande en route n'écrira plus rien (époque suivante), le verrou est rendu et
+  // l'état connu est périmé. La question que le serveur a pu poser n'arrive donc jamais hors écran, où sa minuterie
+  // répondrait « temps écoulé » à la place du visiteur : le « Jouer » suivant relit l'état et la reprend avec ses secondes
+  // restantes, ou montre son résultat si elle a expiré (spec § 7.6).
+  const abandon = useCallback((): void => {
+    epochRef.current += 1;
+    lockRef.current = false;
+    statusRef.current = null;
+    setBusy(false);
+  }, []);
+
   // À l'échéance, une seule réponse « temps écoulé » part d'elle-même ; une réponse déjà en route décide à sa place.
   // La marge du serveur (5 s) absorbe le trajet.
   useEffect(() => {
@@ -243,5 +255,5 @@ export function useHessQuiz(): HessQuiz {
     setBusy(false);
   }, [userId]);
 
-  return { status, failed, question, deadlineAtMs, result, busy, refresh, ask, answer, claimStarter };
+  return { status, failed, question, deadlineAtMs, result, busy, refresh, ask, answer, claimStarter, abandon };
 }

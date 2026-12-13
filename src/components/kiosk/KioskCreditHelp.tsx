@@ -156,6 +156,8 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
         credits={credits}
         onDone={(action) => {
           if (action === 'louer') return rent();
+          // « Fermer » pendant « Un instant… » : la question demandée n'arrivera pas hors écran (voir `abandon`).
+          if (q.busy && q.question === null) q.abandon();
           // Venu de la ligne du quiz de « Mon compte » : on y retourne ; sinon retour au panneau, à jour.
           if (startsOnQuiz) onClose();
           else setView('panneau');
@@ -255,8 +257,9 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
               </button>
             </div>
           )}
-          {/* L'état du quiz n'a pas pu être lu : « Jouer » le relit (et ne pose une question que si le quiz est ouvert). */}
-          {q.status === null && q.failed && (
+          {/* L'état du quiz n'a pas pu être lu (ou sa relecture a été abandonnée par « Fermer ») : « Jouer » le relit, et ne
+              pose une question que si le quiz est ouvert. */}
+          {accountRead && q.status === null && !q.busy && (
             <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`}>
               <span>{QUIZ_TEXTS.panne}</span>
               <button type="button" className={`${styles.kNoticeBtn} ${quizStyles.kHelpBtn}`} aria-busy={q.busy} onClick={play}>

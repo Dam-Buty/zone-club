@@ -12,7 +12,10 @@
 //   4. image : une question ouverte insérée en base sur l'image d'un film → la route sert un JPEG recadré (640 px),
 //      sans cache ; une fois la question close, l'image entière (960 px) ; un autre compte reçoit 404 ;
 //   5. B, sans location, à zéro crédit : « LOUER » → le texte de Michel mot pour mot ; « Merci Michel » → solde 2 et la
-//      confirmation de la location ; remis à zéro, plus de cadeau (ni à l'écran, ni par l'API).
+//      confirmation de la location ; remis à zéro, plus de cadeau (ni à l'écran, ni par l'API) ;
+//   6. A : « Fermer » pendant « Un instant… » (la question tarde 2,5 s) → retour au panneau ; la question posée par le
+//      serveur n'est jouée par personne passé ses 20 s ; au « Jouer » suivant, elle revient avec son résultat « temps
+//      écoulé » (ou ce résultat en « Question précédente ») : aucun essai perdu sans le voir.
 // Ménage dans le finally, même en échec : questions et dons des deux comptes, la location insérée, les soldes d'avant.
 const { execFileSync } = require('child_process');
 const { lance, visiteur, entre, URL0, fs, path, RACINE } = require('./outils.cjs');
@@ -310,6 +313,54 @@ async function confirmationPuisAnnuler(page, nom) {
     const [sDeux] = await api(B.page, 'POST', '/api/me/quiz/coup-de-pouce');
     dit(sDeux === 409, `un second coup de pouce est refusé (${sDeux})`);
     dit(sql(`select credits from users where id = ${B.id}`).trim() === '0', 'en base : le solde reste à 0');
+
+    // ===== 6. A : « Fermer » pendant « Un instant… » ne fait pas perdre d'essai en silence =====
+    sql(`delete from quiz_questions where user_id = ${A.id}`);
+    sql(`update users set credits = 0 where id = ${A.id}`);
+    await entre(A.page);
+    await ouvreFiche(A.page, TITRE_L);
+    await louerSansCredit(A.page, 'A, scène 6');
+    const jouer6 = panneau(A.page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.jouer) }).first();
+    const fin6 = Date.now() + 5000;
+    while ((await jouer6.getAttribute('aria-busy').catch(() => null)) !== 'false' && Date.now() < fin6) await A.page.waitForTimeout(100);
+    // La question tarde (TMDB lent, réseau) : la demande est retenue 2,5 s avant de partir au serveur.
+    const lente = async (route) => {
+      if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 2500));
+      await route.continue().catch(() => {});
+    };
+    await A.page.route('**/api/me/quiz', lente);
+    await jouer6.tap();
+    const instant = ecranQuiz(A.page).getByText('Un instant…');
+    await instant.waitFor({ timeout: 5000 }).catch(() => {});
+    dit((await instant.count()) === 1, '« Jouer » : l\'écran du quiz dit « Un instant… » pendant que la question arrive');
+    await ecranQuiz(A.page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.fermer) }).first().tap();
+    await A.page.waitForTimeout(300);
+    dit((await ecranQuiz(A.page).count()) === 0 && (await panneau(A.page).isVisible()), '« Fermer » pendant le chargement ramène au panneau');
+    // La demande arrive quand même au serveur : la question est posée (elle compte dans les 3), ouverte.
+    let posee = '';
+    const finPose = Date.now() + 10000;
+    while (!posee && Date.now() < finPose) {
+      await A.page.waitForTimeout(250);
+      posee = sql(`select id || '|' || deadline_ms || '|' || answer_index from quiz_questions where user_id = ${A.id} and outcome is null`).trim();
+    }
+    await A.page.unroute('**/api/me/quiz', lente);
+    const [Q6, ECHEANCE6, BONNE6] = posee.split('|');
+    dit(posee !== '', `en base : la question demandée avant « Fermer » est posée et ouverte (${Q6 || 'aucune'})`);
+    if (posee) {
+      const reponse6 = JSON.parse(sql(`select choices from quiz_questions where id = ${Q6}`))[Number(BONNE6)];
+      const enonce6 = sql(`select prompt from quiz_questions where id = ${Q6}`).replace(/\n$/, '');
+      // Avant la correction, la question arrivait hors écran et sa minuterie y répondait « temps écoulé » au bout de 20 s.
+      const attente = Number(ECHEANCE6) + 1500 - Date.now();
+      if (attente > 0) await A.page.waitForTimeout(attente);
+      dit(sql(`select coalesce(outcome, 'ouverte') from quiz_questions where id = ${Q6}`).trim() === 'ouverte', 'passé ses 20 s, personne n\'a répondu à la place du visiteur : la question est toujours ouverte');
+      // « Jouer » relit l'état : la question revient (à 0 s, close aussitôt en « temps écoulé »), ou son résultat périmé.
+      await jouer6.tap();
+      await ecranQuiz(A.page).waitFor({ timeout: 10000 }).catch(() => {});
+      const temps6 = QZ.answerLine({ outcome: 'temps', answer: reponse6, credited: 0 });
+      const texte6 = await texteApres(ecranQuiz(A.page), temps6);
+      dit(texte6.includes(enonce6) && texte6.includes(temps6), `au « Jouer » suivant, la même question revient avec son résultat : « ${enonce6} » puis « ${temps6} »`);
+      dit(sql(`select outcome from quiz_questions where id = ${Q6}`).trim() === 'temps', 'en base : close en « temps écoulé », sous les yeux du visiteur');
+    }
 
     for (const c of comptes) dit(c.page.erreurs.length === 0, `aucune erreur de page côté ${c.compte}${c.page.erreurs.length ? ' : ' + c.page.erreurs.join(' | ') : ''}`);
   } finally {

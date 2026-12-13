@@ -85,3 +85,20 @@ test('COMPTE: la ligne du quiz se relit au retour du panneau', () => {
   assert.match(readText('src/components/kiosk/KioskView.tsx'), /creditHelpOpen=\{creditHelp !== null\}/);
   assert.match(readText('src/components/kiosk/KioskAccount.tsx'), /<KioskQuizLine[^>]*creditHelpOpen=\{creditHelpOpen\}/);
 });
+
+test('QUIZ BORNE: « Fermer » pendant « Un instant… » abandonne la demande en route', () => {
+  // Sans cela, la question arrivait hors écran (le crochet reste monté sous le panneau) et sa minuterie répondait
+  // « temps écoulé » à la place du visiteur : un essai perdu sans voir ni la question ni son résultat (spec § 7.6).
+  const hook = readText(NEW[0]);
+  const body = hook.match(/const abandon = useCallback\(\(\): void => \{([\s\S]*?)\n  \}, \[\]\);/);
+  assert.ok(body, 'useHessQuiz définit abandon()');
+  for (const step of ['epochRef.current += 1', 'lockRef.current = false', 'statusRef.current = null', 'setBusy(false)']) {
+    assert.ok(body[1].includes(step), `abandon() fait ${step}`);
+  }
+  assert.match(hook, /abandon\(\): void;/, 'abandon() fait partie de ce que rend le crochet');
+  assert.match(hook, /return \{[^}]*\babandon\b[^}]*\};/);
+  const panel = readText(NEW[1]);
+  const onDone = panel.match(/onDone=\{\(action\) => \{([\s\S]*?)\n        \}\}/);
+  assert.ok(onDone, 'le panneau passe onDone à l\'écran du quiz');
+  assert.match(onDone[1], /if \(q\.busy && q\.question === null\) q\.abandon\(\);/, '« Fermer » sans question affichée abandonne la demande en route');
+});
