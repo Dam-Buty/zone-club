@@ -4,7 +4,7 @@ import { fetchFullMovieData, getMovieBackdrops, getBackdropUrl } from './tmdb';
 import { getFilmById, getFilmByTmdbId } from './films';
 import { getUserActiveRentals } from './rentals';
 import { addUserFact } from './user-facts';
-import { db } from './db';
+import { grantGift } from './credit-gifts';
 
 export function createChatTools(userId: number) {
   return {
@@ -123,13 +123,14 @@ export function createChatTools(userId: number) {
         reason: z.string().describe('Raison courte pour les credits'),
       }),
       execute: async ({ amount, reason }) => {
-        db.prepare('UPDATE users SET credits = credits + ? WHERE id = ?').run(amount, userId);
-        const user = db.prepare('SELECT credits FROM users WHERE id = ?').get(userId) as { credits: number };
+        // Le plafond commun (2 par jour de Paris, quiz compris) est tenu par le registre.
+        const { given, newBalance } = grantGift(userId, 'michel', amount, Date.now());
         return {
           action: 'credits' as const,
-          amount,
-          newBalance: user.credits,
+          amount: given,
+          newBalance,
           reason,
+          ...(given === 0 ? { refused: true as const } : {}),
         };
       },
     }),
