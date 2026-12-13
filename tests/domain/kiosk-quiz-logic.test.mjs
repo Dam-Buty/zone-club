@@ -5,7 +5,7 @@ import * as L from '../../src/components/kiosk/kiosk-quiz-logic.ts';
 
 test('TEXTES: le nom et la phrase de Michel, mot pour mot', () => {
   assert.equal(L.QUIZ_NAME, 'Le Hess Quizz');
-  assert.equal(L.STARTER_TEXT, "T'as cramé tous tes crédits sans regarder un seul film jusqu'au bout ? Tiens, j'te file 2 crédits, va louer ton film. Tu me fais de la peine.");
+  assert.equal(L.STARTER_TEXT, "T'as cramé tous tes crédits sans regarder un seul film jusqu'au bout ? Tiens, j'te file 2 crédits, va louer ton film. Tu me fais de la peine.");
   assert.equal(L.STARTER_SIGNATURE, '— Michel'); assert.equal(L.STARTER_BUTTON, 'Merci Michel (+2 crédits)');
 });
 test('ASTUCES: seulement ce qui rapporte tout de suite, dans l\'ordre', () => {

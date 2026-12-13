@@ -9,7 +9,7 @@ const NBSP = ' ';
 
 export const QUIZ_NAME = 'Le Hess Quizz';
 export const STARTER_TEXT =
-  "T'as cramé tous tes crédits sans regarder un seul film jusqu'au bout ? Tiens, j'te file 2 crédits, va louer ton film. Tu me fais de la peine.";
+  "T'as cramé tous tes crédits sans regarder un seul film jusqu'au bout ? Tiens, j'te file 2 crédits, va louer ton film. Tu me fais de la peine.";
 export const STARTER_SIGNATURE = '— Michel';
 export const STARTER_BUTTON = 'Merci Michel (+2 crédits)';
 export const TIPS_TITLE = `Pour en regagner tout de suite${NBSP}:`;
