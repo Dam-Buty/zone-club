@@ -34,8 +34,9 @@ export function KioskQuizLine({ onCreditHelp, creditHelpOpen }: { onCreditHelp: 
   }, [credits, creditHelpOpen]);
 
   const line = accountQuizLine(status, credits);
-  // Lire l'état a clos une question périmée côté serveur : son résultat n'est rendu qu'une fois, ici (R9, spec § 7.6).
-  const expired = status && credits === 0 ? status.expired : null;
+  // Lire l'état a clos une question périmée côté serveur : son résultat n'est rendu qu'une fois, ici (R9, spec § 7.6),
+  // sous son énoncé, comme dans le panneau et l'écran du quiz.
+  const expired = status && credits === 0 && status.expired ? expiredLine(status.expired) : null;
   if (!line && !expired) return null;
   const button = line?.button ?? null;
 
@@ -58,7 +59,12 @@ export function KioskQuizLine({ onCreditHelp, creditHelpOpen }: { onCreditHelp: 
           )}
         </div>
       )}
-      {expired && <p className={styles.kBonusState}>{expiredLine(expired)}</p>}
+      {expired && (
+        <div className={quizStyles.kExpired} role="status">
+          <p className={quizStyles.kExpiredQuestion}>{expired.question}</p>
+          <p>{expired.result}</p>
+        </div>
+      )}
     </>
   );
 }

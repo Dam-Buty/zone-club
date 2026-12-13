@@ -168,6 +168,7 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
 
   const text = insufficientText({ cost: request.from === 'fiche' ? request.cost : 0, credits, bonus: NO_BONUS });
   const line = helpQuizLine(q.status);
+  const expired = q.status?.expired ? expiredLine(q.status.expired) : null;
   const canRent = request.from === 'fiche' && credits >= request.cost;
   const failure = q.failed ? (giftTapped ? QUIZ_TEXTS.cadeauPerdu : QUIZ_TEXTS.panne) : null;
 
@@ -224,7 +225,12 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
             </>
           )}
 
-          {q.status?.expired && <p className={quizStyles.kExpired} role="status">{expiredLine(q.status.expired)}</p>}
+          {expired && (
+            <div className={quizStyles.kExpired} role="status">
+              <p className={quizStyles.kExpiredQuestion}>{expired.question}</p>
+              <p>{expired.result}</p>
+            </div>
+          )}
 
           {line.kind === 'quiz' && (
             <div className={`${styles.kBonusLine} ${quizStyles.kHelpRow}`}>

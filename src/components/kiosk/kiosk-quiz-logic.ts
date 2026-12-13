@@ -129,8 +129,12 @@ export function quizFailureText(i: { failed: boolean; lostChoice: boolean }): st
   return i.lostChoice ? QUIZ_TEXTS.reponsePerdue : QUIZ_TEXTS.panne;
 }
 
-export function expiredLine(e: { answer: string }): string {
-  return `Question précédente, temps écoulé${NBSP}: c'était ${e.answer}.`;
+/** Une question laissée en plan (écran fermé, réseau perdu) : son énoncé, puis son résultat (spec § 7.6). */
+export function expiredLine(e: { prompt: string; answer: string }): { question: string; result: string } {
+  return {
+    question: `Question précédente${NBSP}: ${e.prompt}`,
+    result: `Temps écoulé${NBSP}: c'était ${e.answer}.`,
+  };
 }
 
 /** Secondes affichées : arrondies au-dessus, jamais négatives. */

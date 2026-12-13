@@ -136,6 +136,13 @@
   color: #ffb0a0;
 }
 
+/* La question laissée en plan, au-dessus de son résultat : dans la couleur des notes du quiz. */
+.kExpiredQuestion {
+  margin-bottom: 0.6cqw;
+  font-weight: 500;
+  color: #bfe3ff;
+}
+
 /* La zone qui défile (panneau et écran du quiz) et son cadre, posé par useMoreBelow : tant qu'il reste du contenu sous
    le pli, le triangle de la rubrique de la fiche (`.kDetailBody::after`, KioskBrowse.module.css), même forme et même
    dégradé, au même coin bas à droite. Il est posé juste SOUS la zone, dans l'espace qui la sépare des boutons : la liste

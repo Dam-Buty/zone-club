@@ -71,6 +71,7 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
   const line = helpQuizLine(next);
   const info = line.kind === 'info' ? line.text : null;
   const louerLabel = request.from === 'fiche' ? `Louer « ${request.filmTitle} »` : '';
+  const expired = status?.expired ? expiredLine(status.expired) : null;
 
   const seconds = question && deadlineAtMs !== null ? Math.min(question.secondsLeft, secondsShown(deadlineAtMs, now)) : 0;
 
@@ -96,7 +97,12 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
 
       <div ref={more.frameRef} className={quizStyles.kScrollFrame}>
         <div ref={more.scrollRef} className={styles.kSearchResults}>
-          {status?.expired && <p className={quizStyles.kExpired} role="status">{expiredLine(status.expired)}</p>}
+          {expired && (
+            <div className={quizStyles.kExpired} role="status">
+              <p className={quizStyles.kExpiredQuestion}>{expired.question}</p>
+              <p>{expired.result}</p>
+            </div>
+          )}
 
           {question ? (
             <>

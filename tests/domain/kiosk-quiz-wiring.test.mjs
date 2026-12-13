@@ -112,3 +112,14 @@ test('QUIZ BORNE: « Votre réponse n\'est pas partie » seulement pour un choix
   assert.match(screen, /quizFailureText\(\{ failed, lostChoice \}\)/);
   assert.doesNotMatch(screen, /QUIZ_TEXTS\.reponsePerdue/, 'le choix du texte vit dans la logique testée');
 });
+
+test('QUIZ BORNE: le résultat périmé montre sa question au-dessus, partout où il paraît', () => {
+  for (const p of [...NEW.slice(1), 'src/components/kiosk/KioskQuizLine.tsx']) {
+    const src = readText(p);
+    const at = src.indexOf('expiredLine(');
+    assert.ok(at > 0, `${p} : expiredLine`);
+    const question = src.indexOf('.question}', at);
+    const result = src.indexOf('.result}', at);
+    assert.ok(question > 0 && result > question, `${p} : la question, puis le résultat`);
+  }
+});

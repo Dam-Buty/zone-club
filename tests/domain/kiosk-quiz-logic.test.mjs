@@ -50,7 +50,11 @@ test('RÉPONSE: les phrases après une réponse', () => {
   assert.equal(L.answerLine({ outcome: 'juste', answer: 'Leonardo DiCaprio', credited: 0 }), 'Bonne réponse ! Vos 2 crédits du jour sont déjà gagnés.');
   assert.equal(L.answerLine({ outcome: 'faux', answer: 'Leonardo DiCaprio', credited: 0 }), 'Raté : c\'était Leonardo DiCaprio.');
   assert.equal(L.answerLine({ outcome: 'temps', answer: 'Leonardo DiCaprio', credited: 0 }), 'Temps écoulé : c\'était Leonardo DiCaprio.');
-  assert.equal(L.expiredLine({ answer: '2012' }), 'Question précédente, temps écoulé : c\'était 2012.');
+  // La question laissée en plan est rappelée au-dessus de son résultat : « c'était 1995 » seul ne dit pas de quoi.
+  assert.deepEqual(L.expiredLine({ prompt: 'En quelle année est sorti « Heat »\u00a0?', answer: '1995' }), {
+    question: 'Question précédente\u00a0: En quelle année est sorti « Heat »\u00a0?',
+    result: 'Temps écoulé\u00a0: c\'était 1995.',
+  });
 });
 test('COMPTE À REBOURS et suites', () => {
   assert.equal(L.secondsShown(10_000, 0), 10); assert.equal(L.secondsShown(10_000, 9_001), 1); assert.equal(L.secondsShown(10_000, 12_000), 0);
