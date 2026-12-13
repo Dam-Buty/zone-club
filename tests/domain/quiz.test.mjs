@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
 // Le Hess Quizz et le coup de pouce du débutant (spec 2026-12-11-borne-quiz-credits, §§ 5.1, 7, 8) : lib/quiz.ts sur une
-// base en mémoire. Le temps est passé en argument (`nowMs`), jamais lu sur l'horloge ; TMDB n'est jamais appelé
-// (`textlessBackdrop` toujours injecté).
+// base en mémoire. Le temps est passé en argument (`nowMs`), l'horloge qui mesure l'attente de TMDB (`clock`) est figée ;
+// TMDB et sharp ne sont jamais appelés (`textlessBackdrop` et `imageDetail` toujours injectés).
 
 // Node charge les .ts de lib/ tels quels, mais pas leurs imports relatifs sans extension : ce crochet essaie `.ts`
 // puis `/index.ts`.
@@ -69,7 +69,9 @@ const player = () => {
   return u;
 };
 const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
-const DEPS = { rand: seq(0.1, 0.6, 0.3), textlessBackdrop: async () => null };
+/** L'horloge figée et la préparation de l'image réussie : sans attente, sans réseau. */
+const FIXE = { clock: () => 0, imageDetail: async () => {} };
+const DEPS = { rand: seq(0.1, 0.6, 0.3), textlessBackdrop: async () => null, ...FIXE };
 const T0 = Date.UTC(2026, 11, 12, 10, 0);
 const DAY = 86_400_000;
 
@@ -141,6 +143,7 @@ test('QUIZ: deux demandes simultanées : une seule question ouverte', async () =
     rand: seq(0.4, 0.8, 0.2),
     kinds: ['image'],
     textlessBackdrop: () => new Promise((resolve) => setTimeout(() => resolve('/lent.jpg'), 10)),
+    ...FIXE,
   };
   const [a, b] = await Promise.all([Z.askQuestion(u, T0, lent), Z.askQuestion(u, T0, lent)]);
   assert.equal(a.id, b.id);
@@ -278,7 +281,7 @@ test('QUIZ: le solde a quitté zéro entre la question et la réponse : crédit�
 
 test('QUIZ: pas deux fois de suite le même film, sauf s\'il est le seul', async () => {
   // Un tirage constant prend toujours le même film en tête : seule l'exclusion du précédent le fait changer.
-  const fige = { rand: () => 0, textlessBackdrop: async () => null };
+  const fige = { rand: () => 0, textlessBackdrop: async () => null, ...FIXE };
   const u = user(0);
   for (let i = 0; i < 3; i++) watched(u, film(), 100);
   let previous = null;
@@ -305,10 +308,13 @@ test('QUIZ: question d\'image : chemin sans texte, recadrage, révélé après r
   watched(u, f, 100);
   for (const title of ['Alien', 'Ran', 'Seven']) film({ title, aisle: 'images' });
   const asked = [];
+  const prepared = [];
   const deps = {
     rand: seq(0.2, 0.7, 0.4),
     kinds: ['image'],
     textlessBackdrop: async (tmdbId) => { asked.push(tmdbId); return '/sans-texte.jpg'; },
+    clock: () => 0,
+    imageDetail: async (imagePath, crop) => { prepared.push({ imagePath, crop }); },
   };
   const q = await Z.askQuestion(u, T0, deps);
   assert.equal(q.kind, 'image');
@@ -323,6 +329,8 @@ test('QUIZ: question d\'image : chemin sans texte, recadrage, révélé après r
   assert.equal(src.revealed, false);
   for (const k of ['x', 'y', 'w', 'h']) assert.ok(src.crop[k] >= 0 && src.crop[k] <= 1, `${k} = ${src.crop[k]}`);
   assert.ok(src.crop.x + src.crop.w <= 1 && src.crop.y + src.crop.h <= 1);
+  // Le détail a été préparé (octets TMDB et recadrage) avant de garder la question, avec le cadrage enregistré.
+  assert.deepEqual(prepared, [{ imagePath: '/sans-texte.jpg', crop: src.crop }]);
   assert.equal(Z.questionImageSource(user(0), q.id), null);
   Z.answerQuestion(u, q.id, answerOf(q.id), T0 + 3_000);
   assert.equal(Z.questionImageSource(u, q.id).revealed, true);
@@ -332,12 +340,79 @@ test('QUIZ: question d\'image : chemin sans texte, recadrage, révélé après r
   assert.equal(Z.questionImageSource(v, plain.id), null);
 });
 
+test('QUIZ: image impossible à préparer (TMDB, sharp) : une question d\'une autre sorte', async () => {
+  const u = user(0);
+  watched(u, film({ title: 'Brazil', aisle: 'prepa' }), 100);
+  for (const title of ['Alien', 'Ran', 'Seven']) film({ title, aisle: 'prepa' });
+  const prepared = [];
+  const deps = {
+    rand: () => 0.99, // aucun mélange : l'image est essayée d'abord, l'année ensuite
+    kinds: ['image', 'annee'],
+    textlessBackdrop: async () => '/prepa.jpg',
+    clock: () => 0,
+    imageDetail: async (imagePath) => { prepared.push(imagePath); throw new Error('Input buffer contains unsupported image format'); },
+  };
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (...args) => warnings.push(args.map(String).join(' '));
+  let q;
+  try {
+    q = await Z.askQuestion(u, T0, deps);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(prepared, ['/prepa.jpg']);
+  assert.equal(q.kind, 'annee');
+  assert.equal(q.hasImage, false);
+  assert.equal(rowOf(q.id).image_path, null);
+  assert.equal(questionsOf(u), 1);
+  // L'échec est dit au journal du serveur, sans le visiteur.
+  assert.equal(warnings.length, 1);
+  const username = db.prepare('SELECT username FROM users WHERE id = ?').get(u).username;
+  assert.ok(!warnings[0].includes(username), warnings[0]);
+});
+
+test('QUIZ: l\'attente de TMDB décale l\'échéance d\'autant', async () => {
+  const u = user(0);
+  watched(u, film({ title: 'Brazil', aisle: 'attente' }), 100);
+  for (const title of ['Alien', 'Ran', 'Seven']) film({ title, aisle: 'attente' });
+  let t = 1_000;
+  const deps = {
+    rand: seq(0.2, 0.7, 0.4),
+    kinds: ['image'],
+    clock: () => t,
+    textlessBackdrop: async () => { t += 2_500; return '/attente.jpg'; },
+    imageDetail: async () => { t += 500; },
+  };
+  const q = await Z.askQuestion(u, T0, deps);
+  const row = rowOf(q.id);
+  assert.equal(row.asked_at_ms, T0 + 3_000);
+  assert.equal(row.deadline_ms, T0 + 3_000 + Z.QUIZ_ANSWER_MS);
+  assert.equal(q.secondsLeft, 20);
+  // 24 s après l'arrivée de la question au téléphone (27 s après la demande) : encore dans la marge.
+  assert.equal(Z.answerQuestion(u, q.id, answerOf(q.id), T0 + 3_000 + 24_000).outcome, 'juste');
+});
+
 test('QUIZ: aucune sorte possible pour ses films : refusé, aucune question comptée', async () => {
   const u = player();
-  const sansImage = { rand: seq(0.3), kinds: ['image'], textlessBackdrop: async () => null };
+  const sansImage = { rand: seq(0.3), kinds: ['image'], textlessBackdrop: async () => null, ...FIXE };
   await assert.rejects(Z.askQuestion(u, T0, sansImage), { code: 'closed' });
-  const enPanne = { rand: seq(0.3), kinds: ['image'], textlessBackdrop: async () => { throw new Error('TMDB'); } };
+  const enPanne = { rand: seq(0.3), kinds: ['image'], textlessBackdrop: async () => { throw new Error('TMDB'); }, ...FIXE };
   await assert.rejects(Z.askQuestion(u, T0, enPanne), { code: 'closed' });
+  const sharpEnPanne = {
+    rand: seq(0.3),
+    kinds: ['image'],
+    textlessBackdrop: async () => '/illisible.jpg',
+    clock: () => 0,
+    imageDetail: async () => { throw new Error('sharp'); },
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await assert.rejects(Z.askQuestion(u, T0, sharpEnPanne), { code: 'closed' });
+  } finally {
+    console.warn = warn;
+  }
   assert.equal(questionsOf(u), 0);
   assert.deepEqual(Z.quizStatus(u, T0), { kind: 'quiz', questionsLeft: 3, open: null, expired: null });
 });

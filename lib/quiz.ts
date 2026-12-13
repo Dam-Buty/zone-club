@@ -4,6 +4,8 @@ import { STARTER_GIFT, giftRoomToday, grantGift, grantStarterGift, hasStarterGif
 import { QUIZ_KINDS, composeQuestion, normalizeChoice, randomCrop } from './quiz-compose';
 import type { ComposedQuestion, QuizFilm, QuizKind, QuizPools, RelCrop } from './quiz-compose';
 import { getMovieBackdrops } from './tmdb';
+import { getTmdbImageBytes } from './tmdb-image';
+import { cropDetail } from './quiz-image';
 
 // Le Hess Quizz et le coup de pouce du débutant (spec 2026-12-11-borne-quiz-credits, §§ 5.1, 7, 8), sur la base.
 //
@@ -17,7 +19,10 @@ export const QUIZ_DAILY_QUESTIONS = 3;
 export const QUIZ_ANSWER_MS = 20_000;
 export const QUIZ_GRACE_MS = 5_000;
 
-/** Délai laissé à TMDB pour l'image : au-delà, la sorte « image » est sautée plutôt que de faire attendre la borne. */
+/**
+ * Délai laissé à TMDB pour l'image, à chacun des deux appels (la liste des images du film, puis les octets) : au-delà,
+ * la sorte « image » est sautée plutôt que de faire attendre la borne.
+ */
 const BACKDROP_TIMEOUT_MS = 3_000;
 
 export type QuizQuestionView = {
@@ -66,6 +71,10 @@ export type AskDeps = {
   rand?: () => number;
   kinds?: readonly QuizKind[];
   textlessBackdrop?: (tmdbId: number) => Promise<string | null>;
+  /** Prépare le détail recadré d'une image (octets TMDB w1280, puis sharp) ; lève si l'image ne peut pas être servie. */
+  imageDetail?: (imagePath: string, crop: RelCrop) => Promise<unknown>;
+  /** L'horloge qui mesure l'attente de TMDB pendant la préparation (défaut `Date.now`). */
+  clock?: () => number;
 };
 
 type QuestionRow = {
@@ -263,17 +272,35 @@ async function tmdbTextlessBackdrop(tmdbId: number, rand: () => number): Promise
   }
 }
 
+/**
+ * Le détail recadré, préparé comme la route de l'image le servira (mêmes octets w1280, même `cropDetail`) : le cache
+ * disque est chauffé, et une image que TMDB ou sharp ne peut pas rendre est écartée avant que la question ne compte.
+ */
+async function tmdbImageDetail(imagePath: string, crop: RelCrop): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('TMDB trop lent')), BACKDROP_TIMEOUT_MS);
+    });
+    await Promise.race([getTmdbImageBytes('w1280', imagePath).then(({ bytes }) => cropDetail(bytes, crop)), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type Draft = { film: FilmRow; question: ComposedQuestion; crop: RelCrop | null };
 
 // Le film est tiré parmi les films interrogeables, sauf celui de la question précédente, gardé en dernier recours (il
 // passe s'il est le seul, ou si aucun autre ne donne de question). Pour chaque film, les sortes sont essayées dans un
-// ordre tiré ; l'image n'est demandée à TMDB que si sa sorte est essayée, une fois par film.
+// ordre tiré ; l'image n'est demandée à TMDB que si sa sorte est essayée, une fois par film, et son détail est préparé
+// avant de garder la question : en cas d'échec, une autre sorte est essayée.
 async function draftQuestion(
   userId: number,
   nowMs: number,
   rand: () => number,
   kinds: readonly QuizKind[],
   backdropOf: (tmdbId: number) => Promise<string | null>,
+  imageDetail: (imagePath: string, crop: RelCrop) => Promise<unknown>,
 ): Promise<Draft | null> {
   const films = quizFilms(userId);
   const last = (db.prepare('SELECT film_id FROM quiz_questions WHERE user_id = ? ORDER BY id DESC LIMIT 1')
@@ -302,7 +329,18 @@ async function draftQuestion(
         rand,
         currentYear,
       );
-      if (question) return { film: row, question, crop: question.imagePath ? randomCrop(rand) : null };
+      if (!question) continue;
+      if (!question.imagePath) return { film: row, question, crop: null };
+      const crop = randomCrop(rand);
+      try {
+        await imageDetail(question.imagePath, crop);
+      } catch (e) {
+        // Ni le visiteur ni le film : seulement la cause (TMDB, sharp), pour qu'une panne se voie au journal.
+        console.warn(`[Hess Quizz] image écartée, question d'une autre sorte : ${e instanceof Error ? e.message : String(e)}`);
+        backdrop = null;
+        continue;
+      }
+      return { film: row, question, crop };
     }
   }
   return null;
@@ -354,12 +392,17 @@ export async function askQuestion(userId: number, nowMs: number, deps: AskDeps =
   const rand = deps.rand ?? Math.random;
   const kinds = deps.kinds ?? QUIZ_KINDS;
   const backdropOf = deps.textlessBackdrop ?? ((tmdbId: number) => tmdbTextlessBackdrop(tmdbId, rand));
+  const imageDetail = deps.imageDetail ?? tmdbImageDetail;
+  const clock = deps.clock ?? Date.now;
+  const startedAt = clock();
   const before = quizStatus(userId, nowMs);
   if (before.kind === 'quiz' && before.open) return before.open;
   if (before.kind !== 'quiz') throw new QuizError('closed', "Le Hess Quizz n'est pas ouvert pour le moment.");
-  const draft = await draftQuestion(userId, nowMs, rand, kinds, backdropOf);
+  const draft = await draftQuestion(userId, nowMs, rand, kinds, backdropOf, imageDetail);
   if (!draft) throw new QuizError('closed', "Aucune question n'est possible pour le moment.");
-  return insertTx(userId, nowMs, draft);
+  // Les 20 s partent de l'écriture, après l'attente de TMDB : c'est à peu près quand la borne reçoit la question et
+  // lance son compte à rebours ; l'échéance et les secondes envoyées en tiennent compte.
+  return insertTx(userId, nowMs + Math.max(0, clock() - startedAt), draft);
 }
 
 // --- Répondre --------------------------------------------------------------------------------------------------------
