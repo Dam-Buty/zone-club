@@ -30,7 +30,7 @@ export type RelCrop = { x: number; y: number; w: number; h: number };
 
 // Minuscules, sans accents, espaces resserrés et rognés : deux choix qui se confondent à l'œil sont égaux.
 export function normalizeChoice(s: string): string {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function pickIndex(rand: () => number, n: number): number {

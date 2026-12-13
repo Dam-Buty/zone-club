@@ -5,7 +5,7 @@ import { canRewind } from './kiosk-account-logic.ts';
 import { EARLY_RETURN_MS, isEarlyReturn } from '../../utils/rental-rules.ts';
 import { CLUB_TIME_ZONE } from '../../utils/server-date.ts';
 
-const NBSP = ' ';
+const NBSP = '\u00a0';
 
 export const QUIZ_NAME = 'Le Hess Quizz';
 export const STARTER_TEXT =

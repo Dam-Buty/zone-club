@@ -30,7 +30,7 @@ interface KioskQuizProps {
   onDone: (action: 'louer' | 'fermer') => void;
 }
 
-const NBSP = ' ';
+const NBSP = '\u00a0';
 
 /** Un cadran dessiné (aucun glyphe tiré d'une police de secours). */
 function ClockIcon() {
