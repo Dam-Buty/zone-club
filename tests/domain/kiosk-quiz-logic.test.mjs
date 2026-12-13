@@ -1,0 +1,58 @@
+// Le Hess Quizz dans la borne : textes, astuces, lignes, compte à rebours (logique pure).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as L from '../../src/components/kiosk/kiosk-quiz-logic.ts';
+
+test('TEXTES: le nom et la phrase de Michel, mot pour mot', () => {
+  assert.equal(L.QUIZ_NAME, 'Le Hess Quizz');
+  assert.equal(L.STARTER_TEXT, "T'as cramé tous tes crédits sans regarder un seul film jusqu'au bout ? Tiens, j'te file 2 crédits, va louer ton film. Tu me fais de la peine.");
+  assert.equal(L.STARTER_SIGNATURE, '— Michel'); assert.equal(L.STARTER_BUTTON, 'Merci Michel (+2 crédits)');
+});
+test('ASTUCES: seulement ce qui rapporte tout de suite, dans l\'ordre', () => {
+  const now = Date.UTC(2026, 11, 12, 13, 0);                       // 14 h à Paris
+  const tips = L.creditTips({ nowMs: now, timeZone: 'Europe/Paris', reviewableFilmIds: [3],
+    titleOf: (id) => ({ 1: 'Alien', 2: 'Heat', 3: 'Ran' })[id] ?? null,
+    rentals: [
+      { filmId: 1, rentedAt: now - 10 * 3_600_000, watchProgress: 85, rewindClaimed: false },  // rembobinable, hors délai
+      { filmId: 2, rentedAt: now - 3_600_000 + 40 * 60_000, watchProgress: 10, rewindClaimed: false }, // dans les 8 h
+      { filmId: 4, rentedAt: now, watchProgress: 90, rewindClaimed: false },                     // titre inconnu
+    ] });
+  assert.deepEqual(tips.map((t) => t.text), ['Rembobiner « Alien »', 'Rendre « Heat » avant 21 h 40', 'Écrire votre critique de « Ran »']);
+});
+test('QUIZ: la ligne du panneau selon l\'état du serveur', () => {
+  assert.deepEqual(L.helpQuizLine({ kind: 'quiz', questionsLeft: 3, open: null, expired: null }),
+    { kind: 'quiz', title: 'Le Hess Quizz : +1 crédit par bonne réponse', detail: 'encore 3 questions aujourd\'hui' });
+  assert.deepEqual(L.helpQuizLine({ kind: 'coup-de-pouce', amount: 2, expired: null }), { kind: 'coup-de-pouce' });
+  assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'plafond', expired: null }), { kind: 'info', text: 'Vous avez gagné vos 2 crédits du jour. Revenez demain.' });
+  assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'questions', expired: null }), { kind: 'info', text: 'Plus de question aujourd\'hui. Revenez demain.' });
+  for (const reason of ['credits', 'aucun-film']) assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason, expired: null }), { kind: 'aucun' });
+  assert.deepEqual(L.helpQuizLine(null), { kind: 'aucun' });
+});
+test('COMPTE: la ligne de « Mon compte », seulement à zéro', () => {
+  assert.equal(L.accountQuizLine({ kind: 'quiz', questionsLeft: 2, open: null, expired: null }, 1), null);
+  assert.deepEqual(L.accountQuizLine({ kind: 'quiz', questionsLeft: 2, open: null, expired: null }, 0),
+    { label: 'Le Hess Quizz', detail: 'encore 2 questions aujourd\'hui', button: { label: 'Jouer', start: 'quiz' } });
+  assert.deepEqual(L.accountQuizLine({ kind: 'coup-de-pouce', amount: 2, expired: null }, 0),
+    { label: 'Un cadeau de Michel', detail: null, button: { label: 'Voir', start: 'panneau' } });
+  assert.deepEqual(L.accountQuizLine({ kind: 'ferme', reason: 'plafond', expired: null }, 0),
+    { label: 'Le Hess Quizz', detail: 'vos 2 crédits du jour sont gagnés, revenez demain', button: null });
+  assert.equal(L.accountQuizLine({ kind: 'ferme', reason: 'aucun-film', expired: null }, 0), null);
+});
+test('RÉPONSE: les phrases après une réponse', () => {
+  assert.equal(L.answerLine({ outcome: 'juste', answer: 'Leonardo DiCaprio', credited: 1 }), 'Bonne réponse ! +1 crédit');
+  assert.equal(L.answerLine({ outcome: 'juste', answer: 'Leonardo DiCaprio', credited: 0 }), 'Bonne réponse ! Vos 2 crédits du jour sont déjà gagnés.');
+  assert.equal(L.answerLine({ outcome: 'faux', answer: 'Leonardo DiCaprio', credited: 0 }), 'Raté : c\'était Leonardo DiCaprio.');
+  assert.equal(L.answerLine({ outcome: 'temps', answer: 'Leonardo DiCaprio', credited: 0 }), 'Temps écoulé : c\'était Leonardo DiCaprio.');
+  assert.equal(L.expiredLine({ answer: '2012' }), 'Question précédente, temps écoulé : c\'était 2012.');
+});
+test('COMPTE À REBOURS et suites', () => {
+  assert.equal(L.secondsShown(10_000, 0), 10); assert.equal(L.secondsShown(10_000, 9_001), 1); assert.equal(L.secondsShown(10_000, 12_000), 0);
+  const fiche = { from: 'fiche', filmTitle: 'Heat', cost: 1, resume: () => {} };
+  assert.deepEqual(L.afterAnswerActions({ next: { kind: 'ferme', reason: 'credits', expired: null }, credits: 1, request: fiche }), ['louer', 'fermer']);
+  assert.deepEqual(L.afterAnswerActions({ next: { kind: 'quiz', questionsLeft: 2, open: null, expired: null }, credits: 0, request: fiche }), ['suivante', 'fermer']);
+  assert.deepEqual(L.afterAnswerActions({ next: { kind: 'ferme', reason: 'credits', expired: null }, credits: 1, request: { from: 'compte', start: 'quiz' } }), ['fermer']);
+});
+test('COMPTE: plus de question aujourd\'hui à zéro crédit', () => {
+  assert.deepEqual(L.accountQuizLine({ kind: 'ferme', reason: 'questions', expired: null }, 0),
+    { label: 'Le Hess Quizz', detail: "plus de question aujourd'hui, revenez demain", button: null });
+});
