@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { quiz } from '../../api';
 import {
   QUIZ_NAME,
@@ -84,6 +84,15 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
   const failure = quizFailureText({ failed, lostChoice });
   const more = useMoreBelow();
 
+  // La barre de la suite paraît avec le résultat : la zone qui défile rétrécit au moment où ses lignes s'ajoutent, et
+  // sous une image elles tombaient sous le pli. Après chaque réponse, le dernier paragraphe du résultat (la ligne de la
+  // réponse, ou la dernière de la fin de partie) est amené au plus près dans la zone, sans animation : la zone défile
+  // juste assez, la page autour ne bouge pas.
+  const resultEndRef = useRef<HTMLParagraphElement | null>(null);
+  useLayoutEffect(() => {
+    if (result) resultEndRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+  }, [question?.id, result]);
+
   return (
     <div className={styles.kSearchPane} data-testid="borne-quiz">
       <div className={quizStyles.kQuizHead}>
@@ -159,7 +168,11 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
 
               {result && (
                 <>
-                  <p className={`${quizStyles.kQuizOutcome} ${result.outcome === 'juste' ? quizStyles.kQuizOutcomeOk : quizStyles.kQuizOutcomeKo}`} role="status">
+                  <p
+                    ref={result.done ? undefined : resultEndRef}
+                    className={`${quizStyles.kQuizOutcome} ${result.outcome === 'juste' ? quizStyles.kQuizOutcomeOk : quizStyles.kQuizOutcomeKo}`}
+                    role="status"
+                  >
                     {answerLine(result)}
                   </p>
                   {result.done ? (
@@ -167,7 +180,7 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
                       <p className={`${quizStyles.kQuizOutcome} ${result.done.credited > 0 ? quizStyles.kQuizOutcomeOk : quizStyles.kQuizOutcomeKo}`} role="status">
                         {gameResultLine(result.done)}
                       </p>
-                      <p className={quizStyles.kQuizNote}>{nextGameText(result.next.gamesLeftThisWeek)}</p>
+                      <p ref={resultEndRef} className={quizStyles.kQuizNote}>{nextGameText(result.next.gamesLeftThisWeek)}</p>
                     </>
                   ) : (
                     info && <p className={quizStyles.kQuizNote}>{info}</p>

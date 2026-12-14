@@ -75,8 +75,10 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
     if (opened.current) return;
     opened.current = true;
     void fetchMe().finally(() => setAccountRead(true));
-    void refresh().then(() => {
-      if (startsOnQuiz && !closedRef.current) void ask();
+    // Une lecture qui vient de solder la partie de la veille (minuit passé) : son résultat est montré, et la partie du
+    // jour ne démarre pas seule, le visiteur la lance par « Jouer » (comme dans `ask`).
+    void refresh().then((read) => {
+      if (startsOnQuiz && !closedRef.current && !read?.finished) void ask();
     });
   }, [fetchMe, refresh, ask, startsOnQuiz]);
 

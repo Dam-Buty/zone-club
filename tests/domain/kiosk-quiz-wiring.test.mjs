@@ -172,7 +172,7 @@ test('PANNEAU: « Jouer » ou « Reprendre » vient de la logique', () => {
 test('PANNEAU: « Fermer » pendant la première lecture ne lance pas de partie', () => {
   const src = readText(HELP);
   // La référence de fermeture est lue dans le .then, avant ask().
-  assert.match(src, /\.then\(\(\) => \{\s*if \(startsOnQuiz && !closedRef\.current\) void ask\(\);/);
+  assert.match(src, /\.then\(\(\w*\) => \{\s*if \(startsOnQuiz && !closedRef\.current(?: && [^)]*)?\) void ask\(\);/);
   // Posée par « Fermer » du panneau, par « Fermer » de l'écran du quiz et au démontage.
   assert.match(src, /const close = \(\) => \{\s*closedRef\.current = true;\s*onClose\(\);/);
   assert.match(src, /onClick=\{close\}/);
@@ -210,4 +210,72 @@ test('HOOK: une partie soldée qui a payé fait relire le compte', () => {
 test('HOOK: ask() ne pose pas de question quand la relecture vient de solder une partie', () => {
   const src = readText(NEW[0]);
   assert.match(src, /if \(known\.value\.finished\) return;/);
+});
+
+// ----- Vague de corrections de la relecture finale (F1 à F4) -----
+const HOOK = NEW[0];
+
+/** La balise ouvrante du paragraphe qui affiche `contenu` (le texte entre `<p` et le `>` qui précède le contenu). */
+function openingTag(src, contenu) {
+  const at = src.indexOf(contenu);
+  assert.ok(at > 0, `le source affiche ${contenu}`);
+  const start = src.lastIndexOf('<p', at);
+  assert.ok(start >= 0, `${contenu} est dans un paragraphe`);
+  return src.slice(start, at);
+}
+
+test('QUIZ BORNE: après chaque réponse, la fin du résultat est amenée dans la zone qui défile (F1)', () => {
+  const src = readText(QUIZ);
+  // Une référence de paragraphe…
+  const ref = src.match(/const (\w+) = useRef<HTMLParagraphElement \| null>\(null\);/);
+  assert.ok(ref, 'une référence sur un paragraphe');
+  const name = ref[1];
+  // … posée sur la ligne de la réponse tant que la partie continue, sur la dernière ligne de la fin de partie sinon.
+  assert.ok(openingTag(src, '{answerLine(result)}').includes(`ref={result.done ? undefined : ${name}}`), 'la ligne de la réponse, hors fin de partie');
+  assert.ok(openingTag(src, '{nextGameText(result.next.gamesLeftThisWeek)}').includes(`ref={${name}}`), 'la dernière ligne de la fin de partie');
+  assert.equal(src.split(`ref={${name}}`).length - 1, 1, 'posée sans condition sur ce seul paragraphe');
+  // Après chaque réponse (par question) : défilement instantané, au plus près, dans un effet de mise en page.
+  const effect = src.match(/useLayoutEffect\(\(\) => \{([\s\S]*?)\}, \[question\?\.id, result\]\);/);
+  assert.ok(effect, 'un useLayoutEffect dont les dépendances sont [question?.id, result]');
+  assert.match(effect[1], new RegExp(`if \\(result\\) ${name}\\.current\\?\\.scrollIntoView\\(\\{ block: 'nearest', behavior: 'auto' \\}\\);`));
+  assert.match(src, /import \{[^}]*\buseLayoutEffect\b[^}]*\} from 'react';/);
+});
+
+test('COMPTE: un résultat unique paraît même d\'une lecture périmée, et un gain relit le compte (F2)', () => {
+  const src = readText(LINE);
+  const then = src.match(/\.then\(\(s\) => \{([\s\S]*?)\n {6}\}\)/);
+  assert.ok(then, 'la lecture de la ligne du quiz');
+  const body = then[1];
+  const oneShot = body.indexOf('setOneShot(');
+  assert.ok(oneShot > 0, 'les résultats uniques sont écrits depuis la lecture');
+  // `finished` et `expired` sont déjà consommés au serveur : seule une réponse d'un autre compte est jetée…
+  assert.match(src, /const owner = useStore\.getState\(\)\.authUser\?\.id;/, 'le compte qui lit est noté au départ');
+  assert.match(body.slice(0, oneShot), /if \(useStore\.getState\(\)\.authUser\?\.id !== owner\) return;/, 'une réponse d\'un autre compte est jetée');
+  assert.doesNotMatch(body.slice(0, oneShot), /if \(!current\) return;/, 'une réponse périmée garde ses résultats uniques');
+  // … seule l'écriture du statut l'est quand elle est périmée.
+  assert.match(body, /if \(current\) setStatus\(s\);/);
+  // Une partie soldée qui a payé fait relire le compte, sans l'attendre (la relecture suivante rend `finished: null`).
+  assert.match(body, /if \(s\.finished && s\.finished\.credited > 0\) void Promise\.resolve\(useStore\.getState\(\)\.fetchMe\(\)\)\.catch\(\(\) => \{\}\);/);
+});
+
+test('PANNEAU: la première lecture qui solde la partie de la veille ne lance pas celle du jour (F3)', () => {
+  const hook = readText(HOOK);
+  assert.match(hook, /refresh\(\): Promise<QuizStatusResponse \| null>;/, 'refresh() rend l\'état lu');
+  const body = hook.match(/const refresh = useCallback\(async \(\): Promise<QuizStatusResponse \| null> => \{([\s\S]*?)\n {2}\}, \[/);
+  assert.ok(body, 'refresh() est défini avec ce type');
+  assert.match(body[1], /if \(!call\) return null;/, 'appel ignoré : null');
+  assert.match(body[1], /const read = await loadStatus\(call\);\s*return read \? read\.value : null;/, 'l\'état lu, ou null si le compte a changé');
+  assert.match(body[1], /catch \{\s*if \(live\(call\)\) setFailed\(true\);\s*return null;/, 'échec : null');
+  const panel = readText(HELP);
+  assert.match(panel, /void refresh\(\)\.then\(\((\w+)\) => \{\s*if \(startsOnQuiz && !closedRef\.current && !\1\?\.finished\) void ask\(\);/);
+});
+
+test('HOOK: une partie soldée par une demande de question refusée relit le compte (F4)', () => {
+  const hook = readText(HOOK);
+  const ask = hook.match(/const ask = useCallback\(async \(\): Promise<void> => \{([\s\S]*?)\n {2}\}, \[/);
+  assert.ok(ask, 'ask() est défini');
+  const closed = ask[1].match(/if \(isRefusal\(e, 'closed'\)\) \{([\s\S]*?)\n {8}return;\n {6}\}/);
+  assert.ok(closed, 'ask() traite le refus `closed`');
+  assert.match(closed[1], /void Promise\.resolve\(useStore\.getState\(\)\.fetchMe\(\)\)\.catch\(\(\) => \{\}\);/, 'le compte est relu sans attendre');
+  assert.match(closed[1], /await loadStatus\(call\);/, 'l\'état aussi');
 });

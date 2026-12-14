@@ -32,15 +32,20 @@ export function KioskQuizLine({ onCreditHelp, creditHelpOpen }: { onCreditHelp: 
       setOneShot({ finished: null, expired: null });
       return;
     }
-    // Une réponse qui arrive après le démontage ou après un nouveau changement de solde est ignorée. Le statut
-    // précédent reste affiché pendant la relecture : la ligne ne clignote pas.
+    // Une réponse qui arrive après le démontage ou après un nouveau changement de solde n'écrit pas son statut. Ses
+    // résultats uniques, eux, sont déjà consommés au serveur (aucune autre lecture ne les rendra) : ils paraissent tant
+    // que le compte est le même. Le statut précédent reste affiché pendant la relecture : la ligne ne clignote pas.
     let current = true;
+    const owner = useStore.getState().authUser?.id;
     quiz
       .status()
       .then((s) => {
-        if (!current) return;
-        setStatus(s);
+        if (useStore.getState().authUser?.id !== owner) return;
         if (s.finished || s.expired) setOneShot((prev) => ({ finished: s.finished ?? prev.finished, expired: s.expired ?? prev.expired }));
+        // Une partie soldée par cette lecture a pu payer : le solde affiché suit. La relecture que ce solde déclenche
+        // rend `finished: null` (déjà soldée) : elle ne relit pas le compte, pas de boucle.
+        if (s.finished && s.finished.credited > 0) void Promise.resolve(useStore.getState().fetchMe()).catch(() => {});
+        if (current) setStatus(s);
       })
       .catch(() => {
         // Panne de lecture : aucune ligne, aucun texte d'erreur.

@@ -22,7 +22,8 @@ export type HessQuiz = {
   deadlineAtMs: number | null;
   result: QuizAnswer | null;
   busy: boolean;
-  refresh(): Promise<void>;
+  /** Relit l'état et le rend ; null en cas d'échec, d'appel ignoré (un autre est en route) ou de compte changé. */
+  refresh(): Promise<QuizStatusResponse | null>;
   ask(): Promise<void>;
   answer(choice: number | null): Promise<void>;
   claimStarter(): Promise<boolean>;
@@ -113,13 +114,15 @@ export function useHessQuiz(): HessQuiz {
     [live, putStatus],
   );
 
-  const refresh = useCallback(async (): Promise<void> => {
+  const refresh = useCallback(async (): Promise<QuizStatusResponse | null> => {
     const call = begin();
-    if (!call) return;
+    if (!call) return null;
     try {
-      await loadStatus(call);
+      const read = await loadStatus(call);
+      return read ? read.value : null;
     } catch {
       if (live(call)) setFailed(true);
+      return null;
     } finally {
       end(call);
     }
@@ -152,7 +155,9 @@ export function useHessQuiz(): HessQuiz {
     } catch (e) {
       if (!live(call)) return;
       if (isRefusal(e, 'closed')) {
-        // Le serveur dit que le quiz n'est plus ouvert : ce n'est pas une panne, l'état relu dit pourquoi.
+        // Le serveur dit que le quiz n'est plus ouvert : ce n'est pas une panne, l'état relu dit pourquoi. La demande a
+        // pu solder et payer la partie (minuit passé) : le compte est relu aussi, sans l'attendre.
+        void Promise.resolve(useStore.getState().fetchMe()).catch(() => {});
         try {
           await loadStatus(call);
         } catch {
