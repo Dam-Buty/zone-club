@@ -5,8 +5,8 @@ import { RENTAL_COSTS, type Film } from '../../types';
 import { getRentalTier } from '../../utils/rental-tier';
 import { NO_PLAYABLE_VERSION } from '../../utils/version-choice';
 import type { KioskNoticeSpec } from './KioskNotice';
-import { bonusLine, insufficientText } from './kiosk-account-logic';
-import { actionLabel, confirmRentText, creditsLabel, offersRelogin, rentAction, rentFlow } from './kiosk-logic';
+import type { CreditHelpRequest } from './kiosk-quiz-logic';
+import { actionLabel, confirmRentText, offersRelogin, rentAction, rentFlow } from './kiosk-logic';
 import { RESERVATION_TEXTS, reservationCall, type MyReservation } from './kiosk-reservation-logic';
 import styles from './KioskBrowse.module.css';
 import resa from './KioskReservations.module.css';
@@ -40,6 +40,8 @@ interface KioskActionProps {
   /** `null` tant que le détail n'est pas arrivé (ou s'il a échoué) : stock inconnu. */
   detail: KioskFilmDetail | null;
   onNotice: (notice: KioskNoticeSpec | null) => void;
+  /** Crédits insuffisants : la borne ouvre le panneau d'aide (bonus, astuces, Hess Quizz) ; `resume` relance la location. */
+  onCreditHelp: (request: CreditHelpRequest) => void;
   /** Ouvre la connexion de la borne, puis appelle `then` une fois le visiteur connecté. */
   onRequestAuth: (then: () => void) => void;
   /** « Veuillez patienter » : le film dont la location part au serveur, puis `null` à sa réponse. */
@@ -73,7 +75,7 @@ function lockIn(locks: Map<number, { busy: boolean }>, filmId: number): { busy: 
 const lockFor = (filmId: number) => lockIn(rentLocks, filmId);
 const reservationLockFor = (filmId: number) => lockIn(reservationLocks, filmId);
 
-export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, onRented, onConfirmOpen, onWatch, onReservationChange }: KioskActionProps) {
+export function KioskAction({ film, detail, onNotice, onCreditHelp, onRequestAuth, onRenting, onRented, onConfirmOpen, onWatch, onReservationChange }: KioskActionProps) {
   const isAuthenticated = useStore((state) => state.isAuthenticated);
   const isRented = useStore((state) => state.rentals.some((r) => r.filmId === film.id));
   const credits = useCredits();
@@ -234,30 +236,10 @@ export function KioskAction({ film, detail, onNotice, onRequestAuth, onRenting, 
       return;
     }
     if (now === 'insufficient') {
-      // Le bonus de la semaine se propose là où les crédits manquent (spec 2026-11-20, § 5.5). Son état dépend du solde,
-      // qui a pu bouger depuis la dernière lecture du compte : il est relu d'abord.
+      // Le panneau des crédits propose le bonus, les gestes qui rapportent, le quiz ou le coup de pouce. Le solde et le bonus
+      // ayant pu bouger depuis la dernière lecture du compte, le bonus est relu d'abord.
       await state.refreshWeeklyBonus();
-      const text = insufficientText({ cost, credits: nowCredits, bonus: bonusLine(useStore.getState().weeklyBonusStatus) });
-      if (text.offer === null) {
-        say(text.title, text.body);
-        return;
-      }
-      onNotice({
-        title: text.title,
-        body: text.body,
-        primary: {
-          label: `Recevoir ${creditsLabel(text.offer)}`,
-          onPress: () => {
-            close();
-            void useStore.getState().claimWeeklyBonus().then((ok) => {
-              // Reçu : la location reprend, par sa confirmation habituelle. Refusé : on le dit, rien n'est perdu.
-              if (ok) void press();
-              else say('Bonus indisponible', 'Le bonus n’a pas pu être reçu. Réessayez depuis « Mon compte ».');
-            });
-          },
-        },
-        secondary: { label: 'Fermer', onPress: close },
-      });
+      onCreditHelp({ from: 'fiche', filmTitle: film.title, cost, resume: () => { void press(); } });
       return;
     }
     if (now === 'unavailable') {

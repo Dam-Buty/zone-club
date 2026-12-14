@@ -396,4 +396,91 @@ try {
   console.error("[réservations] table non créée :", e);
 }
 
+// Le Hess Quizz et les crédits offerts : `credit_gifts` est le registre du plafond commun de 3 par jour de Paris (quiz et
+// Michel) et du coup de pouce unique par compte (index unique partiel) ; `quiz_games` est une partie de 4 questions (une
+// seule ouverte par visiteur, index unique partiel) ; `quiz_questions` garde chaque question posée, rattachée à sa
+// partie. Toute la mise en place vit dans `migrateQuizTables`, qui ne touche à aucune autre table (essayable sur une
+// base nue). Même motif que les réservations : une erreur est journalisée.
+export function migrateQuizTables(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS credit_gifts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      source TEXT NOT NULL CHECK (source IN ('quiz', 'michel', 'debutant')),
+      amount INTEGER NOT NULL CHECK (amount > 0),
+      day TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+  database.exec("CREATE INDEX IF NOT EXISTS idx_credit_gifts_user_day ON credit_gifts(user_id, day)");
+  database.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_gifts_debutant ON credit_gifts(user_id) WHERE source = 'debutant'",
+  );
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS quiz_games (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      day TEXT NOT NULL,
+      week TEXT NOT NULL,
+      started_at_ms INTEGER NOT NULL,
+      ended_at_ms INTEGER,
+      correct INTEGER,
+      reward INTEGER,
+      credited INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `);
+  database.exec("CREATE INDEX IF NOT EXISTS idx_quiz_games_user_week ON quiz_games(user_id, week)");
+  database.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_games_open ON quiz_games(user_id) WHERE ended_at_ms IS NULL",
+  );
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS quiz_questions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      film_id INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('personnage', 'acteur', 'image', 'realisateur', 'annee')),
+      prompt TEXT NOT NULL,
+      intro TEXT,
+      choices TEXT NOT NULL,
+      answer_index INTEGER NOT NULL CHECK (answer_index BETWEEN 0 AND 3),
+      image_path TEXT,
+      crop TEXT,
+      day TEXT NOT NULL,
+      asked_at_ms INTEGER NOT NULL,
+      deadline_ms INTEGER NOT NULL,
+      answered_at_ms INTEGER,
+      chosen_index INTEGER,
+      outcome TEXT CHECK (outcome IN ('juste', 'faux', 'temps')),
+      credited INTEGER NOT NULL DEFAULT 0,
+      game_id INTEGER REFERENCES quiz_games(id) ON DELETE CASCADE,
+      position INTEGER,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (film_id) REFERENCES films(id) ON DELETE CASCADE
+    )
+  `);
+  // Base de la première version (questions isolées) : les deux colonnes de la partie s'ajoutent.
+  const columns = (database.prepare("PRAGMA table_info(quiz_questions)").all() as { name: string }[]).map((c) => c.name);
+  if (!columns.includes("game_id")) {
+    database.exec("ALTER TABLE quiz_questions ADD COLUMN game_id INTEGER REFERENCES quiz_games(id) ON DELETE CASCADE");
+  }
+  if (!columns.includes("position")) {
+    database.exec("ALTER TABLE quiz_questions ADD COLUMN position INTEGER");
+  }
+  database.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_user_day ON quiz_questions(user_id, day)");
+  database.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_game ON quiz_questions(game_id)");
+  database.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_questions_open ON quiz_questions(user_id) WHERE outcome IS NULL",
+  );
+  // Une question ouverte de la première version n'appartient à aucune partie : elle est close, elle ne bloque jamais.
+  database.exec("UPDATE quiz_questions SET outcome = 'temps' WHERE outcome IS NULL AND game_id IS NULL");
+}
+
+try {
+  migrateQuizTables(db);
+} catch (e) {
+  console.error("[quiz] tables non créées :", e);
+}
+
 export default db;

@@ -10,6 +10,8 @@ import { MY_ORDERS_TEXTS, myOrderLine } from './kiosk-orders-logic';
 import { accountHistoryRows, creditsLabel, dayLabel, rentalRows, reviewStateFor, type KioskReviewState } from './kiosk-logic';
 import type { KioskNoticeSpec } from './KioskNotice';
 import { KioskAdmin } from './KioskAdmin';
+import { KioskQuizLine } from './KioskQuizLine';
+import type { CreditHelpRequest } from './kiosk-quiz-logic';
 import { KioskReservations } from './KioskReservations';
 import { KioskWatchlistSection } from './KioskWatchlistSection';
 import type { Watchlist } from './useWatchlist';
@@ -49,6 +51,10 @@ interface KioskAccountProps {
   onRewind: (filmId: number) => void;
   /** Pour expliquer un appui qui ne ferait rien (un autre rembobinage tourne). */
   onNotice: (notice: KioskNoticeSpec | null) => void;
+  /** Ouvre le panneau « Crédits insuffisants » depuis la ligne du Hess Quizz. */
+  onCreditHelp: (request: CreditHelpRequest) => void;
+  /** Le panneau « Crédits insuffisants » est ouvert : la ligne du quiz se relit quand il se ferme. */
+  creditHelpOpen: boolean;
   /** « Voir la fiche » d'une commande arrivée : ferme le compte et ouvre la fiche de ce film (`films.id`). */
   onOpenFilm: (filmId: number) => void;
   onLogout: () => void;
@@ -91,7 +97,7 @@ function ReviewLine({ state, onWrite }: { state: KioskReviewState; onWrite: () =
   return <span className={styles.kAccountReason}>{state.reason}</span>;
 }
 
-export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, watchlist, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
+export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, watchlist, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onCreditHelp, creditHelpOpen, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
   const authUser = useStore((state) => state.authUser);
   const rentals = useStore((state) => state.rentals);
   const history = useStore((state) => state.rentalHistory);
@@ -247,6 +253,7 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
         )}
       </div>
       {bonusFailed && <p className={styles.kBonusFail} role="alert">Le bonus n’a pas pu être reçu. Réessayez dans un instant.</p>}
+      <KioskQuizLine onCreditHelp={onCreditHelp} creditHelpOpen={creditHelpOpen} />
       <button type="button" className={styles.kPrefLine} onClick={openPref}>
         <span>Version préférée</span>
         <span className={styles.kPrefValue}>

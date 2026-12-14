@@ -660,10 +660,11 @@ span.kSearchPoster {
   color: #9fb8d8;
 }
 
+/* 48 px au moins, comme tout bouton de la borne (40 px au téléphone jusqu'au 13/12/2026). */
 .kNoticeBtn.kBonusGet {
   flex: none;
   margin-left: auto;
-  min-height: max(40px, 9cqw);
+  min-height: max(48px, 9cqw);
   padding: 0 3cqw;
   font-size: 4.2cqw;
   white-space: nowrap;
