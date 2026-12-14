@@ -11,6 +11,7 @@ import {
   TIPS_TITLE,
   creditTips,
   expiredLine,
+  finishedLine,
   helpQuizLine,
   type CreditHelpRequest,
   type CreditTip,
@@ -60,12 +61,22 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
   const opened = useRef(false);
   const { refresh, ask } = q;
   const fetchMe = useStore((state) => state.fetchMe);
+  // Posée par « Fermer » et par le démontage : la première lecture, encore en route, ne pose alors aucune question (une
+  // partie compte dès sa première question, § 14.2 : une question posée hors écran coûterait la partie du jour).
+  const closedRef = useRef(false);
+  useEffect(() => {
+    // Remise à faux à chaque montage : StrictMode monte, démonte puis remonte le panneau.
+    closedRef.current = false;
+    return () => {
+      closedRef.current = true;
+    };
+  }, []);
   useEffect(() => {
     if (opened.current) return;
     opened.current = true;
     void fetchMe().finally(() => setAccountRead(true));
     void refresh().then(() => {
-      if (startsOnQuiz) void ask();
+      if (startsOnQuiz && !closedRef.current) void ask();
     });
   }, [fetchMe, refresh, ask, startsOnQuiz]);
 
@@ -142,6 +153,11 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
     void q.ask();
   };
 
+  const close = () => {
+    closedRef.current = true;
+    onClose();
+  };
+
   const rent = () => {
     if (request.from !== 'fiche') return;
     onClose();
@@ -156,6 +172,7 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
         credits={credits}
         onDone={(action) => {
           if (action === 'louer') return rent();
+          closedRef.current = true;
           // « Fermer » pendant « Un instant… » : la question demandée n'arrivera pas hors écran (voir `abandon`).
           if (q.busy && q.question === null) q.abandon();
           // Venu de la ligne du quiz de « Mon compte » : on y retourne ; sinon retour au panneau, à jour.
@@ -169,8 +186,10 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
   const text = insufficientText({ cost: request.from === 'fiche' ? request.cost : 0, credits, bonus: NO_BONUS });
   // Les boutons du bonus, du coup de pouce et « Jouer » attendent le compte relu, comme les astuces : un solde reçu par
   // un appui arrivé avant la fin de cette relecture serait écrasé par elle (lue plus tôt, avec l'ancien solde).
-  const line = accountRead ? helpQuizLine(q.status) : helpQuizLine(null);
+  const hint = { credits, cost: request.from === 'fiche' ? request.cost : null };
+  const line = accountRead ? helpQuizLine(q.status, hint) : helpQuizLine(null, hint);
   const expired = accountRead && q.status?.expired ? expiredLine(q.status.expired) : null;
+  const finished = accountRead && q.status?.finished ? finishedLine(q.status.finished) : null;
   const canRent = request.from === 'fiche' && credits >= request.cost;
   const failure = q.failed ? (giftTapped ? QUIZ_TEXTS.cadeauPerdu : QUIZ_TEXTS.panne) : null;
 
@@ -230,6 +249,11 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
             </>
           )}
 
+          {finished && (
+            <p className={quizStyles.kQuizNote} role="status">
+              {finished}
+            </p>
+          )}
           {expired && (
             <div className={quizStyles.kExpired} role="status">
               <p className={quizStyles.kExpiredQuestion}>{expired.question}</p>
@@ -244,7 +268,7 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
                 <span className={quizStyles.kHelpDetail}>{line.detail}</span>
               </span>
               <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kHelpBtn}`} aria-busy={q.busy} onClick={play}>
-                {QUIZ_TEXTS.jouer}
+                {line.button}
               </button>
             </div>
           )}
@@ -288,7 +312,7 @@ export function KioskCreditHelp({ request, films, onClose, onOpenAccount, onRevi
             {`Louer « ${request.filmTitle} »`}
           </button>
         )}
-        <button type="button" className={`${styles.kNoticeBtn} ${quizStyles.kActionBtn}`} onClick={onClose}>
+        <button type="button" className={`${styles.kNoticeBtn} ${quizStyles.kActionBtn}`} onClick={close}>
           {QUIZ_TEXTS.fermer}
         </button>
       </div>

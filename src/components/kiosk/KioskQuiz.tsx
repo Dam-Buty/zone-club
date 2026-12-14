@@ -6,8 +6,11 @@ import {
   afterAnswerActions,
   answerLine,
   expiredLine,
+  finishedLine,
+  gameResultLine,
   helpQuizLine,
-  questionsLeftText,
+  nextGameText,
+  progressText,
   quizFailureText,
   secondsShown,
   type CreditHelpRequest,
@@ -68,10 +71,13 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
 
   // Le dernier état connu : celui que la réponse a rendu, ou plus récent (relu après un refus).
   const next = status ?? result?.next ?? null;
-  const line = helpQuizLine(next);
+  // Sur cet écran, la phrase « Un film à 1 crédit » n'a pas sa place : `cost: null`.
+  const line = helpQuizLine(next, { credits, cost: null });
   const info = line.kind === 'info' ? line.text : null;
   const louerLabel = request.from === 'fiche' ? `Louer « ${request.filmTitle} »` : '';
   const expired = status?.expired ? expiredLine(status.expired) : null;
+  // Une partie soldée hors de cet écran (minuit passé) : ce qu'elle a rapporté, au-dessus de la question périmée.
+  const finished = status?.finished ? finishedLine(status.finished) : null;
 
   const seconds = question && deadlineAtMs !== null ? Math.min(question.secondsLeft, secondsShown(deadlineAtMs, now)) : 0;
 
@@ -81,7 +87,10 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
   return (
     <div className={styles.kSearchPane} data-testid="borne-quiz">
       <div className={quizStyles.kQuizHead}>
-        <h2 className={quizStyles.kQuizTitle}>{QUIZ_NAME}</h2>
+        <div className={quizStyles.kQuizHeadText}>
+          <h2 className={quizStyles.kQuizTitle}>{QUIZ_NAME}</h2>
+          {question && <span className={quizStyles.kQuizProgress}>{progressText(question.position, question.of)}</span>}
+        </div>
         {running && (
           <span className={`${quizStyles.kQuizClock} ${seconds <= 5 ? quizStyles.kQuizClockLow : ''}`} role="timer">
             <ClockIcon />
@@ -97,6 +106,11 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
 
       <div ref={more.frameRef} className={quizStyles.kScrollFrame}>
         <div ref={more.scrollRef} className={styles.kSearchResults}>
+          {finished && (
+            <p className={quizStyles.kQuizNote} role="status">
+              {finished}
+            </p>
+          )}
           {expired && (
             <div className={quizStyles.kExpired} role="status">
               <p className={quizStyles.kExpiredQuestion}>{expired.question}</p>
@@ -148,8 +162,16 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
                   <p className={`${quizStyles.kQuizOutcome} ${result.outcome === 'juste' ? quizStyles.kQuizOutcomeOk : quizStyles.kQuizOutcomeKo}`} role="status">
                     {answerLine(result)}
                   </p>
-                  {next?.kind === 'quiz' && <p className={quizStyles.kQuizNote}>{questionsLeftText(next.questionsLeft)}</p>}
-                  {info && <p className={quizStyles.kQuizNote}>{info}</p>}
+                  {result.done ? (
+                    <>
+                      <p className={`${quizStyles.kQuizOutcome} ${result.done.credited > 0 ? quizStyles.kQuizOutcomeOk : quizStyles.kQuizOutcomeKo}`} role="status">
+                        {gameResultLine(result.done)}
+                      </p>
+                      <p className={quizStyles.kQuizNote}>{nextGameText(result.next.gamesLeftThisWeek)}</p>
+                    </>
+                  ) : (
+                    info && <p className={quizStyles.kQuizNote}>{info}</p>
+                  )}
                 </>
               )}
               {failure && <p className={styles.kBonusFail} role="alert">{failure}</p>}
@@ -173,9 +195,9 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
       </div>
 
       {/* Hors de la zone qui défile : la suite d'une réponse, ou « Jouer » et « Fermer » tant qu'il n'y a pas de question. */}
-      {question && result && next && (
+      {question && result && (
         <div className={quizStyles.kQuizActions}>
-          {afterAnswerActions({ next, credits, request }).map((action, _i, all) => {
+          {afterAnswerActions({ done: result.done !== null, credits, request }).map((action, _i, all) => {
             if (action === 'suivante') {
               const primary = !all.includes('louer');
               return (
@@ -209,7 +231,7 @@ export function KioskQuiz({ state, request, credits, onDone }: KioskQuizProps) {
         <div className={quizStyles.kQuizActions}>
           {(failed || (!busy && line.kind === 'quiz')) && (
             <button type="button" className={`${styles.kNoticeBtn} ${styles.kNoticeBtnPrimary} ${quizStyles.kActionBtn}`} aria-busy={busy} onClick={() => void state.ask()}>
-              {QUIZ_TEXTS.jouer}
+              {line.kind === 'quiz' ? line.button : QUIZ_TEXTS.jouer}
             </button>
           )}
           <button type="button" className={`${styles.kNoticeBtn} ${quizStyles.kActionBtn}`} onClick={() => onDone('fermer')}>

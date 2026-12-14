@@ -134,6 +134,58 @@ test('PANNEAU: bonus, coup de pouce et « Jouer » attendent le compte relu', ()
   // Le compte relu à l'ouverture (fetchMe) écraserait un solde plus récent, reçu par un appui arrivé avant lui.
   const panel = readText(NEW[1]);
   assert.match(panel, /\{accountRead && \(\s*<div className=\{styles\.kBonusLine\} data-testid="borne-aide-bonus"/, 'le bouton du bonus');
-  assert.match(panel, /const line = accountRead \? helpQuizLine\(q\.status\) : helpQuizLine\(null\);/, '« Jouer » et le coup de pouce');
+  assert.match(panel, /const line = accountRead \? helpQuizLine\(q\.status, hint\) : helpQuizLine\(null, hint\);/, '« Jouer » et le coup de pouce');
   assert.match(panel, /\{accountRead && q\.status === null && !q\.busy && \(/, '« Jouer » quand l\'état n\'a pas pu être lu');
+});
+
+// ----- Parties de quatre questions (spec § 14.2 et § 14.3) -----
+const QUIZ = NEW[2];
+const HELP = NEW[1];
+const LINE = 'src/components/kiosk/KioskQuizLine.tsx';
+
+test('QUIZ BORNE: l\'en-tête montre l\'avancement de la partie', () => {
+  assert.match(readText(QUIZ), /progressText\(question\.position, question\.of\)/);
+});
+
+test('QUIZ BORNE: la fin de partie montre le barème et la prochaine partie', () => {
+  const src = readText(QUIZ);
+  assert.match(src, /gameResultLine\(result\.done\)/);
+  assert.match(src, /nextGameText\(result\.next\.gamesLeftThisWeek\)/);
+  assert.match(src, /afterAnswerActions\(\{ done: result\.done !== null, credits, request \}\)/);
+  assert.doesNotMatch(src, /questionsLeftText/);
+});
+
+test('QUIZ BORNE: « Un film à 1 crédit » jamais sur l\'écran du quiz', () => {
+  assert.match(readText(QUIZ), /helpQuizLine\([^)]*cost: null/);
+});
+
+test('QUIZ BORNE: le bouton avant une question vient de la logique (Jouer ou Reprendre)', () => {
+  assert.match(readText(QUIZ), /\{line\.kind === 'quiz' \? line\.button : QUIZ_TEXTS\.jouer\}/);
+});
+
+test('PANNEAU: « Jouer » ou « Reprendre » vient de la logique', () => {
+  const src = readText(HELP);
+  assert.match(src, /\{line\.button\}/);
+  assert.match(src, /const hint = \{ credits, cost: request\.from === 'fiche' \? request\.cost : null \};/);
+});
+
+test('PANNEAU: « Fermer » pendant la première lecture ne lance pas de partie', () => {
+  const src = readText(HELP);
+  // La référence de fermeture est lue dans le .then, avant ask().
+  assert.match(src, /\.then\(\(\) => \{\s*if \(startsOnQuiz && !closedRef\.current\) void ask\(\);/);
+  // Posée par « Fermer » du panneau, par « Fermer » de l'écran du quiz et au démontage.
+  assert.match(src, /const close = \(\) => \{\s*closedRef\.current = true;\s*onClose\(\);/);
+  assert.match(src, /onClick=\{close\}/);
+  assert.match(src, /onDone=\{\(action\) => \{[\s\S]*?closedRef\.current = true;/);
+  assert.match(src, /return \(\) => \{\s*closedRef\.current = true;/);
+});
+
+test('COMPTE: la ligne du quiz se relit à chaque solde, pas seulement à zéro', () => {
+  const src = readText(LINE);
+  assert.doesNotMatch(src, /if \(credits !== 0 \|\| creditHelpOpen\) return/);
+  assert.match(src, /if \(creditHelpOpen\) return;/);
+});
+
+test('PARTOUT: le résultat d\'une partie soldée à minuit paraît', () => {
+  for (const f of [QUIZ, HELP, LINE]) assert.match(readText(f), /finishedLine\(/);
 });

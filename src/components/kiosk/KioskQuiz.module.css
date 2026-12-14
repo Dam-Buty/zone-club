@@ -199,6 +199,22 @@
   margin-top: 3.4cqw;
 }
 
+.kQuizHeadText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8cqw;
+  min-width: 0;
+}
+
+/* « question 2 sur 4 » sous le nom du quiz. */
+.kQuizProgress {
+  font-family: var(--k-font-text);
+  font-size: 4.3cqw;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #9fb8d8;
+}
+
 .kQuizTitle {
   font-size: 6cqw;
   font-weight: 800;
