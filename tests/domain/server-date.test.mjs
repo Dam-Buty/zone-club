@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readText } from '../helpers/repo.mjs';
-import { parseServerDate, parisDay } from '../../src/utils/server-date.ts';
+import { parseServerDate, parisDay, parisWeekday, parisWeek } from '../../src/utils/server-date.ts';
 
 // Le serveur stocke ses dates en UTC, sans fuseau (« 2026-11-18 18:00:56.106 »). Lues telles
 // quelles par `new Date()`, elles sont prises pour des heures locales : constat du 16/11/2026,
@@ -37,4 +37,13 @@ test('JOUR DE PARIS: minuit à Paris, en hiver et en été', () => {
   assert.equal(parisDay(Date.UTC(2026, 11, 11, 23, 0)), '2026-12-12');
   assert.equal(parisDay(Date.UTC(2026, 6, 1, 21, 59)), '2026-07-01');  // 23 h 59, heure d'été
   assert.equal(parisDay(Date.UTC(2026, 6, 1, 22, 0)), '2026-07-02');
+});
+
+test('SEMAINE DE PARIS: du lundi au dimanche, en hiver et en été', () => {
+  assert.equal(parisWeekday(Date.UTC(2026, 11, 13, 22, 59)), 7);          // dimanche 13/12, 23 h 59 à Paris
+  assert.equal(parisWeek(Date.UTC(2026, 11, 13, 22, 59)), '2026-12-07');
+  assert.equal(parisWeekday(Date.UTC(2026, 11, 13, 23, 0)), 1);           // lundi 14/12, 0 h 00
+  assert.equal(parisWeek(Date.UTC(2026, 11, 13, 23, 0)), '2026-12-14');
+  assert.equal(parisWeek(Date.UTC(2026, 6, 5, 21, 59)), '2026-06-29');    // dimanche 5/7, 23 h 59, heure d'été
+  assert.equal(parisWeek(Date.UTC(2026, 6, 5, 22, 0)), '2026-07-06');
 });

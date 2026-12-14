@@ -14,6 +14,19 @@ export function parisDay(ms: number): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: CLUB_TIME_ZONE }).format(new Date(ms));
 }
 
+/** Le jour de la semaine à Paris : 1 (lundi) à 7 (dimanche). */
+export function parisWeekday(ms: number): number {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: CLUB_TIME_ZONE, weekday: 'short' }).format(new Date(ms));
+  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(name) + 1;
+}
+
+/** La semaine de Paris, nommée par son lundi (« AAAA-MM-JJ ») : du lundi 0 h au dimanche minuit, heure de Paris. */
+export function parisWeek(ms: number): string {
+  const [y, m, d] = parisDay(ms).split('-').map(Number);
+  // Calcul en UTC pur sur la date civile de Paris : pas de décalage d'heure d'été à craindre.
+  return new Date(Date.UTC(y, m - 1, d - (parisWeekday(ms) - 1))).toISOString().slice(0, 10);
+}
+
 const NBSP = ' ';
 
 /**

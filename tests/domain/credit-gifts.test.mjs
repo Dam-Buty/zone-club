@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 
-// Le registre des crédits offerts (lib/credit-gifts.ts) : plafond commun de 2 par jour de Paris pour le quiz et Michel,
+// Le registre des crédits offerts (lib/credit-gifts.ts) : plafond commun de 3 par jour de Paris pour le quiz et Michel,
 // coup de pouce unique par compte, sur une base en mémoire.
 
 // Node charge les .ts de lib/ tels quels, mais pas leurs imports relatifs sans extension : ce crochet essaie `.ts`
@@ -73,4 +73,13 @@ test('TABLES: une seule question ouverte par visiteur (index unique partiel)', (
   ).run(u, f);
   open();
   assert.throws(open, (e) => e.code === 'SQLITE_CONSTRAINT_UNIQUE');
+});
+test('TABLES: une seule partie ouverte par visiteur', () => {
+  const u = user(0);
+  const start = (ended) => db.prepare(
+    `INSERT INTO quiz_games (user_id, day, week, started_at_ms, ended_at_ms) VALUES (?, '2026-12-14', '2026-12-14', 1, ?)`,
+  ).run(u, ended);
+  start(null);
+  assert.throws(() => start(null), (e) => e.code === 'SQLITE_CONSTRAINT_UNIQUE');
+  start(5);
 });
