@@ -201,7 +201,10 @@ export function useHessQuiz(): HessQuiz {
       if (!live(call)) return false;
       storeBalance(gift.newBalance);
       // Le solde a quitté zéro : le serveur répondrait « fermé, crédits ». Inutile de le relire pour l'écrire.
-      putStatus({ kind: 'ferme', reason: 'credits', expired: null }, Date.now());
+      putStatus(
+        { kind: 'ferme', reason: 'credits', gamesLeftThisWeek: statusRef.current?.value.gamesLeftThisWeek ?? 0, expired: null, finished: null },
+        Date.now(),
+      );
       return true;
     } catch (e) {
       if (!live(call)) return false;
