@@ -104,6 +104,10 @@ export function useHessQuiz(): HessQuiz {
       if (!live(call)) return null;
       const atMs = Date.now();
       putStatus(value, atMs);
+      // Une partie soldée par cette lecture a pu payer : le solde affiché (et ce qu'il autorise) suit, sans attendre.
+      if (value.finished && value.finished.credited > 0) {
+        void Promise.resolve(useStore.getState().fetchMe()).catch(() => {});
+      }
       return { value, atMs };
     },
     [live, putStatus],
@@ -131,6 +135,9 @@ export function useHessQuiz(): HessQuiz {
       if (!known || Date.now() - known.atMs > STATUS_FRESH_MS) {
         known = await loadStatus(call);
         if (!known) return;
+        // Cette lecture vient de solder une partie (minuit passé) : on la montre, et le visiteur lance la nouvelle
+        // lui-même par « Jouer » ; la question n'est pas posée dans son dos.
+        if (known.value.finished) return;
       }
       // Porte fermée (solde, plafond, questions du jour) : l'écran montre la ligne de ce nouvel état.
       if (known.value.kind !== 'quiz') return;

@@ -183,9 +183,31 @@ test('PANNEAU: « Fermer » pendant la première lecture ne lance pas de partie'
 test('COMPTE: la ligne du quiz se relit à chaque solde, pas seulement à zéro', () => {
   const src = readText(LINE);
   assert.doesNotMatch(src, /if \(credits !== 0 \|\| creditHelpOpen\) return/);
-  assert.match(src, /if \(creditHelpOpen\) return;/);
+  assert.match(src, /if \(creditHelpOpen\) \{[\s\S]*?return;\s*\}/);
 });
 
 test('PARTOUT: le résultat d\'une partie soldée à minuit paraît', () => {
   for (const f of [QUIZ, HELP, LINE]) assert.match(readText(f), /finishedLine\(/);
+});
+
+// ----- Tour de correction 1 -----
+test('COMPTE: les résultats uniques (finished, expired) gardent leur propre état et ne sont pas effacés par une relecture', () => {
+  const src = readText(LINE);
+  assert.match(src, /const \[oneShot, setOneShot\] = useState/);
+  assert.match(src, /finished: s\.finished \?\? prev\.finished/);
+  assert.match(src, /expired: s\.expired \?\? prev\.expired/);
+  // Le statut précédent reste pendant la relecture : setStatus(null) n'apparaît qu'au changement de compte.
+  assert.equal((src.match(/setStatus\(null\)/g) || []).length, 1);
+  assert.match(src, /authUser\?\.id/);
+});
+
+test('HOOK: une partie soldée qui a payé fait relire le compte', () => {
+  const src = readText(NEW[0]);
+  assert.match(src, /value\.finished && value\.finished\.credited > 0/);
+  assert.match(src, /useStore\.getState\(\)\.fetchMe\(\)/);
+});
+
+test('HOOK: ask() ne pose pas de question quand la relecture vient de solder une partie', () => {
+  const src = readText(NEW[0]);
+  assert.match(src, /if \(known\.value\.finished\) return;/);
 });

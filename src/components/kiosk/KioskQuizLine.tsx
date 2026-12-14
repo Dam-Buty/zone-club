@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { quiz, type QuizStatusResponse } from '../../api';
-import { useCredits } from '../../store';
+import { quiz, type QuizExpired, type QuizGameOutcome, type QuizStatusResponse } from '../../api';
+import { useCredits, useStore } from '../../store';
 import { accountQuizLine, expiredLine, finishedLine, type CreditHelpRequest } from './kiosk-quiz-logic';
 import styles from './KioskPanels.module.css';
 import quizStyles from './KioskQuiz.module.css';
@@ -13,18 +13,34 @@ import quizStyles from './KioskQuiz.module.css';
 
 export function KioskQuizLine({ onCreditHelp, creditHelpOpen }: { onCreditHelp: (request: CreditHelpRequest) => void; creditHelpOpen: boolean }) {
   const credits = useCredits();
+  const userId = useStore((state) => state.authUser?.id);
   const [status, setStatus] = useState<QuizStatusResponse | null>(null);
+  // `finished` et `expired` ne sont rendus qu'une fois par le serveur : ils vivent à part, qu'une relecture (le solde
+  // vient de changer parce que ce même résultat a payé) ne doit pas effacer. Une relecture ne les remplace que par une
+  // nouvelle valeur ; ils tombent au changement de compte, ou à l'ouverture du panneau (qui les tient alors).
+  const [oneShot, setOneShot] = useState<{ finished: QuizGameOutcome | null; expired: QuizExpired | null }>({ finished: null, expired: null });
 
+  // Le compte change : rien de l'ancien ne reste.
   useEffect(() => {
     setStatus(null);
-    // Le panneau ouvert tient le statut : on relit à sa fermeture, pas pendant.
-    if (creditHelpOpen) return;
-    // Une réponse qui arrive après le démontage ou après un nouveau changement de solde est ignorée.
+    setOneShot({ finished: null, expired: null });
+  }, [userId]);
+
+  useEffect(() => {
+    // Le panneau ouvert tient le statut et les résultats : on relit à sa fermeture, pas pendant.
+    if (creditHelpOpen) {
+      setOneShot({ finished: null, expired: null });
+      return;
+    }
+    // Une réponse qui arrive après le démontage ou après un nouveau changement de solde est ignorée. Le statut
+    // précédent reste affiché pendant la relecture : la ligne ne clignote pas.
     let current = true;
     quiz
       .status()
       .then((s) => {
-        if (current) setStatus(s);
+        if (!current) return;
+        setStatus(s);
+        if (s.finished || s.expired) setOneShot((prev) => ({ finished: s.finished ?? prev.finished, expired: s.expired ?? prev.expired }));
       })
       .catch(() => {
         // Panne de lecture : aucune ligne, aucun texte d'erreur.
@@ -37,9 +53,9 @@ export function KioskQuizLine({ onCreditHelp, creditHelpOpen }: { onCreditHelp: 
   const line = accountQuizLine(status, credits);
   // Lire l'état a clos une question périmée côté serveur : son résultat n'est rendu qu'une fois, ici (R9, spec § 7.6),
   // sous son énoncé, comme dans le panneau et l'écran du quiz.
-  const expired = status?.expired ? expiredLine(status.expired) : null;
+  const expired = oneShot.expired ? expiredLine(oneShot.expired) : null;
   // Une partie soldée hors de l'écran (minuit passé) : ce qu'elle a rapporté, quel que soit le solde.
-  const finished = status?.finished ? finishedLine(status.finished) : null;
+  const finished = oneShot.finished ? finishedLine(oneShot.finished) : null;
   if (!line && !expired && !finished) return null;
   const button = line?.button ?? null;
 
