@@ -19,19 +19,42 @@ test('QUIZ: chaque sorte donne quatre choix distincts, la bonne réponse à answ
 test('QUIZ: les énoncés et les bonnes réponses', () => {
   const r = seq(0.3, 0.6, 0.2);
   const p = Q.composeQuestion(DJANGO, 'personnage', POOLS, r, 2026);
-  const [, role] = p.prompt.match(/^Dans « Django Unchained », qui joue (.+) \?$/);
+  const [, role] = p.prompt.match(/^Qui joue (.+) \?$/);
   assert.equal(DJANGO.actors.find((a) => a.character === role).name, p.choices[p.answerIndex]);
   const a = Q.composeQuestion(DJANGO, 'acteur', POOLS, r, 2026);
-  const [, nom] = a.prompt.match(/^Dans « Django Unchained », quel personnage joue (.+) \?$/);
+  const [, nom] = a.prompt.match(/^Quel personnage joue (.+) \?$/);
   assert.equal(DJANGO.actors.find((x) => x.name === nom).character, a.choices[a.answerIndex]);
   const i = Q.composeQuestion(DJANGO, 'image', POOLS, r, 2026);
   assert.equal(i.prompt, 'De quel film est cette image ?'); assert.equal(i.choices[i.answerIndex], 'Django Unchained');
   assert.equal(i.imagePath, '/s4c.jpg');
   const d = Q.composeQuestion(DJANGO, 'realisateur', POOLS, r, 2026);
-  assert.equal(d.prompt, 'Qui a réalisé « Django Unchained » ?'); assert.equal(d.choices[d.answerIndex], 'Quentin Tarantino');
+  assert.equal(d.prompt, 'Qui l\'a réalisé ?'); assert.equal(d.choices[d.answerIndex], 'Quentin Tarantino');
   const y = Q.composeQuestion(DJANGO, 'annee', POOLS, r, 2026);
-  assert.equal(y.prompt, 'En quelle année est sorti « Django Unchained » ?'); assert.equal(y.choices[y.answerIndex], '2012');
+  assert.equal(y.prompt, 'En quelle année est-il sorti ?'); assert.equal(y.choices[y.answerIndex], '2012');
   for (const c of y.choices) assert.ok(Number(c) <= 2026 && Math.abs(Number(c) - 2012) <= 6);
+});
+test('QUIZ: aucun énoncé ne répète le titre du film', () => {
+  for (const kind of Q.QUIZ_KINDS) {
+    const q = Q.composeQuestion(DJANGO, kind, POOLS, seq(0.2, 0.7), 2026);
+    assert.ok(q && !q.prompt.includes(DJANGO.title), kind);
+  }
+});
+test('QUIZ: avoid écarte un rôle déjà interrogé', () => {
+  // Jamie Foxx (Django Freeman) et Christoph Waltz (Dr. King Schultz) : le premier par son nom, le second par son rôle.
+  const avoid = ['Jamie Foxx', 'Dr. King Schultz'];
+  for (let k = 0; k < 50; k++) {
+    const p = Q.composeQuestion(DJANGO, 'personnage', POOLS, seq(k / 50), 2026, avoid);
+    assert.ok(p, `personnage ${k}`);
+    assert.ok(p.prompt !== 'Qui joue Django Freeman ?' && p.prompt !== 'Qui joue Dr. King Schultz ?', p.prompt);
+    const a = Q.composeQuestion(DJANGO, 'acteur', POOLS, seq(k / 50), 2026, avoid);
+    assert.ok(a, `acteur ${k}`);
+    assert.ok(a.prompt !== 'Quel personnage joue Jamie Foxx ?' && a.prompt !== 'Quel personnage joue Christoph Waltz ?', a.prompt);
+  }
+  // Avoid couvrant les quatre premiers acteurs : plus de sujet pour les deux sortes ; les autres sortes l'ignorent.
+  const quatre = ['Jamie Foxx', 'Christoph Waltz', 'Leonardo DiCaprio', 'Kerry Washington'];
+  assert.equal(Q.composeQuestion(DJANGO, 'personnage', POOLS, seq(0.3), 2026, quatre), null);
+  assert.equal(Q.composeQuestion(DJANGO, 'acteur', POOLS, seq(0.3), 2026, quatre), null);
+  assert.ok(Q.composeQuestion(DJANGO, 'image', POOLS, seq(0.2, 0.7), 2026, quatre));
 });
 test('QUIZ: pas de question quand les données manquent ou se répètent', () => {
   const trois = { ...DJANGO, actors: DJANGO.actors.slice(0, 3) };

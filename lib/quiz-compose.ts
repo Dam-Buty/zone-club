@@ -78,22 +78,32 @@ function assemble(
   return { kind, prompt, choices, answerIndex, imagePath };
 }
 
-function composeCast(film: QuizFilm, kind: 'personnage' | 'acteur', rand: () => number): ComposedQuestion | null {
+function composeCast(
+  film: QuizFilm,
+  kind: 'personnage' | 'acteur',
+  rand: () => number,
+  avoid: readonly string[],
+): ComposedQuestion | null {
   const cast = film.actors.filter((a) => a.name.trim() !== '' && a.character.trim() !== '').slice(0, 8);
   // Ce qu'on demande (la clé) et ce qu'on répond : personnage -> on donne le rôle, on répond l'acteur.
   const keyOf = (a: { name: string; character: string }) => (kind === 'personnage' ? a.character : a.name);
   const answerOf = (a: { name: string; character: string }) => (kind === 'personnage' ? a.name : a.character);
   const counts = new Map<string, number>();
   for (const a of cast) counts.set(normalizeChoice(keyOf(a)), (counts.get(normalizeChoice(keyOf(a))) ?? 0) + 1);
-  const candidates = cast.slice(0, 4).filter((a) => counts.get(normalizeChoice(keyOf(a))) === 1);
+  // Un membre dont le nom ou le rôle figure déjà dans `avoid` ne sert pas de sujet (il reste une mauvaise réponse possible).
+  const avoided = new Set(avoid.map(normalizeChoice));
+  const candidates = cast
+    .slice(0, 4)
+    .filter((a) => counts.get(normalizeChoice(keyOf(a))) === 1)
+    .filter((a) => !avoided.has(normalizeChoice(a.name)) && !avoided.has(normalizeChoice(a.character)));
   if (candidates.length === 0) return null;
   const chosen = candidates[pickIndex(rand, candidates.length)];
   const good = answerOf(chosen);
   const pool = cast.filter((a) => a !== chosen).map(answerOf);
   const prompt =
     kind === 'personnage'
-      ? `Dans « ${film.title} », qui joue ${chosen.character} ?`
-      : `Dans « ${film.title} », quel personnage joue ${chosen.name} ?`;
+      ? `Qui joue ${chosen.character} ?`
+      : `Quel personnage joue ${chosen.name} ?`;
   return assemble(kind, prompt, good, pickWrong(pool, good, 3, rand), rand, null);
 }
 
@@ -103,15 +113,16 @@ export function composeQuestion(
   pools: QuizPools,
   rand: () => number,
   currentYear: number,
+  avoid: readonly string[] = [],
 ): ComposedQuestion | null {
   switch (kind) {
     case 'personnage':
     case 'acteur':
-      return composeCast(film, kind, rand);
+      return composeCast(film, kind, rand, avoid);
     case 'image': {
       if (!film.backdropPath) return null;
       const wrong = pickWrong(pools.titles, film.title, 3, rand);
-      return assemble('image', 'De quel film est cette image ?', film.title, wrong, rand, film.backdropPath);
+      return assemble('image', 'De quel film est cette image\u00a0?', film.title, wrong, rand, film.backdropPath);
     }
     case 'realisateur': {
       const good = film.directors[0];
@@ -120,7 +131,7 @@ export function composeQuestion(
       const own = new Set(film.directors.map(normalizeChoice));
       const pool = pools.directors.filter((d) => !own.has(normalizeChoice(d)));
       const wrong = pickWrong(pool, good, 3, rand);
-      return assemble('realisateur', `Qui a réalisé « ${film.title} » ?`, good, wrong, rand, null);
+      return assemble('realisateur', 'Qui l\'a réalisé\u00a0?', good, wrong, rand, null);
     }
     case 'annee': {
       const year = film.releaseYear;
@@ -130,7 +141,7 @@ export function composeQuestion(
         for (const y of [year - d, year + d]) if (y <= currentYear) near.push(String(y));
       }
       const wrong = pickWrong(near, String(year), 3, rand);
-      return assemble('annee', `En quelle année est sorti « ${film.title} » ?`, String(year), wrong, rand, null);
+      return assemble('annee', 'En quelle année est-il sorti\u00a0?', String(year), wrong, rand, null);
     }
   }
 }
