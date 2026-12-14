@@ -1,59 +1,78 @@
-// Bout en bout — à court de crédits à la borne : le panneau « Crédits insuffisants », le Hess Quizz et le coup de pouce
-// de Michel (spec 2026-12-11-borne-quiz-credits-design, §§ 5.2, 7.4, 7.6, 8 ; tâche 11).
+// Bout en bout — à court de crédits à la borne : le panneau « Crédits insuffisants », le Hess Quizz en parties de 4
+// questions et le coup de pouce de Michel (spec 2026-12-11-borne-quiz-credits-design, §§ 5.2, 7.4, 7.6, 8, 14 ; tâche 8
+// du chantier des parties).
 //   E2E_URL=http://localhost:3004/ node tests/e2e/borne-quiz.e2e.cjs     (vrai Chrome, base locale du worktree)
-// Deux comptes de test : A (le visiteur de outils.cjs) et B (sa propre session, gardée hors dépôt). Ce que ce test prouve :
-//   1. A, à zéro crédit, une location finie vue à 100 % d'un film qui a acteurs et réalisateur : « LOUER » sur un autre
-//      film (1 crédit) ouvre le panneau « Crédits insuffisants », qui propose « Le Hess Quizz » ; « Jouer » ouvre l'écran
-//      du quiz avec quatre réponses ;
-//   2. la bonne réponse (lue en base) → « Bonne réponse ! +1 crédit », solde 1 et une ligne `quiz` au registre ;
-//      « Louer « X » » est proposé et enchaîne sur la confirmation de la location ;
-//   3. la question telle que la reçoit le téléphone (POST /api/me/quiz, solde remis à 0) n'a ni indice de la bonne
-//      réponse ni chemin d'image ;
-//   4. image : une question ouverte insérée en base sur l'image d'un film → la route sert un JPEG recadré (640 px),
-//      sans cache ; une fois la question close, l'image entière (960 px) ; un autre compte reçoit 404 ;
-//   5. B, sans location, à zéro crédit : « LOUER » → le texte de Michel mot pour mot ; « Merci Michel » → solde 2 et la
-//      confirmation de la location ; remis à zéro, plus de cadeau (ni à l'écran, ni par l'API) ;
-//   6. A : « Fermer » pendant « Un instant… » (la question tarde 2,5 s) → retour au panneau ; la question posée par le
-//      serveur n'est jouée par personne passé ses 20 s ; au « Jouer » suivant, elle revient avec son résultat « temps
-//      écoulé » (ou ce résultat en « Question précédente ») : aucun essai perdu sans le voir.
-// Ménage dans le finally, même en échec : questions et dons des deux comptes, la location insérée, les soldes d'avant.
+//   E2E_CAPTURES=<dossier> : où écrire les captures et mesures.txt (défaut : tests/e2e/captures/quiz-v2, hors dépôt)
+// Deux comptes de test : A (le visiteur de outils.cjs) et B (sa propre session, gardée hors dépôt). Deux passes, au
+// téléphone (412 × 915) puis au PC (1440 × 900) ; chaque scène est numérotée, et sa capture porte son numéro :
+//   1. panneau : « jusqu'à 3 crédits en 4 questions », « encore N parties cette semaine », « Jouer » ;
+//   2. question 1 (« question 1 sur 4 », la question ne répète pas le titre du film) ;
+//   3. bonne réponse (solde toujours 0, « Question suivante ») ;
+//   4. question d'image (détail recadré, 640 px) ; 5. mauvaise réponse, image entière (960 px) ;
+//   6. « Fermer » en pleine partie : « partie en cours : question N sur 4 » + « Reprendre », qui reprend à la question N ;
+//   7. fin de partie : « 3 sur 4 : +2 crédits », « Prochaine partie demain · … », « Louer « X » », solde à jour ;
+//   8. une partie déjà jouée : « Vous avez joué aujourd'hui. Revenez demain. » ;
+//   9. coup de pouce de Michel, puis la location qui suit ; 11. panneau sans rien à offrir ;
+//   10. « Mon compte » : la ligne du quiz, la question précédente (avec sa première ligne), la partie de la veille
+//       (10b : la partie de la veille qui PAIE — le solde affiché) ;
+//   12. « Fermer » depuis « Mon compte » pendant la première lecture : aucune partie créée ;
+//   13. (téléphone) « Fermer » pendant « Un instant… » : la question posée dans le dos revient avec son résultat.
+// Et, au téléphone seulement : ce que reçoit l'appareil (ni indice ni chemin d'image), la route d'image (640 puis 960 px),
+// l'image refusée à un autre compte, le coup de pouce refusé une seconde fois.
+// Ménage dans le finally, même en échec : questions, parties et dons des deux comptes, la location insérée, les soldes d'avant.
 const { execFileSync } = require('child_process');
-const { lance, visiteur, entre, URL0, fs, path, RACINE } = require('./outils.cjs');
+const { lance, visiteur, URL0, fs, path, RACINE } = require('./outils.cjs');
 
 // Le `sql` de outils.cjs, avec 5 s d'attente quand le serveur tient la base : sans elle, une écriture qui tombe pendant
 // celle du serveur échoue aussitôt (« database is locked », vu le 13/12/2026 au milieu de la scène 5).
 const sql = (requete) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', path.join(RACINE, 'zone.db'), requete], { encoding: 'utf8' });
 
 let ok = 0, ko = 0;
-const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon ? 'OK   ' : 'ÉCHEC'} ${texte}`); };
+let appareilCourant = '';
+const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon ? 'OK   ' : 'ÉCHEC'} [${appareilCourant}] ${texte}`); };
 const q = (texte) => `'${String(texte).replace(/'/g, "''")}'`; // littéral SQL
 // Les libellés des boutons sont lus par textContent : la borne les affiche en capitales (CSS), innerText les rendrait ainsi.
 const exact = (texte) => new RegExp(`^${texte.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
 const MOT_DE_PASSE = 'Verif-2026-borne';
+const SESSION_A = path.join(__dirname, 'captures', 'session.json');
+const SESSION_B = path.join(__dirname, 'captures', 'session-quiz-b.json');
+const OUT = process.env.E2E_CAPTURES || path.join(__dirname, 'captures', 'quiz-v2');
+const journal = [];
 
-/** Un compte de test connecté dans son propre contexte de téléphone ; la session est reprise d'une passe à l'autre. */
-async function membre(browser, role) {
-  const SESSION = path.join(__dirname, 'captures', `session-quiz-${role}.json`);
-  const reprise = fs.existsSync(SESSION);
-  const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, serviceWorkers: 'block', ...(reprise ? { storageState: SESSION } : {}) });
+/** Un contexte de navigateur : téléphone (tactile) ou PC (souris), la session d'un compte de test reprise. */
+async function contexte(browser, appareil, session) {
+  const opts = appareil === 'telephone'
+    ? { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
+    : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
+  const ctx = await browser.newContext({ ...opts, serviceWorkers: 'block', timezoneId: 'Europe/Paris', ...(session ? { storageState: session } : {}) });
   const page = await ctx.newPage();
   page.setDefaultTimeout(20000);
+  page.appareil = appareil;
   page.erreurs = [];
   page.on('pageerror', (e) => page.erreurs.push(String(e)));
   await page.goto(URL0, { waitUntil: 'load' });
+  return { ctx, page };
+}
+const appui = (page, loc) => (page.appareil === 'telephone' ? loc.tap() : loc.click());
+
+/** Le compte B : sa session est reprise d'une passe à l'autre ; sinon il est inscrit (limité à 3 par quart d'heure). */
+async function compteB(browser) {
+  const reprise = fs.existsSync(SESSION_B);
+  const { ctx, page } = await contexte(browser, 'telephone', reprise ? SESSION_B : null);
   let compte = reprise ? await page.evaluate(async () => { const r = await fetch('/api/me', { credentials: 'include' }); return r.ok ? ((await r.json()).user || {}).username || null : null; }) : null;
   if (!compte) {
     // « e2e<nombre> » : le motif des comptes de test que outils.cjs reconnaît.
-    compte = `e2e${(Date.now() + role.charCodeAt(0)) % 10000000}`;
+    compte = `e2e${(Date.now() + 98) % 10000000}`;
     const statut = await page.evaluate(async ({ compte, mdp }) => {
       const r = await fetch('/api/auth/register', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: compte, password: mdp }) });
       return r.status;
     }, { compte, mdp: MOT_DE_PASSE });
-    if (statut !== 200) throw new Error(`compte de test ${role} (${compte}) : inscription → ${statut} (limitée à 3 par quart d'heure : réessayer plus tard)`);
-    fs.mkdirSync(path.dirname(SESSION), { recursive: true });
-    await ctx.storageState({ path: SESSION });
+    if (statut !== 200) throw new Error(`compte de test B (${compte}) : inscription → ${statut} (limitée à 3 par quart d'heure : réessayer plus tard)`);
+    fs.mkdirSync(path.dirname(SESSION_B), { recursive: true });
+    await ctx.storageState({ path: SESSION_B });
   }
-  return { ctx, page, compte };
+  await ctx.close();
+  return compte;
 }
 
 /** Un appel d'API depuis la page du compte (cookie de session) : [statut, corps]. */
@@ -94,19 +113,46 @@ const fiche = (page) => page.locator('[data-testid="borne-fiche"]');
 const bouton = (page) => fiche(page).locator('button[class*="kLouer"]').first();
 const panneau = (page) => page.locator('[data-testid="borne-aide-credits"]');
 const ecranQuiz = (page) => page.locator('[data-testid="borne-quiz"]');
+const ligneCompte = (page) => page.locator('[data-testid="borne-quiz-ligne"]');
+const soldeAffiche = (page) => page.locator('[class*="kNavCredits"]').first().textContent().then((t) => t.trim()).catch(() => '?');
+
+/** Ferme l'avis d'arrivée (« Vous avez fini … ? ») s'il s'ouvre : « Plus tard ». */
+async function fermeAvis(page) {
+  const fin = Date.now() + 3000;
+  while (Date.now() < fin) {
+    const plusTard = page.locator('[role="dialog"] button', { hasText: /^Plus tard$/ });
+    if (await plusTard.count()) { await appui(page, plusTard.first()); await page.waitForTimeout(400); return true; }
+    await page.waitForTimeout(200);
+  }
+  return false;
+}
+
+/** (Re)charge le site et entre dans la borne par la devanture, puis ouvre le catalogue depuis l'écran d'accueil. */
+async function entre(page) {
+  await page.reload({ waitUntil: 'load' });
+  // Le site se souvient de la scène : rechargé depuis la borne, il y revient sans passer par la devanture.
+  await page.waitForSelector('button[aria-label="Ouvrir la borne de location"], [class*="KioskView_ks__"]', { state: 'attached' });
+  await page.waitForTimeout(1500);
+  if (!(await page.locator('[class*="KioskView_ks__"]').count())) await appui(page, page.locator('button[aria-label="Ouvrir la borne de location"]').first());
+  await page.waitForSelector('[class*="KioskView_ks__"]');
+  await page.waitForTimeout(page.appareil === 'pc' ? 4500 : 1500);
+  await appui(page, page.locator('[data-testid="borne-accueil"] button').first());
+  await page.waitForSelector('[data-testid="borne-accueil"]', { state: 'detached' });
+  await fermeAvis(page);
+}
 
 /** Recherche du titre → le film dans son rayon → sa fiche. */
 async function ouvreFiche(page, titre) {
-  await page.locator('button', { hasText: /^Recherche$/ }).first().tap();
+  await appui(page, page.locator('button', { hasText: /^Recherche$/ }).first());
   const champ = page.locator('[class*="kSearchPane"] input[type="search"]').first();
   await champ.waitFor();
   await champ.fill(titre);
   const resultat = page.locator('[class*="kSearchPane"] [role="listitem"]').filter({ has: page.locator('[class*="kSearchTitle"]', { hasText: exact(titre) }) }).first();
   await resultat.waitFor({ timeout: 10000 });
-  await resultat.tap();
+  await appui(page, resultat);
   const jaquette = page.locator(`button[aria-label=${JSON.stringify(`Fiche détaillée de ${titre}`)}]`).first();
   await jaquette.waitFor({ timeout: 10000 });
-  await jaquette.tap();
+  await appui(page, jaquette);
   await fiche(page).first().waitFor({ timeout: 15000 });
 }
 
@@ -136,9 +182,19 @@ async function texteApres(loc, attendu, ms = 10000) {
 async function louerSansCredit(page, nom) {
   const libelle = await boutonApres(page, 'Louer');
   dit(libelle.startsWith('Louer'), `${nom} : le bouton de la fiche dit « Louer » (${libelle.replace(/\s+/g, ' ')})`);
-  await bouton(page).tap();
+  await appui(page, bouton(page));
   await panneau(page).waitFor({ timeout: 10000 }).catch(() => {});
   dit((await panneau(page).count()) === 1 && (await panneau(page).isVisible()), `${nom} : « LOUER » ouvre le panneau « Crédits insuffisants »`);
+}
+
+/** Borne rechargée → fiche du film à louer → « LOUER » → le panneau, une fois `attendu` affiché (lecture de l'état finie). */
+async function ouvrePanneau(page, titre, nom, attendu) {
+  await entre(page);
+  await ouvreFiche(page, titre);
+  await louerSansCredit(page, nom);
+  const texte = await texteApres(panneau(page), attendu);
+  await page.waitForTimeout(400);
+  return texte;
 }
 
 /** La confirmation de la location (« Confirmer la location »), puis « Annuler » : rien n'est loué. */
@@ -147,16 +203,128 @@ async function confirmationPuisAnnuler(page, nom) {
   await conf.waitFor({ timeout: 10000 }).catch(() => {});
   dit((await conf.count()) === 1, `${nom} : la borne enchaîne sur « Confirmer la location »`);
   if (await conf.count()) {
-    await conf.locator('button', { hasText: /^Annuler$/ }).first().tap();
+    await page.waitForTimeout(400);
+    await appui(page, conf.locator('button', { hasText: /^Annuler$/ }).first());
     await page.waitForTimeout(300);
   }
 }
+
+/** « Jouer » (ou « Reprendre ») dans le panneau, une fois la lecture de l'état finie ; l'écran du quiz avec ses quatre réponses. */
+async function jouer(page, libelle = 'Jouer') {
+  const b = panneau(page).locator('button', { hasText: exact(libelle) }).first();
+  const fin = Date.now() + 5000;
+  while ((await b.getAttribute('aria-busy').catch(() => null)) !== 'false' && Date.now() < fin) await page.waitForTimeout(100);
+  await appui(page, b);
+  await ecranQuiz(page).waitFor({ timeout: 10000 }).catch(() => {});
+  return attendChoix(page);
+}
+
+async function attendChoix(page) {
+  const choix = ecranQuiz(page).locator('button[data-testid="borne-quiz-choix"]');
+  const fin = Date.now() + 10000;
+  while ((await choix.count()) < 4 && Date.now() < fin) await page.waitForTimeout(100);
+  return choix;
+}
+
+/** La question ouverte de ce compte, lue en base (la borne n'a jamais la bonne réponse : le test, si). */
+const ouverte = (id) => {
+  const t = sql(`select json_object('id', id, 'kind', kind, 'answer', answer_index, 'prompt', prompt, 'intro', intro, 'choices', json(choices), 'position', position, 'game', game_id, 'film', film_id) from quiz_questions where user_id = ${id} and outcome is null`).trim();
+  return t ? JSON.parse(t) : null;
+};
+
+/** L'en-tête « question N sur 4 » de l'écran du quiz, une fois qu'il dit `attendu` (ou au bout de 10 s). */
+const enTete = (page, attendu) => texteApres(ecranQuiz(page).locator('[class*="kQuizProgress"]'), attendu).then((t) => t.trim());
+
+/** Mesures de l'écran courant : boutons visibles sous 48 px, textes coupés, défilement, contenu hors cadre, compte à rebours. */
+const mesures = (page, selecteur) => page.evaluate((selecteur) => {
+  const racine = document.querySelector(selecteur);
+  if (!racine) return { absent: selecteur };
+  const ks = document.querySelector('[class*="KioskView_ks__"]');
+  // L'écran de la borne peut être mis à l'échelle (décor du PC) : la règle des 48 px vaut en pixels CSS de la borne.
+  const echelle = ks ? ks.getBoundingClientRect().width / ks.offsetWidth : 1;
+  const petits = [];
+  for (const b of racine.querySelectorAll('button')) {
+    const r = b.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    const h = b.offsetHeight, w = b.offsetWidth;
+    if (h < 48 || w < 48) petits.push(`« ${b.textContent.trim().slice(0, 40)} » ${w}×${h}`);
+  }
+  const coupes = [];
+  for (const e of racine.querySelectorAll('*')) {
+    if (e.children.length === 0 && e.textContent.trim() && (e.scrollWidth > e.clientWidth + 1) && getComputedStyle(e).overflow !== 'visible') coupes.push(e.textContent.trim().slice(0, 50));
+  }
+  const defile = [...racine.querySelectorAll('*'), racine].filter((e) => e.scrollHeight > e.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(e).overflowY)).map((e) => `${e.className.split(' ')[0]} ${e.clientHeight}/${e.scrollHeight}`);
+  const minuterie = racine.querySelector('[role="timer"]');
+  const r = racine.getBoundingClientRect();
+  // Hors cadre : un bouton, une phrase ou une image qui dépasse de la fenêtre, ou — pour le contenu d'une zone qui défile —
+  // du cadre de cette zone sans qu'elle ne le dise (le triangle `data-more` signale ce qui reste en dessous).
+  const horsEcran = [...racine.querySelectorAll('button, p, h2, h3, img')].filter((e) => { const b = e.getBoundingClientRect(); return b.height > 0 && (b.bottom > window.innerHeight + 1 || b.right > window.innerWidth + 1); }).map((e) => (e.textContent || e.getAttribute('alt') || e.tagName).trim().slice(0, 40));
+  const cadreDefile = racine.querySelector('[class*="kScrollFrame"]');
+  const ligne = racine.closest('[data-testid="borne-quiz-ligne"]') || racine.querySelector('[data-testid="borne-quiz-ligne"]');
+  const debord = ligne ? [...ligne.querySelectorAll('button')].some((b) => { const lb = ligne.getBoundingClientRect(), bb = b.getBoundingClientRect(); return bb.right > lb.right + 0.5 || bb.left < lb.left - 0.5; }) : null;
+  return { echelle: Math.round(echelle * 1000) / 1000, cadre: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], petits, coupes, defile, horsEcran, minuterie: minuterie ? minuterie.textContent : null,
+    triangle: cadreDefile ? cadreDefile.dataset.more ?? 'absent' : null, boutonHorsDeLaLigne: debord };
+}, selecteur);
+
+/** Une capture de la scène (`<appareil>-<nom>.png`), ses mesures au journal, et les règles de la borne tenues à l'écran. */
+async function capture(page, nom, selecteur) {
+  const f = path.join(OUT, `${page.appareil}-${nom}.png`);
+  await page.screenshot({ path: f });
+  const m = await mesures(page, selecteur);
+  const ligne = `${path.basename(f)} : ${JSON.stringify(m)}`;
+  journal.push(ligne);
+  console.log(ligne);
+  if (m.absent) { dit(false, `${nom} : l'élément mesuré (${m.absent}) est absent`); return f; }
+  dit(m.petits.length === 0, `${nom} : aucun bouton sous 48 px${m.petits.length ? ' — ' + m.petits.join(', ') : ''}`);
+  dit(m.coupes.length === 0, `${nom} : aucun texte coupé${m.coupes.length ? ' — ' + m.coupes.join(' | ') : ''}`);
+  dit(m.horsEcran.length === 0, `${nom} : rien hors cadre${m.horsEcran.length ? ' — ' + m.horsEcran.join(' | ') : ''}`);
+  // Une espace ordinaire devant « ? », « ! » ou « : » : l'insécable manque (les textes de la borne portent U+00A0).
+  const texte = await page.locator(selecteur).first().textContent();
+  dit(!/ [?!:]/.test(texte), `${nom} : insécable avant « ? », « ! » et « : »`);
+  return f;
+}
+
+/** Remet un compte au départ : ni partie ni question ni don, aucun avis qui viendrait couvrir la borne. */
+const remet = (id) => {
+  sql(`delete from quiz_questions where user_id = ${id}`);
+  sql(`delete from quiz_games where user_id = ${id}`);
+  sql(`delete from credit_gifts where user_id = ${id}`);
+  sql(`update notices set seen_at = CURRENT_TIMESTAMP where user_id = ${id} and seen_at is null`);
+};
+
+/** Une partie de la veille posée par sqlite3 : (jour et début d'hier) ; chaque question { outcome | null }, la dernière pouvant rester ouverte. */
+function partieDHier(userId, filmId, titre, resultats, D) {
+  const hier = Date.now() - 24 * 3600 * 1000;
+  const jour = D.parisDay(hier);
+  const idPartie = sql(`insert into quiz_games (user_id, day, week, started_at_ms) values (${userId}, ${q(jour)}, ${q(D.parisWeek(hier))}, ${hier}); select last_insert_rowid();`).trim();
+  resultats.forEach((outcome, i) => {
+    const t = hier + i * 60_000;
+    sql(`insert into quiz_questions (user_id, film_id, kind, prompt, intro, choices, answer_index, day, asked_at_ms, deadline_ms, answered_at_ms, chosen_index, outcome, game_id, position)
+      values (${userId}, ${filmId}, 'realisateur', 'Qui a réalisé ce film\u00a0?', ${q(`Vous avez regardé « ${titre} ».`)}, ${q(JSON.stringify(['Alice Martin', 'Bruno Petit', 'Carla Roux', 'Denis Leroy']))}, 0,
+        ${q(jour)}, ${t}, ${t + 20_000}, ${outcome ? t + 5_000 : 'NULL'}, ${outcome === 'juste' ? 0 : outcome === 'faux' ? 1 : 'NULL'}, ${outcome ? q(outcome) : 'NULL'}, ${idPartie}, ${i + 1})`);
+  });
+  return idPartie;
+}
+
+/** Un chemin d'image TMDB relatif, pour doctorer une question ouverte en question d'image. */
+const doctoreImage = (questionId, I) => {
+  const maintenant = Date.now();
+  const titres = sql(`select title from films where id != ${I.id} and is_available = 1 order by id limit 3`).trim().split('\n');
+  // Échéance lointaine : la borne compte 20 s depuis chaque lecture, le temps du rechargement ne la fait pas expirer.
+  sql(`update quiz_questions set kind = 'image', prompt = 'De quel film est cette image\u00a0?', intro = NULL, choices = ${q(JSON.stringify([I.titre, ...titres]))}, answer_index = 0,
+    image_path = ${q(I.chemin)}, crop = '{"x":0.3,"y":0.25,"w":0.45,"h":0.45}', deadline_ms = ${maintenant + 600_000} where id = ${questionId}`);
+  return [I.titre, ...titres];
+};
 
 (async () => {
   // Les textes de la borne, tels qu'elle les écrit (mêmes modules que les tests de domaine, chargés tels quels par Node).
   const QZ = await import(path.join(RACINE, 'src/components/kiosk/kiosk-quiz-logic.ts'));
   const KA = await import(path.join(RACINE, 'src/components/kiosk/kiosk-account-logic.ts'));
+  const KL = await import(path.join(RACINE, 'src/components/kiosk/kiosk-logic.ts'));
   const D = await import(path.join(RACINE, 'src/utils/server-date.ts'));
+  const REGLES = await import(path.join(RACINE, 'lib/quiz-rules.ts'));
+  const NBSP = ' ';
+  const restantes = (startedThisWeek, playedToday) => REGLES.playableGamesLeft({ startedThisWeek, playedToday, weekday: D.parisWeekday(Date.now()) });
 
   // Le film à louer : visible, lisible (média de seed), à 1 crédit (ni nouveauté), libre, au titre unique.
   const ligneL = sql(`select f.id || '|' || f.title from films f
@@ -179,205 +347,370 @@ async function confirmationPuisAnnuler(page, nom) {
   const ligneI = sql(`select f.id || '|' || f.title || '|' || f.backdrop_url from films f
     where f.id not in (${L}, ${S}) and f.is_available = 1 and f.backdrop_url like 'http%/t/p/%' order by f.id limit 1`).trim();
   const [I, TITRE_I, URL_I] = ligneI.split('|');
-  const CHEMIN_I = URL_I.replace(/^.*\/t\/p\/[^/]+/, '');
-  console.log(`Films : à louer « ${TITRE_L} » (${L}) ; souvenir « ${TITRE_S} » (${S}) ; image « ${TITRE_I} » (${I}, ${CHEMIN_I})`);
+  const FILM_I = { id: I, titre: TITRE_I, chemin: URL_I.replace(/^.*\/t\/p\/[^/]+/, '') };
+  console.log(`Films : à louer « ${TITRE_L} » (${L}) ; souvenir « ${TITRE_S} » (${S}) ; image « ${TITRE_I} » (${I}, ${FILM_I.chemin})`);
+  fs.mkdirSync(OUT, { recursive: true });
 
   const browser = await lance();
   const comptes = [];
   const ids = () => comptes.map((c) => c.id).join(', ') || 'NULL';
   let locationS = null;
   try {
-    // ===== 1. A, à zéro crédit, avec un film vu en entier : le panneau propose le Hess Quizz =====
-    const A = await visiteur(browser);
+    // ===== Les comptes : A (un film vu en entier), B (aucun film) =====
+    const A0 = await visiteur(browser);
+    const A = { compte: A0.compte };
+    await A0.ctx.close();
     A.id = sql(`select id from users where username = ${q(A.compte)}`).trim();
     A.soldeAvant = sql(`select credits from users where id = ${A.id}`).trim();
     comptes.push(A);
-    // Départ propre : aucune question ni aucun don d'une passe précédente, aucun avis qui viendrait couvrir la borne.
-    sql(`delete from quiz_questions where user_id = ${A.id}`);
-    sql(`delete from credit_gifts where user_id = ${A.id}`);
-    sql(`update notices set seen_at = CURRENT_TIMESTAMP where user_id = ${A.id} and seen_at is null`);
+    const B = { compte: await compteB(browser) };
+    B.id = sql(`select id from users where username = ${q(B.compte)}`).trim();
+    B.soldeAvant = sql(`select credits from users where id = ${B.id}`).trim();
+    comptes.push(B);
+    appareilCourant = 'comptes';
+    dit(A.id !== B.id, `deux comptes distincts : A ${A.compte}, B ${B.compte}`);
+    remet(A.id);
+    remet(B.id);
     locationS = sql(`insert into rentals (user_id, film_id, symlink_uuid, rented_at, expires_at, is_active, watch_progress, returned_at)
       values (${A.id}, ${S}, 'e2e-quiz-souvenir', datetime('now', '-3 days'), datetime('now', '-1 days'), 0, 100, datetime('now', '-2 days'));
       select last_insert_rowid();`).trim();
     const interrogeables = sql(`select group_concat(f.id) from films f where f.id in (select film_id from rentals where user_id = ${A.id} and watch_progress >= 80) or f.id in (select film_id from reviews where user_id = ${A.id})`).trim();
     dit(interrogeables === S, `A (${A.compte}) : un seul film interrogeable, « ${TITRE_S} » (${interrogeables})`);
-    sql(`update users set credits = 0 where id = ${A.id}`);
-    await entre(A.page);
-    await ouvreFiche(A.page, TITRE_L);
-    await louerSansCredit(A.page, 'A');
-    const corps = KA.insufficientText({ cost: 1, credits: 0, bonus: { state: 'unknown' } }).body;
-    const texteP = await texteApres(panneau(A.page), QZ.QUIZ_NAME);
-    dit(texteP.includes('Crédits insuffisants') && texteP.includes(corps), `le panneau dit « Crédits insuffisants » et « ${corps} »`);
-    dit(texteP.includes(QZ.QUIZ_NAME), `le panneau contient « ${QZ.QUIZ_NAME} »`);
-    const ligneQuiz = QZ.helpQuizLine({ kind: 'quiz', questionsLeft: 3, open: null, expired: null });
-    dit(texteP.includes(ligneQuiz.title) && texteP.includes(ligneQuiz.detail), `avec « ${ligneQuiz.title} » et « ${ligneQuiz.detail} »`);
-    const jouer = panneau(A.page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.jouer) }).first();
-    // L'état du quiz est relu à l'ouverture : « Jouer » ignore l'appui tant que cette lecture est en route.
-    const finLecture = Date.now() + 5000;
-    while ((await jouer.getAttribute('aria-busy').catch(() => null)) !== 'false' && Date.now() < finLecture) await A.page.waitForTimeout(100);
-    await jouer.tap();
-    await ecranQuiz(A.page).waitFor({ timeout: 10000 }).catch(() => {});
-    dit((await ecranQuiz(A.page).count()) === 1, '« Jouer » ouvre l\'écran du Hess Quizz');
-    const choix = ecranQuiz(A.page).locator('button[data-testid="borne-quiz-choix"]');
-    const finChoix = Date.now() + 10000;
-    while ((await choix.count()) < 4 && Date.now() < finChoix) await A.page.waitForTimeout(100);
-    dit((await choix.count()) === 4, `quatre réponses à toucher (${await choix.count()})`);
-
-    // ===== 2. La bonne réponse : +1 crédit, une ligne `quiz` au registre, « Louer « X » » =====
-    const ouverte = sql(`select id || '|' || kind || '|' || answer_index || '|' || film_id || '|' || prompt from quiz_questions where user_id = ${A.id} and outcome is null`).trim();
-    const [QID, KIND, BONNE, FILM_Q, ...enonce] = ouverte.split('|');
-    dit(ouverte !== '' && FILM_Q === S, `en base : une question ouverte (${KIND}) sur « ${TITRE_S} »`);
-    const ecranTexte = await ecranQuiz(A.page).textContent();
-    dit(ecranTexte.includes(enonce.join('|')), `l'écran pose la question de la base (« ${enonce.join('|')} »)`);
-    dit((await ecranQuiz(A.page).locator('[role="timer"]').count()) === 1, `le compte à rebours est affiché (${await ecranQuiz(A.page).locator('[role="timer"]').textContent().catch(() => '?')})`);
-    await choix.nth(Number(BONNE)).tap();
-    const juste = QZ.answerLine({ outcome: 'juste', answer: '', credited: 1 });
-    const apresReponse = await texteApres(ecranQuiz(A.page), juste);
-    dit(apresReponse.includes(juste), `« ${juste} » affiché`);
-    dit(sql(`select credits from users where id = ${A.id}`).trim() === '1', 'en base : solde 1');
-    dit(sql(`select count(*) || '|' || coalesce(sum(amount), 0) from credit_gifts where user_id = ${A.id} and source = 'quiz'`).trim() === '1|1', 'en base : une ligne `quiz` de 1 crédit au registre');
-    dit(sql(`select outcome || '|' || credited from quiz_questions where id = ${QID}`).trim() === 'juste|1', 'en base : la question est close en « juste », 1 crédit');
-    const louerX = `Louer « ${TITRE_L} »`;
-    const louerBouton = ecranQuiz(A.page).locator('button', { hasText: exact(louerX) });
-    dit((await louerBouton.count()) === 1, `« ${louerX} » est proposé`);
-    dit((await ecranQuiz(A.page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).count()) === 0, `pas de « ${QZ.QUIZ_TEXTS.suivante} » : le solde a quitté zéro`);
-    if (await louerBouton.count()) {
-      await louerBouton.first().tap();
-      await confirmationPuisAnnuler(A.page, 'A');
-    }
-    dit(sql(`select count(*) from rentals where user_id = ${A.id} and film_id = ${L} and is_active = 1`).trim() === '0', 'rien n\'est loué sans confirmation');
-
-    // ===== 3. Ce que reçoit le téléphone : ni la bonne réponse, ni l'image =====
-    sql(`update users set credits = 0 where id = ${A.id}`);
-    const [sAsk, vue] = await api(A.page, 'POST', '/api/me/quiz');
-    dit(sAsk === 200 && vue && Array.isArray(vue.choices) && vue.choices.length === 4, `POST /api/me/quiz → ${sAsk}, quatre choix`);
-    const clesVue = [...cles(vue)];
-    const interdites = ['answer_index', 'answerIndex', 'image_path', 'imagePath', 'crop'].filter((k) => clesVue.includes(k));
-    dit(interdites.length === 0, `la question reçue n'a ni answer_index, ni answerIndex, ni chemin d'image (clés : ${clesVue.join(', ')})`);
-    dit(typeof vue?.secondsLeft === 'number' && vue.secondsLeft > 0 && vue.secondsLeft <= 20, `elle donne les secondes restantes (${vue?.secondsLeft}), pas une date`);
-    // Close par une mauvaise réponse : la scène 4 a besoin de la place (une seule question ouverte par visiteur).
-    const bonne3 = Number(sql(`select answer_index from quiz_questions where id = ${Number(vue?.id) || 0}`).trim());
-    const [sRep, rep] = await api(A.page, 'POST', `/api/me/quiz/${vue?.id}/answer`, { choice: (bonne3 + 1) % 4 });
-    dit(sRep === 200 && rep?.outcome === 'faux' && rep?.credited === 0 && rep?.answerIndex === bonne3, `une mauvaise réponse → « faux », 0 crédit, la bonne réponse donnée après coup (${sRep}, ${rep?.outcome})`);
-    dit(sql(`select credits from users where id = ${A.id}`).trim() === '0', 'en base : le solde reste à 0');
-
-    // ===== 4. L'image d'une question : le détail recadré tant qu'elle est ouverte, l'image entière ensuite =====
-    const maintenant = Date.now();
-    const titres = sql(`select title from films where id != ${I} and is_available = 1 order by id limit 3`).trim().split('\n');
-    const QI = sql(`insert into quiz_questions (user_id, film_id, kind, prompt, intro, choices, answer_index, image_path, crop, day, asked_at_ms, deadline_ms)
-      values (${A.id}, ${I}, 'image', 'De quel film est cette image ?', null, ${q(JSON.stringify([TITRE_I, ...titres]))}, 0, ${q(CHEMIN_I)},
-        '{"x":0.3,"y":0.25,"w":0.45,"h":0.45}',${q(D.parisDay(maintenant))}, ${maintenant}, ${maintenant + 20000});
-      select last_insert_rowid();`).trim();
-    const detail = await image(A.page, `/api/me/quiz/${QI}/image`);
-    dit(detail.statut === 200 && detail.type === 'image/jpeg' && detail.octets > 1000, `GET /api/me/quiz/${QI}/image → ${detail.statut}, ${detail.type}, ${detail.octets} octets`);
-    dit((detail.cache || '').includes('no-store'), `sans cache (${detail.cache})`);
-    dit(largeurJpeg(detail.debut) === 640, `question ouverte : le détail recadré, 640 px de large (${largeurJpeg(detail.debut)})`);
-    const [sImg] = await api(A.page, 'POST', `/api/me/quiz/${QI}/answer`, { choice: 1 });
-    const entiere = await image(A.page, `/api/me/quiz/${QI}/image?revele=1`);
-    dit(sImg === 200 && entiere.statut === 200 && largeurJpeg(entiere.debut) === 960, `question close : l'image entière, 960 px (${entiere.statut}, ${largeurJpeg(entiere.debut)})`);
-
-    // ===== 5. B, sans film vu ni critiqué : le coup de pouce de Michel, une seule fois =====
-    const B = await membre(browser, 'b');
-    B.id = sql(`select id from users where username = ${q(B.compte)}`).trim();
-    B.soldeAvant = sql(`select credits from users where id = ${B.id}`).trim();
-    comptes.push(B);
-    dit(A.id !== B.id, `deux comptes distincts : A ${A.compte}, B ${B.compte}`);
-    sql(`delete from quiz_questions where user_id = ${B.id}`);
-    sql(`delete from credit_gifts where user_id = ${B.id}`);
-    sql(`update notices set seen_at = CURRENT_TIMESTAMP where user_id = ${B.id} and seen_at is null`);
     dit(sql(`select (select count(*) from rentals where user_id = ${B.id}) + (select count(*) from reviews where user_id = ${B.id})`).trim() === '0', 'B : aucune location, aucune critique');
-    const autre = await image(B.page, `/api/me/quiz/${QI}/image`);
-    dit(autre.statut === 404, `B ne reçoit pas l'image d'une question de A (${autre.statut})`);
-    sql(`update users set credits = 0 where id = ${B.id}`);
-    await entre(B.page);
-    await ouvreFiche(B.page, TITRE_L);
-    await louerSansCredit(B.page, 'B');
-    const cadeau = panneau(B.page).locator('[data-testid="borne-coup-de-pouce"]');
-    await cadeau.waitFor({ timeout: 10000 }).catch(() => {});
-    dit((await cadeau.count()) === 1, `le coup de pouce est proposé (« ${QZ.STARTER_BUTTON} »)`);
-    dit((await panneau(B.page).getByText(`« ${QZ.STARTER_TEXT} »`, { exact: true }).count()) === 1, `le texte de Michel, mot pour mot : « ${QZ.STARTER_TEXT} »`);
-    dit((await panneau(B.page).getByText(QZ.STARTER_SIGNATURE, { exact: true }).count()) === 1, `signé « ${QZ.STARTER_SIGNATURE} »`);
-    dit((await panneau(B.page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.jouer) }).count()) === 0, 'pas de « Jouer » à la place');
-    if (await cadeau.count()) await cadeau.first().tap();
-    await confirmationPuisAnnuler(B.page, 'B');
-    dit(sql(`select credits from users where id = ${B.id}`).trim() === '2', 'en base : solde 2');
-    dit(sql(`select count(*) || '|' || coalesce(sum(amount), 0) from credit_gifts where user_id = ${B.id} and source = 'debutant'`).trim() === '1|2', 'en base : une ligne `debutant` de 2 crédits au registre');
-    sql(`update users set credits = 0 where id = ${B.id}`);
-    await entre(B.page);
-    await ouvreFiche(B.page, TITRE_L);
-    await louerSansCredit(B.page, 'B, de nouveau à zéro');
-    const [sEtat, etat] = await api(B.page, 'GET', '/api/me/quiz');
-    dit(sEtat === 200 && etat?.kind === 'ferme' && etat?.reason === 'aucun-film', `l'état du quiz : fermé, aucun film (${etat?.kind}, ${etat?.reason})`);
-    await B.page.waitForTimeout(1500);
-    dit((await panneau(B.page).locator('[data-testid="borne-coup-de-pouce"]').count()) === 0 && !(await panneau(B.page).textContent()).includes(QZ.STARTER_TEXT), 'plus de cadeau dans le panneau');
-    const [sDeux] = await api(B.page, 'POST', '/api/me/quiz/coup-de-pouce');
-    dit(sDeux === 409, `un second coup de pouce est refusé (${sDeux})`);
-    dit(sql(`select credits from users where id = ${B.id}`).trim() === '0', 'en base : le solde reste à 0');
 
-    // ===== 6. A : « Fermer » pendant « Un instant… » ne fait pas perdre d'essai en silence =====
-    sql(`delete from quiz_questions where user_id = ${A.id}`);
-    sql(`update users set credits = 0 where id = ${A.id}`);
-    await entre(A.page);
-    await ouvreFiche(A.page, TITRE_L);
-    await louerSansCredit(A.page, 'A, scène 6');
-    const jouer6 = panneau(A.page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.jouer) }).first();
-    const fin6 = Date.now() + 5000;
-    while ((await jouer6.getAttribute('aria-busy').catch(() => null)) !== 'false' && Date.now() < fin6) await A.page.waitForTimeout(100);
-    // La question tarde (TMDB lent, réseau) : la demande est retenue 2,5 s avant de partir au serveur.
-    const lente = async (route) => {
-      if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 2500));
-      await route.continue().catch(() => {});
-    };
-    await A.page.route('**/api/me/quiz', lente);
-    await jouer6.tap();
-    const instant = ecranQuiz(A.page).getByText('Un instant…');
-    await instant.waitFor({ timeout: 5000 }).catch(() => {});
-    dit((await instant.count()) === 1, '« Jouer » : l\'écran du quiz dit « Un instant… » pendant que la question arrive');
-    await ecranQuiz(A.page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.fermer) }).first().tap();
-    await A.page.waitForTimeout(300);
-    dit((await ecranQuiz(A.page).count()) === 0 && (await panneau(A.page).isVisible()), '« Fermer » pendant le chargement ramène au panneau');
-    // La demande arrive quand même au serveur : la question est posée (elle compte dans les 3), ouverte.
-    let posee = '';
-    const finPose = Date.now() + 10000;
-    while (!posee && Date.now() < finPose) {
-      await A.page.waitForTimeout(250);
-      posee = sql(`select id || '|' || deadline_ms || '|' || answer_index from quiz_questions where user_id = ${A.id} and outcome is null`).trim();
-    }
-    await A.page.unroute('**/api/me/quiz', lente);
-    const [Q6, ECHEANCE6, BONNE6] = posee.split('|');
-    dit(posee !== '', `en base : la question demandée avant « Fermer » est posée et ouverte (${Q6 || 'aucune'})`);
-    if (posee) {
-      const reponse6 = JSON.parse(sql(`select choices from quiz_questions where id = ${Q6}`))[Number(BONNE6)];
-      const enonce6 = sql(`select prompt from quiz_questions where id = ${Q6}`).replace(/\n$/, '');
-      // Avant la correction, la question arrivait hors écran et sa minuterie y répondait « temps écoulé » au bout de 20 s.
-      const attente = Number(ECHEANCE6) + 1500 - Date.now();
-      if (attente > 0) await A.page.waitForTimeout(attente);
-      dit(sql(`select coalesce(outcome, 'ouverte') from quiz_questions where id = ${Q6}`).trim() === 'ouverte', 'passé ses 20 s, personne n\'a répondu à la place du visiteur : la question est toujours ouverte');
-      // « Jouer » relit l'état : la question revient (à 0 s, close aussitôt en « temps écoulé »), ou son résultat périmé.
-      await jouer6.tap();
-      await ecranQuiz(A.page).waitFor({ timeout: 10000 }).catch(() => {});
-      const temps6 = QZ.answerLine({ outcome: 'temps', answer: reponse6, credited: 0 });
-      const texte6 = await texteApres(ecranQuiz(A.page), temps6);
-      dit(texte6.includes(enonce6) && texte6.includes(temps6), `au « Jouer » suivant, la même question revient avec son résultat : « ${enonce6} » puis « ${temps6} »`);
-      dit(sql(`select outcome from quiz_questions where id = ${Q6}`).trim() === 'temps', 'en base : close en « temps écoulé », sous les yeux du visiteur');
-    }
+    for (const appareil of ['telephone', 'pc']) {
+      appareilCourant = appareil;
+      const tel = appareil === 'telephone';
+      remet(A.id);
+      remet(B.id);
+      sql(`update users set credits = 0 where id in (${A.id}, ${B.id})`);
+      const { ctx, page } = await contexte(browser, appareil, SESSION_A);
+      const compteConnecte = await page.evaluate(async () => ((await (await fetch('/api/me', { credentials: 'include' })).json()).user || {}).username);
+      dit(compteConnecte === A.compte, `le contexte ${appareil} est connecté en A (${compteConnecte})`);
 
-    for (const c of comptes) dit(c.page.erreurs.length === 0, `aucune erreur de page côté ${c.compte}${c.page.erreurs.length ? ' : ' + c.page.erreurs.join(' | ') : ''}`);
+      // ===== 1. Le panneau : « Le Hess Quizz : jusqu'à 3 crédits en 4 questions », « encore N parties », « Jouer » =====
+      const gauche1 = restantes(0, false);
+      const texteP = await ouvrePanneau(page, TITRE_L, 'A', QZ.QUIZ_NAME);
+      const corps = KA.insufficientText({ cost: 1, credits: 0, bonus: { state: 'unknown' } }).body;
+      dit(texteP.includes('Crédits insuffisants') && texteP.includes(corps), `le panneau dit « Crédits insuffisants » et « ${corps} »`);
+      const ligneQuiz = QZ.helpQuizLine({ kind: 'quiz', game: null, open: null, gamesLeftThisWeek: gauche1, expired: null, finished: null }, { credits: 0, cost: 1 });
+      dit(texteP.includes(`Le Hess Quizz${NBSP}: jusqu'à 3 crédits en 4 questions`) && texteP.includes(ligneQuiz.detail), `le panneau dit « Le Hess Quizz : jusqu'à 3 crédits en 4 questions » et « ${ligneQuiz.detail} »`);
+      dit(ligneQuiz.detail === `encore ${gauche1} partie${gauche1 > 1 ? 's' : ''} cette semaine` && gauche1 >= 1, `aucune partie jouée : le détail dit « ${ligneQuiz.detail} »`);
+      dit((await panneau(page).locator('button', { hasText: exact('Jouer') }).count()) === 1, 'un bouton « Jouer »');
+      await capture(page, '1-panneau', '[data-testid="borne-aide-credits"]');
+
+      // ===== 2. Question 1 : « question 1 sur 4 », la question ne répète pas le titre du film =====
+      let choix = await jouer(page);
+      dit((await ecranQuiz(page).count()) === 1, '« Jouer » ouvre l\'écran du Hess Quizz');
+      dit((await choix.count()) === 4, `quatre réponses à toucher (${await choix.count()})`);
+      let Q = ouverte(A.id);
+      dit(Q !== null && String(Q.film) === S, `en base : une question ouverte (${Q?.kind}) sur « ${TITRE_S} », partie ${Q?.game}, rang ${Q?.position}`);
+      dit(Q?.position === 1, 'en base : c\'est la première question de la partie');
+      dit(sql(`select count(*) from quiz_games where user_id = ${A.id}`).trim() === '1', 'en base : une partie ouverte');
+      dit((await enTete(page, progressTexte(1))) === QZ.progressText(1, 4) && QZ.progressText(1, 4) === 'question 1 sur 4', 'l\'en-tête dit « question 1 sur 4 »');
+      const ecran2 = await ecranQuiz(page).textContent();
+      dit(ecran2.includes(Q.prompt), `l'écran pose la question de la base (« ${Q.prompt} »)`);
+      dit(!Q.prompt.toLowerCase().includes(TITRE_S.toLowerCase()), `la question ne contient pas le titre du film (« ${TITRE_S} »)`);
+      if (Q.kind !== 'image') dit(ecran2.includes(`Vous avez regardé « ${TITRE_S} ».`) && Q.intro === `Vous avez regardé « ${TITRE_S} ».`, 'la première ligne « Vous avez regardé « … ». » est là');
+      dit((await ecranQuiz(page).locator('[role="timer"]').count()) === 1, `le compte à rebours est affiché (${await ecranQuiz(page).locator('[role="timer"]').textContent().catch(() => '?')})`);
+      if (tel) {
+        // Ce que reçoit l'appareil : la même question (une seule ouverte), sans indice ni chemin d'image.
+        const [sAsk, vue] = await api(page, 'POST', '/api/me/quiz');
+        dit(sAsk === 200 && vue && Array.isArray(vue.choices) && vue.choices.length === 4 && vue.id === Q.id, `POST /api/me/quiz rend la question ouverte (${sAsk}, quatre choix)`);
+        const clesVue = [...cles(vue)];
+        const interdites = ['answer_index', 'answerIndex', 'image_path', 'imagePath', 'crop'].filter((k) => clesVue.includes(k));
+        dit(interdites.length === 0, `la question reçue n'a ni indice, ni chemin d'image (clés : ${clesVue.join(', ')})`);
+        dit(typeof vue?.secondsLeft === 'number' && vue.secondsLeft > 0 && vue.secondsLeft <= 20 && vue.position === 1 && vue.of === 4, `elle donne les secondes restantes (${vue?.secondsLeft}), son rang ${vue?.position} sur ${vue?.of}`);
+        const [sEtat, etat] = await api(page, 'GET', '/api/me/quiz');
+        const clesEtat = [...cles(etat)];
+        dit(sEtat === 200 && etat?.kind === 'quiz' && etat?.game?.asked === 1 && !clesEtat.some((k) => ['answer_index', 'answerIndex', 'image_path', 'imagePath', 'crop'].includes(k)), `GET /api/me/quiz : partie en cours (${etat?.game?.asked} posée), sans indice (${sEtat})`);
+      }
+      await page.waitForTimeout(500);
+      await capture(page, '2-question-1', '[data-testid="borne-quiz"]');
+
+      // ===== 3. La bonne réponse : « Bonne réponse ! », solde toujours 0, « Question suivante » =====
+      await appui(page, choix.nth(Q.answer));
+      const juste = QZ.answerLine({ outcome: 'juste', answer: '' });
+      dit((await texteApres(ecranQuiz(page), juste)).includes(juste), `« ${juste} » affiché`);
+      dit(sql(`select credits from users where id = ${A.id}`).trim() === '0', 'en base : le solde reste à 0');
+      dit(sql(`select count(*) from credit_gifts where user_id = ${A.id} and source = 'quiz'`).trim() === '0', 'en base : aucun crédit au registre avant la fin de la partie');
+      dit(sql(`select outcome || '|' || credited from quiz_questions where id = ${Q.id}`).trim() === 'juste|0', 'en base : la question est close en « juste », 0 crédit');
+      dit((await ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).count()) === 1, `« ${QZ.QUIZ_TEXTS.suivante} » est proposé`);
+      dit((await ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.fermer) }).count()) === 1, `« ${QZ.QUIZ_TEXTS.fermer} » est proposé`);
+      dit((await ecranQuiz(page).locator('button', { hasText: /^Louer/ }).count()) === 0, 'pas de « Louer » : le solde est toujours à zéro');
+      dit((await soldeAffiche(page)) === KL.creditsLabel(0), `le solde affiché reste « ${KL.creditsLabel(0)} » (${await soldeAffiche(page)})`);
+      await page.waitForTimeout(500);
+      await capture(page, '3-bonne-reponse', '[data-testid="borne-quiz"]');
+
+      // ===== 6. « Fermer » en pleine partie : « partie en cours : question 2 sur 4 », « Reprendre » =====
+      await appui(page, ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.fermer) }).first());
+      await panneau(page).waitFor({ timeout: 10000 }).catch(() => {});
+      dit((await ecranQuiz(page).count()) === 0 && (await panneau(page).isVisible()), '« Fermer » en pleine partie ramène au panneau');
+      const enCours = QZ.helpQuizLine({ kind: 'quiz', game: { id: 0, asked: 1, correct: 1, of: 4 }, open: null, gamesLeftThisWeek: restantes(1, true), expired: null, finished: null }, { credits: 0, cost: 1 });
+      dit(enCours.detail === `partie en cours${NBSP}: question 2 sur 4` && enCours.button === 'Reprendre', 'la ligne attendue : « partie en cours : question 2 sur 4 » et « Reprendre »');
+      const texte6 = await texteApres(panneau(page), enCours.detail);
+      dit(texte6.includes(enCours.detail), `le panneau dit « ${enCours.detail} »`);
+      dit((await panneau(page).locator('button', { hasText: exact('Reprendre') }).count()) === 1 && (await panneau(page).locator('button', { hasText: exact('Jouer') }).count()) === 0, 'un bouton « Reprendre », plus de « Jouer »');
+      await capture(page, '6-partie-en-cours', '[data-testid="borne-aide-credits"]');
+      // La borne rechargée dit la même chose (l'état vient du serveur) ; « Reprendre » pose la question 2.
+      const texte6b = await ouvrePanneau(page, TITRE_L, 'A, rechargé', enCours.detail);
+      dit(texte6b.includes(enCours.detail), `la borne rechargée dit toujours « ${enCours.detail} »`);
+      choix = await jouer(page, 'Reprendre');
+      dit((await enTete(page, progressTexte(2))) === 'question 2 sur 4', '« Reprendre » reprend à la question 2 : « question 2 sur 4 »');
+      Q = ouverte(A.id);
+      dit(Q !== null && Q.position === 2 && (await choix.count()) === 4, `en base : la question 2 est ouverte (${Q?.kind}) ; quatre réponses`);
+      dit(sql(`select count(*) from quiz_games where user_id = ${A.id}`).trim() === '1', 'en base : toujours une seule partie');
+      await page.waitForTimeout(400);
+      await capture(page, '6b-reprise-question-2', '[data-testid="borne-quiz"]');
+
+      // ===== 4. Question d'image : le détail recadré tant qu'elle est ouverte (la question 2, doctorée en base) =====
+      const reponsesImage = doctoreImage(Q.id, FILM_I);
+      await ouvrePanneau(page, TITRE_L, 'A, rechargé (image)', enCours.detail);
+      choix = await jouer(page, 'Reprendre');
+      await page.waitForFunction(() => { const i = document.querySelector('[data-testid="borne-quiz"] img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 15000 }).catch(() => {});
+      dit((await enTete(page, progressTexte(2))) === 'question 2 sur 4', 'la question d\'image est la question 2 de la partie');
+      dit((await ecranQuiz(page).locator('img').count()) === 1 && !(await ecranQuiz(page).locator('img').getAttribute('src')).includes('revele'), 'une image, pas encore l\'image entière');
+      dit((await ecranQuiz(page).textContent()).includes('De quel film est cette image\u00a0?') && !(await ecranQuiz(page).textContent()).includes('Vous avez regardé'), 'la question d\'image n\'a pas de ligne « Vous avez regardé »');
+      const detail = await image(page, `/api/me/quiz/${Q.id}/image`);
+      dit(detail.statut === 200 && detail.type === 'image/jpeg' && detail.octets > 1000, `GET /api/me/quiz/${Q.id}/image → ${detail.statut}, ${detail.type}, ${detail.octets} octets`);
+      dit((detail.cache || '').includes('no-store'), `sans cache (${detail.cache})`);
+      dit(largeurJpeg(detail.debut) === 640, `question ouverte : le détail recadré, 640 px de large (${largeurJpeg(detail.debut)})`);
+      if (tel) {
+        const autre = await contexte(browser, 'telephone', SESSION_B);
+        const refus = await image(autre.page, `/api/me/quiz/${Q.id}/image`);
+        dit(refus.statut === 404, `B ne reçoit pas l'image d'une question de A (${refus.statut})`);
+        await autre.ctx.close();
+      }
+      await page.waitForTimeout(400);
+      await capture(page, '4-question-image', '[data-testid="borne-quiz"]');
+
+      // ===== 5. Mauvaise réponse : la bonne mise en évidence, l'image entière révélée =====
+      await appui(page, choix.nth(1));
+      const rate = QZ.answerLine({ outcome: 'faux', answer: TITRE_I });
+      dit((await texteApres(ecranQuiz(page), rate)).includes(rate), `« ${rate} » affiché`);
+      await page.waitForFunction(() => { const i = document.querySelector('[data-testid="borne-quiz"] img'); return i && i.src.includes('revele=1') && i.complete && i.naturalWidth > 0; }, null, { timeout: 15000 }).catch(() => {});
+      const entiere = await image(page, `/api/me/quiz/${Q.id}/image?revele=1`);
+      dit(entiere.statut === 200 && largeurJpeg(entiere.debut) === 960, `question close : l'image entière, 960 px (${entiere.statut}, ${largeurJpeg(entiere.debut)})`);
+      dit(await ecranQuiz(page).locator('img').evaluate((i) => i.src.includes('revele=1') && i.naturalWidth > 0), 'l\'image entière est à l\'écran');
+      dit(sql(`select credits from users where id = ${A.id}`).trim() === '0' && sql(`select outcome from quiz_questions where id = ${Q.id}`).trim() === 'faux', 'en base : « faux », le solde reste à 0');
+      dit((await ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).count()) === 1, `« ${QZ.QUIZ_TEXTS.suivante} » est proposé`);
+      dit(reponsesImage.length === 4, 'quatre réponses (titres de films)');
+      await page.waitForTimeout(400);
+      await capture(page, '5-mauvaise-reponse-image-entiere', '[data-testid="borne-quiz"]');
+
+      // ===== 7. Fin de partie : questions 3 et 4 justes → « 3 sur 4 : +2 crédits » =====
+      await appui(page, ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).first());
+      dit((await enTete(page, progressTexte(3))) === 'question 3 sur 4', 'la question suivante : « question 3 sur 4 »');
+      choix = await attendChoix(page);
+      Q = ouverte(A.id);
+      dit(Q !== null && Q.position === 3, `en base : la question 3 est ouverte (${Q?.kind})`);
+      await appui(page, choix.nth(Q.answer));
+      dit((await texteApres(ecranQuiz(page), juste)).includes(juste), `question 3 : « ${juste} »`);
+      await appui(page, ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).first());
+      dit((await enTete(page, progressTexte(4))) === 'question 4 sur 4', 'la question suivante : « question 4 sur 4 »');
+      choix = await attendChoix(page);
+      Q = ouverte(A.id);
+      dit(Q !== null && Q.position === 4, `en base : la question 4 est ouverte (${Q?.kind})`);
+      await appui(page, choix.nth(Q.answer));
+      const fin = { correct: 3, of: 4, reward: 2, credited: 2 };
+      const ligneFin = QZ.gameResultLine(fin);
+      const apres = await texteApres(ecranQuiz(page), ligneFin);
+      dit(ligneFin === `3 sur 4${NBSP}: +2 crédits` && apres.includes(ligneFin), `la ligne du score : « ${ligneFin} »`);
+      const suite = QZ.nextGameText(restantes(1, true));
+      dit(apres.includes(suite) && (suite.startsWith('Prochaine partie demain · encore') || suite === 'Prochaine partie lundi.'), `la suite : « ${suite} »`);
+      dit(sql(`select credits from users where id = ${A.id}`).trim() === '2', 'en base : solde 2');
+      dit(sql(`select count(*) || '|' || coalesce(sum(amount), 0) from credit_gifts where user_id = ${A.id} and source = 'quiz'`).trim() === '1|2', 'en base : une seule ligne `quiz` de 2 crédits au registre (une par partie)');
+      dit(sql(`select (ended_at_ms is not null) || '|' || correct || '|' || reward || '|' || credited from quiz_games where user_id = ${A.id}`).trim() === '1|3|2|2', 'en base : la partie est soldée (3 justes, barème 2, 2 versés)');
+      const louerX = `Louer « ${TITRE_L} »`;
+      const louerBouton = ecranQuiz(page).locator('button', { hasText: exact(louerX) });
+      dit((await louerBouton.count()) === 1, `« ${louerX} » est proposé (le solde le paie)`);
+      dit((await ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).count()) === 0, `plus de « ${QZ.QUIZ_TEXTS.suivante} »`);
+      dit((await soldeAffiche(page)) === KL.creditsLabel(2), `le solde affiché est à jour : « ${KL.creditsLabel(2)} » (${await soldeAffiche(page)})`);
+      await page.waitForTimeout(500);
+      await capture(page, '7-fin-de-partie', '[data-testid="borne-quiz"]');
+      if (await louerBouton.count()) {
+        await appui(page, louerBouton.first());
+        await confirmationPuisAnnuler(page, 'A');
+      }
+      dit(sql(`select count(*) from rentals where user_id = ${A.id} and film_id = ${L} and is_active = 1`).trim() === '0', 'rien n\'est loué sans confirmation');
+
+      // ===== 8. Après la partie, solde remis à 0 : « Vous avez joué aujourd'hui. Revenez demain. » =====
+      sql(`update users set credits = 0 where id = ${A.id}`);
+      const fermee = QZ.helpQuizLine({ kind: 'ferme', reason: 'jour', gamesLeftThisWeek: restantes(1, true), expired: null, finished: null }, { credits: 0, cost: 1 });
+      const texte8 = await ouvrePanneau(page, TITRE_L, 'A, partie jouée', fermee.text);
+      dit(fermee.text === (restantes(1, true) === 0 ? 'Vous avez joué aujourd\'hui. Revenez lundi.' : 'Vous avez joué aujourd\'hui. Revenez demain.') && texte8.includes(fermee.text), `le panneau dit « ${fermee.text} »`);
+      dit((await panneau(page).locator('button', { hasText: /^(Jouer|Reprendre)$/ }).count()) === 0, 'ni « Jouer » ni « Reprendre »');
+      await capture(page, '8-deja-joue', '[data-testid="borne-aide-credits"]');
+
+      // ===== 10. « Mon compte » : la ligne du quiz, la question précédente et la partie de la veille =====
+      // La partie de la veille : deux questions closes, la troisième restée ouverte et périmée ; aucune autre partie.
+      remet(A.id);
+      sql(`update users set credits = 0 where id = ${A.id}`);
+      partieDHier(A.id, S, TITRE_S, ['faux', 'faux', null], D);
+      await entre(page);
+      await appui(page, page.locator('button', { hasText: /^Compte/ }).first());
+      await ligneCompte(page).waitFor({ timeout: 10000 }).catch(() => {});
+      const attendue10 = { question: QZ.expiredLine({ intro: `Vous avez regardé « ${TITRE_S} ».`, prompt: 'Qui a réalisé ce film\u00a0?', answer: 'Alice Martin' }), partie: QZ.finishedLine({ correct: 0, of: 4, reward: 0, credited: 0 }) };
+      const gauche10 = restantes(D.parisWeek(Date.now() - 86400000) === D.parisWeek(Date.now()) ? 1 : 0, false);
+      const ligne10 = QZ.accountQuizLine({ kind: 'quiz', game: null, open: null, gamesLeftThisWeek: gauche10, expired: null, finished: null }, 0);
+      const compte10 = await texteApres(page.locator('[class*="kSearchPane"]').last(), attendue10.partie);
+      await ligneCompte(page).scrollIntoViewIfNeeded().catch(() => {});
+      await page.waitForTimeout(500);
+      const ligneTexte = await ligneCompte(page).textContent().catch(() => '');
+      dit(ligneTexte.includes(ligne10.label) && ligneTexte.includes(ligne10.detail) && ligneTexte.includes('Jouer'), `la ligne du quiz de « Mon compte » : « ${ligne10.label} · ${ligne10.detail} » et « Jouer » (${ligneTexte.trim()})`);
+      const bodyTexte = await page.locator('body').textContent();
+      dit(bodyTexte.includes(attendue10.question.question) && bodyTexte.includes(attendue10.question.result), `la question précédente avec sa première ligne : « ${attendue10.question.question} » puis « ${attendue10.question.result} »`);
+      dit(bodyTexte.includes(attendue10.partie) && compte10.length >= 0, `la partie précédente : « ${attendue10.partie} »`);
+      dit(sql(`select (ended_at_ms is not null) || '|' || correct || '|' || credited from quiz_games where user_id = ${A.id}`).trim() === '1|0|0', 'en base : la partie de la veille est soldée par la première lecture (0 juste, 0 crédit)');
+      dit(sql(`select outcome from quiz_questions where user_id = ${A.id} and position = 3`).trim() === 'temps', 'en base : sa question 3 est close en « temps écoulé »');
+      dit(sql(`select credits from users where id = ${A.id}`).trim() === '0', 'en base : le solde reste à 0');
+      await capture(page, '10-mon-compte', '[data-testid="borne-quiz-ligne"]');
+
+      // ===== 12. « Fermer » depuis « Mon compte » pendant la première lecture : aucune partie créée =====
+      const avant12 = sql(`select count(*) from quiz_games where user_id = ${A.id}`).trim();
+      const lente = async (route) => {
+        if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 2500));
+        await route.continue().catch(() => {});
+      };
+      await page.route('**/api/me/quiz', lente);
+      await appui(page, ligneCompte(page).locator('button', { hasText: exact('Jouer') }).first());
+      const instant12 = ecranQuiz(page).getByText('Un instant…');
+      await instant12.waitFor({ timeout: 5000 }).catch(() => {});
+      dit((await instant12.count()) === 1, '« Jouer » de « Mon compte » : l\'écran du quiz dit « Un instant… » pendant la première lecture');
+      await capture(page, '12-un-instant', '[data-testid="borne-quiz"]');
+      await appui(page, ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.fermer) }).first());
+      await page.waitForTimeout(4500); // la lecture retenue arrive, puis plus rien ne doit se passer
+      await page.unroute('**/api/me/quiz', lente);
+      dit((await ecranQuiz(page).count()) === 0 && (await ligneCompte(page).count()) === 1, '« Fermer » pendant la lecture ramène à « Mon compte »');
+      dit(sql(`select count(*) from quiz_games where user_id = ${A.id}`).trim() === avant12, `en base : aucune partie créée (${avant12} partie avant, ${sql(`select count(*) from quiz_games where user_id = ${A.id}`).trim()} après)`);
+      dit(sql(`select count(*) from quiz_questions where user_id = ${A.id} and outcome is null`).trim() === '0', 'en base : aucune question posée dans le dos du visiteur');
+
+      // ===== 10b. La partie de la veille qui PAIE, sans question ouverte : le solde de « Mon compte » =====
+      remet(A.id);
+      sql(`update users set credits = 0 where id = ${A.id}`);
+      partieDHier(A.id, S, TITRE_S, ['juste', 'faux'], D);
+      await entre(page);
+      await appui(page, page.locator('button', { hasText: /^Compte/ }).first());
+      const partie10b = QZ.finishedLine({ correct: 1, of: 4, reward: 1, credited: 1 });
+      const compte10b = await texteApres(page.locator('body'), partie10b);
+      await page.waitForTimeout(1500);
+      dit(compte10b.includes(partie10b), `la partie précédente qui paie : « ${partie10b} »`);
+      const soldeBase = sql(`select credits from users where id = ${A.id}`).trim();
+      const soldeCompte = (await page.locator('[class*="kAccountCredits"]').first().textContent().catch(() => '?')).trim();
+      const soldeNav = await soldeAffiche(page);
+      const note10b = `10b : en base ${soldeBase} crédit ; « Mon compte » affiche « ${soldeCompte} » (barre « ${soldeNav} ») (relevé 1,5 s après l'apparition de la note)`;
+      journal.push(note10b);
+      console.log(note10b);
+      dit(soldeBase === '1', 'en base : la partie a payé 1 crédit (une ligne `quiz` au registre)');
+      await capture(page, '10b-mon-compte-partie-payee', '[class*="kQuizNote"]');
+      sql(`update users set credits = 0 where id = ${A.id}`);
+
+      // ===== 13. (téléphone) « Fermer » pendant « Un instant… » devant une question lente : aucun essai perdu sans le voir =====
+      if (tel) {
+        remet(A.id);
+        sql(`update users set credits = 0 where id = ${A.id}`);
+        await ouvrePanneau(page, TITRE_L, 'A, scène 13', QZ.QUIZ_NAME);
+        const jouer13 = panneau(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.jouer) }).first();
+        const fin13 = Date.now() + 5000;
+        while ((await jouer13.getAttribute('aria-busy').catch(() => null)) !== 'false' && Date.now() < fin13) await page.waitForTimeout(100);
+        // La question tarde (TMDB lent, réseau) : la demande est retenue 2,5 s avant de partir au serveur.
+        const lentePost = async (route) => {
+          if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 2500));
+          await route.continue().catch(() => {});
+        };
+        await page.route('**/api/me/quiz', lentePost);
+        await appui(page, jouer13);
+        const instant = ecranQuiz(page).getByText('Un instant…');
+        await instant.waitFor({ timeout: 5000 }).catch(() => {});
+        dit((await instant.count()) === 1, '« Jouer » : l\'écran du quiz dit « Un instant… » pendant que la question arrive');
+        await appui(page, ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.fermer) }).first());
+        await page.waitForTimeout(300);
+        dit((await ecranQuiz(page).count()) === 0 && (await panneau(page).isVisible()), '« Fermer » pendant le chargement ramène au panneau');
+        // La demande arrive quand même au serveur : la question est posée (la partie compte), ouverte.
+        let posee = '';
+        const finPose = Date.now() + 10000;
+        while (!posee && Date.now() < finPose) {
+          await page.waitForTimeout(250);
+          posee = sql(`select id || '|' || deadline_ms from quiz_questions where user_id = ${A.id} and outcome is null`).trim();
+        }
+        await page.unroute('**/api/me/quiz', lentePost);
+        dit(posee !== '', `en base : la question demandée avant « Fermer » est posée et ouverte (${posee.split('|')[0] || 'aucune'})`);
+        if (posee) {
+          const Q13 = ouverte(A.id);
+          const echeance = Number(posee.split('|')[1]);
+          const reponse13 = Q13.choices[Q13.answer];
+          // Avant la correction, la question arrivait hors écran et sa minuterie y répondait « temps écoulé » au bout de 20 s.
+          const attente = echeance + 1500 - Date.now();
+          if (attente > 0) await page.waitForTimeout(attente);
+          dit(sql(`select coalesce(outcome, 'ouverte') from quiz_questions where id = ${Q13.id}`).trim() === 'ouverte', 'passé ses 20 s, personne n\'a répondu à la place du visiteur : la question est toujours ouverte');
+          // « Jouer » relit l'état : la question revient (à 0 s, close aussitôt en « temps écoulé »), ou son résultat périmé.
+          await appui(page, jouer13);
+          await ecranQuiz(page).waitFor({ timeout: 10000 }).catch(() => {});
+          const temps13 = QZ.answerLine({ outcome: 'temps', answer: reponse13 });
+          const texte13 = await texteApres(ecranQuiz(page), temps13);
+          dit(texte13.includes(Q13.prompt) && texte13.includes(temps13), `au « Jouer » suivant, la même question revient avec son résultat : « ${Q13.prompt} » puis « ${temps13} »`);
+          dit(sql(`select outcome from quiz_questions where id = ${Q13.id}`).trim() === 'temps', 'en base : close en « temps écoulé », sous les yeux du visiteur');
+          await capture(page, '13-temps-ecoule-sous-les-yeux', '[data-testid="borne-quiz"]');
+        }
+      }
+      dit(page.erreurs.length === 0, `aucune erreur de page côté A (${appareil})${page.erreurs.length ? ' : ' + page.erreurs.join(' | ') : ''}`);
+      await ctx.close();
+      remet(A.id);
+
+      // ===== 9. B, sans film vu ni critiqué : le coup de pouce de Michel, puis la location qui suit =====
+      const b = await contexte(browser, appareil, SESSION_B);
+      sql(`update users set credits = 0 where id = ${B.id}`);
+      const texte9 = await ouvrePanneau(b.page, TITRE_L, 'B', QZ.STARTER_SIGNATURE);
+      const cadeau = panneau(b.page).locator('[data-testid="borne-coup-de-pouce"]');
+      dit((await cadeau.count()) === 1, `le coup de pouce est proposé (« ${QZ.STARTER_BUTTON} »)`);
+      dit((await panneau(b.page).getByText(`« ${QZ.STARTER_TEXT} »`, { exact: true }).count()) === 1, `le texte de Michel, mot pour mot : « ${QZ.STARTER_TEXT} »`);
+      dit((await panneau(b.page).getByText(QZ.STARTER_SIGNATURE, { exact: true }).count()) === 1 && texte9.includes(QZ.STARTER_SIGNATURE), `signé « ${QZ.STARTER_SIGNATURE} »`);
+      dit((await panneau(b.page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.jouer) }).count()) === 0, 'pas de « Jouer » à la place');
+      await capture(b.page, '9-coup-de-pouce', '[data-testid="borne-aide-credits"]');
+      if (await cadeau.count()) await appui(b.page, cadeau.first());
+      await confirmationPuisAnnuler(b.page, 'B');
+      dit(sql(`select credits from users where id = ${B.id}`).trim() === '2', 'en base : solde 2');
+      dit(sql(`select count(*) || '|' || coalesce(sum(amount), 0) from credit_gifts where user_id = ${B.id} and source = 'debutant'`).trim() === '1|2', 'en base : une ligne `debutant` de 2 crédits au registre');
+
+      // ===== 11. Remis à zéro : plus de cadeau, rien à offrir =====
+      sql(`update users set credits = 0 where id = ${B.id}`);
+      const rien = QZ.helpQuizLine({ kind: 'ferme', reason: 'aucun-film', gamesLeftThisWeek: 0, expired: null, finished: null }, { credits: 0, cost: 1 });
+      const texte11 = await ouvrePanneau(b.page, TITRE_L, 'B, de nouveau à zéro', rien.text);
+      await b.page.waitForTimeout(1000);
+      dit(texte11.includes(rien.text), `le panneau dit « ${rien.text} »`);
+      dit((await panneau(b.page).locator('[data-testid="borne-coup-de-pouce"]').count()) === 0 && !texte11.includes(QZ.STARTER_TEXT), 'plus de cadeau dans le panneau');
+      await capture(b.page, '11-rien-a-offrir', '[data-testid="borne-aide-credits"]');
+      if (tel) {
+        const [sEtat, etat] = await api(b.page, 'GET', '/api/me/quiz');
+        dit(sEtat === 200 && etat?.kind === 'ferme' && etat?.reason === 'aucun-film', `l'état du quiz : fermé, aucun film (${etat?.kind}, ${etat?.reason})`);
+        const [sDeux] = await api(b.page, 'POST', '/api/me/quiz/coup-de-pouce');
+        dit(sDeux === 409, `un second coup de pouce est refusé (${sDeux})`);
+        dit(sql(`select credits from users where id = ${B.id}`).trim() === '0', 'en base : le solde reste à 0');
+      }
+      dit(b.page.erreurs.length === 0, `aucune erreur de page côté B (${appareil})${b.page.erreurs.length ? ' : ' + b.page.erreurs.join(' | ') : ''}`);
+      await b.ctx.close();
+      remet(B.id);
+    }
   } finally {
+    appareilCourant = 'ménage';
     await browser.close().catch(() => {});
-    // ----- Ménage : questions et dons des comptes de test, la location insérée, les soldes d'avant -----
+    // ----- Ménage : questions, parties et dons des comptes de test, la location insérée, les soldes d'avant -----
     const etapes = comptes.length ? [
       `delete from quiz_questions where user_id in (${ids()})`,
+      `delete from quiz_games where user_id in (${ids()})`,
       `delete from credit_gifts where user_id in (${ids()})`,
       ...comptes.map((c) => `update users set credits = ${Number(c.soldeAvant) || 0} where id = ${c.id}`),
     ] : [];
     if (locationS) etapes.push(`delete from rentals where id = ${locationS}`);
     for (const e of etapes) { try { sql(e); } catch (err) { console.error(`ménage : ${e} → ${err.message}`); ko += 1; } }
-    const reste = sql(`select (select count(*) from quiz_questions where user_id in (${ids()})) + (select count(*) from credit_gifts where user_id in (${ids()})) + (select count(*) from rentals where id = ${locationS || 0})`).trim();
+    const reste = sql(`select (select count(*) from quiz_questions where user_id in (${ids()})) + (select count(*) from quiz_games where user_id in (${ids()})) + (select count(*) from credit_gifts where user_id in (${ids()})) + (select count(*) from rentals where id = ${locationS || 0})`).trim();
     const propre = reste === '0';
     console.log(`Ménage : ${propre ? 'fait' : `INCOMPLET (${reste} ligne(s))`} ; comptes ${comptes.map((c) => c.compte).join(', ') || '?'}`);
     if (!propre) ko += 1;
+    try { fs.writeFileSync(path.join(OUT, 'mesures.txt'), journal.join('\n') + '\n'); } catch { /* dossier absent : pas de mesures */ }
   }
   console.log(`${ok} OK, ${ko} échec(s)`);
   process.exit(ko ? 1 : 0);
+
+  function progressTexte(n) { return `question ${n} sur 4`; }
 })().catch((e) => { console.error(e); process.exit(1); });
