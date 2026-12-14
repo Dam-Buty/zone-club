@@ -1,21 +1,24 @@
 import { db } from './db';
-import { parisDay } from '../src/utils/server-date';
+import { parisDay, parisWeek, parisWeekday } from '../src/utils/server-date';
 import { STARTER_GIFT, giftRoomToday, grantGift, grantStarterGift, hasStarterGift } from './credit-gifts';
+import { QUIZ_GAME_QUESTIONS, QUIZ_WEEKLY_GAMES, gameReward, playableGamesLeft } from './quiz-rules';
 import { QUIZ_KINDS, composeQuestion, normalizeChoice, randomCrop } from './quiz-compose';
 import type { ComposedQuestion, QuizFilm, QuizKind, QuizPools, RelCrop } from './quiz-compose';
 import { getMovieBackdrops } from './tmdb';
 import { getTmdbImageBytes } from './tmdb-image';
 import { cropDetail } from './quiz-image';
 
-// Le Hess Quizz et le coup de pouce du débutant (spec 2026-12-11-borne-quiz-credits, §§ 5.1, 7, 8), sur la base.
+// Le Hess Quizz et le coup de pouce du débutant (spec 2026-12-11-borne-quiz-credits, §§ 7, 8 et 14), sur la base.
 //
-// Le quiz ne s'ouvre qu'à zéro crédit ; une bonne réponse rapporte 1 crédit, dans la limite du plafond commun de
-// `lib/credit-gifts.ts` ; 3 questions par jour civil de Paris, comptées dès qu'elles sont posées ; 20 s pour répondre,
-// plus 5 s de marge réseau. Une seule question ouverte par visiteur (index unique partiel de `quiz_questions`) : en
-// redemander une rend la même. La bonne réponse et l'image ne quittent jamais le serveur avant la réponse :
-// `QuizQuestionView` n'en porte ni l'indice ni le chemin.
+// Le quiz se joue en parties de 4 questions (`quiz_games`), payées à la fin selon le barème de `lib/quiz-rules.ts`
+// (4 justes → 3 crédits, 3 → 2, 2 → 1, 1 → 1, 0 → 0), dans la limite du plafond commun de `lib/credit-gifts.ts` compté
+// au jour de la partie, avec une ligne de registre par partie. Une partie ne commence qu'à zéro crédit (vérifié au
+// début seulement), une par jour de Paris et trois par semaine de Paris, comptée dès sa première question. 20 s par
+// question, plus 5 s de marge réseau. Une seule partie et une seule question ouvertes par visiteur (index uniques
+// partiels) : en redemander une rend la même. La bonne réponse et l'image ne quittent jamais le serveur avant la
+// réponse : `QuizQuestionView` n'en porte ni l'indice ni le chemin.
 
-export const QUIZ_DAILY_QUESTIONS = 3;
+export { QUIZ_GAME_QUESTIONS, QUIZ_WEEKLY_GAMES };
 export const QUIZ_ANSWER_MS = 20_000;
 export const QUIZ_GRACE_MS = 5_000;
 
@@ -33,15 +36,22 @@ export type QuizQuestionView = {
   choices: string[];
   secondsLeft: number;
   hasImage: boolean;
+  /** Le rang de la question dans sa partie (1 à `of`). */
+  position: number;
+  of: number;
 };
 
-export type QuizExpired = { prompt: string; answer: string };
+export type QuizExpired = { intro: string | null; prompt: string; answer: string };
+
+export type QuizGameOutcome = { correct: number; of: number; reward: number; credited: number };
+
+export type QuizGameProgress = { id: number; asked: number; correct: number; of: number };
 
 export type QuizStatus = (
-  | { kind: 'quiz'; questionsLeft: number; open: QuizQuestionView | null }
+  | { kind: 'quiz'; game: QuizGameProgress | null; open: QuizQuestionView | null }
   | { kind: 'coup-de-pouce'; amount: number }
-  | { kind: 'ferme'; reason: 'credits' | 'plafond' | 'questions' | 'aucun-film' }
-) & { expired: QuizExpired | null };
+  | { kind: 'ferme'; reason: 'credits' | 'jour' | 'semaine' | 'plafond' | 'aucun-film' }
+) & { gamesLeftThisWeek: number; expired: QuizExpired | null; finished: QuizGameOutcome | null };
 
 export type QuizOutcome = 'juste' | 'faux' | 'temps';
 
@@ -50,7 +60,12 @@ export type QuizAnswerResult = {
   answerIndex: number;
   answer: string;
   chosenIndex: number | null;
-  credited: number;
+  position: number;
+  of: number;
+  /** Les bonnes réponses de la partie jusqu'à cette question comprise. */
+  correctSoFar: number;
+  /** Le résultat de la partie, une fois soldée ; null tant qu'elle se joue. */
+  done: QuizGameOutcome | null;
   newBalance: number;
   next: QuizStatus;
 };
@@ -95,6 +110,21 @@ type QuestionRow = {
   chosen_index: number | null;
   outcome: QuizOutcome | null;
   credited: number;
+  // NULL seulement pour une question isolée de la première version, close par la migration (lib/db.ts).
+  game_id: number | null;
+  position: number | null;
+};
+
+type GameRow = {
+  id: number;
+  user_id: number;
+  day: string;
+  week: string;
+  started_at_ms: number;
+  ended_at_ms: number | null;
+  correct: number | null;
+  reward: number | null;
+  credited: number;
 };
 
 type FilmRow = {
@@ -132,11 +162,24 @@ function quizFilms(userId: number): FilmRow[] {
 const openRow = (userId: number): QuestionRow | undefined =>
   db.prepare('SELECT * FROM quiz_questions WHERE user_id = ? AND outcome IS NULL').get(userId) as QuestionRow | undefined;
 
-const questionsAskedToday = (userId: number, nowMs: number): number =>
-  (db.prepare('SELECT COUNT(*) AS c FROM quiz_questions WHERE user_id = ? AND day = ?')
-    .get(userId, parisDay(nowMs)) as { c: number }).c;
+const openGame = (userId: number): GameRow | undefined =>
+  db.prepare('SELECT * FROM quiz_games WHERE user_id = ? AND ended_at_ms IS NULL').get(userId) as GameRow | undefined;
 
-const choicesOf = (row: QuestionRow): string[] => JSON.parse(row.choices) as string[];
+const gameById = (gameId: number): GameRow =>
+  db.prepare('SELECT * FROM quiz_games WHERE id = ?').get(gameId) as GameRow;
+
+function progressOf(game: GameRow): QuizGameProgress {
+  const row = db.prepare(
+    "SELECT COUNT(*) AS asked, COALESCE(SUM(outcome = 'juste'), 0) AS correct FROM quiz_questions WHERE game_id = ?",
+  ).get(game.id) as { asked: number; correct: number };
+  return { id: game.id, asked: row.asked, correct: row.correct, of: QUIZ_GAME_QUESTIONS };
+}
+
+/** Le résultat d'une partie soldée (ses colonnes sont écrites ensemble par `settleGame`). */
+const outcomeOf = (game: GameRow): QuizGameOutcome =>
+  ({ correct: game.correct ?? 0, of: QUIZ_GAME_QUESTIONS, reward: game.reward ?? 0, credited: game.credited });
+
+const choicesOf = (row: Pick<QuestionRow, 'choices'>): string[] => JSON.parse(row.choices) as string[];
 
 /** Ce que reçoit le téléphone : ni l'indice de la bonne réponse, ni le chemin de l'image. */
 function viewOf(row: QuestionRow, nowMs: number): QuizQuestionView {
@@ -149,6 +192,8 @@ function viewOf(row: QuestionRow, nowMs: number): QuizQuestionView {
     choices: choicesOf(row),
     secondsLeft,
     hasImage: row.image_path !== null,
+    position: row.position ?? 0, // une question ouverte appartient toujours à une partie (voir `QuestionRow`)
+    of: QUIZ_GAME_QUESTIONS,
   };
 }
 
@@ -159,24 +204,38 @@ function closeExpired(userId: number, nowMs: number): QuizExpired | null {
   const open = openRow(userId);
   if (!open || nowMs <= open.deadline_ms + QUIZ_GRACE_MS) return null;
   db.prepare("UPDATE quiz_questions SET outcome = 'temps' WHERE id = ? AND outcome IS NULL").run(open.id);
-  return { prompt: open.prompt, answer: choicesOf(open)[open.answer_index] };
+  return { intro: open.intro, prompt: open.prompt, answer: choicesOf(open)[open.answer_index] };
 }
 
+// L'ordre de la spec (§ 14.4) : une partie commencée se joue jusqu'au bout quel que soit le solde ; une nouvelle ne
+// commence qu'à zéro crédit, avec un film interrogeable, sans partie aujourd'hui ni trois cette semaine, et sous le
+// plafond. `gamesLeftThisWeek` compte la partie en cours comme déjà jouée.
 const statusTx = db.transaction((userId: number, nowMs: number): QuizStatus => {
   const expired = closeExpired(userId, nowMs);
-  const open = openRow(userId);
-  const questionsLeft = () => Math.max(0, QUIZ_DAILY_QUESTIONS - questionsAskedToday(userId, nowMs));
-  // Une question posée légitimement reste à jouer, quel que soit le solde depuis (spec § 7.6).
-  if (open) return { kind: 'quiz', questionsLeft: questionsLeft(), open: viewOf(open, nowMs), expired };
-  if (balanceOf(userId) > 0) return { kind: 'ferme', reason: 'credits', expired };
+  const startedThisWeek = (db.prepare('SELECT COUNT(*) AS c FROM quiz_games WHERE user_id = ? AND week = ?')
+    .get(userId, parisWeek(nowMs)) as { c: number }).c;
+  const playedToday = db.prepare('SELECT 1 FROM quiz_games WHERE user_id = ? AND day = ?')
+    .get(userId, parisDay(nowMs)) !== undefined;
+  const common = {
+    gamesLeftThisWeek: playableGamesLeft({ startedThisWeek, playedToday, weekday: parisWeekday(nowMs) }),
+    expired,
+    finished: null,
+  };
+  const game = openGame(userId);
+  if (game) {
+    const open = openRow(userId);
+    return { kind: 'quiz', game: progressOf(game), open: open ? viewOf(open, nowMs) : null, ...common };
+  }
+  if (balanceOf(userId) > 0) return { kind: 'ferme', reason: 'credits', ...common };
   if (quizFilmIds(userId).length === 0) {
     return hasStarterGift(userId)
-      ? { kind: 'ferme', reason: 'aucun-film', expired }
-      : { kind: 'coup-de-pouce', amount: STARTER_GIFT, expired };
+      ? { kind: 'ferme', reason: 'aucun-film', ...common }
+      : { kind: 'coup-de-pouce', amount: STARTER_GIFT, ...common };
   }
-  if (giftRoomToday(userId, nowMs) === 0) return { kind: 'ferme', reason: 'plafond', expired };
-  if (questionsLeft() === 0) return { kind: 'ferme', reason: 'questions', expired };
-  return { kind: 'quiz', questionsLeft: questionsLeft(), open: null, expired };
+  if (playedToday) return { kind: 'ferme', reason: 'jour', ...common };
+  if (startedThisWeek >= QUIZ_WEEKLY_GAMES) return { kind: 'ferme', reason: 'semaine', ...common };
+  if (giftRoomToday(userId, nowMs) === 0) return { kind: 'ferme', reason: 'plafond', ...common };
+  return { kind: 'quiz', game: null, open: null, ...common };
 });
 
 /** L'état du quiz pour ce visiteur, après avoir clos sa question périmée (rendue dans `expired`). */
@@ -290,12 +349,18 @@ async function tmdbImageDetail(imagePath: string, crop: RelCrop): Promise<void> 
 
 type Draft = { film: FilmRow; question: ComposedQuestion; crop: RelCrop | null };
 
-// Le film est tiré parmi les films interrogeables, sauf celui de la question précédente, gardé en dernier recours (il
-// passe s'il est le seul, ou si aucun autre ne donne de question). Pour chaque film, les sortes sont essayées dans un
-// ordre tiré ; l'image n'est demandée à TMDB que si sa sorte est essayée, une fois par film, et son détail est préparé
-// avant de garder la question : en cas d'échec, une autre sorte est essayée.
+type PosedRow = Pick<QuestionRow, 'film_id' | 'kind' | 'choices' | 'answer_index'>;
+
+// Le tirage dans une partie (spec § 14.4). Passe 1 : les films pas encore interrogés dans la partie d'abord, puis les
+// autres, chacun avec les seules sortes pas encore posées sur lui ; films et sortes dans un ordre tiré. Passe 2, si la
+// passe 1 ne donne rien (un seul film aux données pauvres) : tous les films, sortes déjà posées comprises, plutôt que
+// de bloquer la partie. Une question sur un rôle n'en prend pas un déjà interrogé dans la partie (`avoid`) : « Qui joue
+// Jim ? » puis « Quel personnage joue Paul Reiser ? » donnerait la réponse. L'image n'est demandée à TMDB qu'une fois
+// par film, et seulement si sa sorte est essayée ; son détail est préparé avant de garder la question : en cas
+// d'échec, une autre sorte est essayée.
 async function draftQuestion(
   userId: number,
+  gameId: number | null,
   nowMs: number,
   rand: () => number,
   kinds: readonly QuizKind[],
@@ -303,32 +368,34 @@ async function draftQuestion(
   imageDetail: (imagePath: string, crop: RelCrop) => Promise<unknown>,
 ): Promise<Draft | null> {
   const films = quizFilms(userId);
-  const last = (db.prepare('SELECT film_id FROM quiz_questions WHERE user_id = ? ORDER BY id DESC LIMIT 1')
-    .get(userId) as { film_id: number } | undefined)?.film_id;
-  const order = [...shuffled(films.filter((f) => f.id !== last), rand), ...films.filter((f) => f.id === last)];
+  const posed = gameId === null
+    ? []
+    : db.prepare('SELECT film_id, kind, choices, answer_index FROM quiz_questions WHERE game_id = ?').all(gameId) as PosedRow[];
+  const avoid = posed
+    .filter((q) => q.kind === 'personnage' || q.kind === 'acteur')
+    .map((q) => choicesOf(q)[q.answer_index]);
   const currentYear = Number(parisDay(nowMs).slice(0, 4));
-  for (const row of order) {
+  const backdrops = new Map<number, string | null>();
+
+  const draftFor = async (row: FilmRow, filmKinds: readonly QuizKind[]): Promise<Draft | null> => {
     const film = toQuizFilm(row);
     const pools = poolsFor(row, films, rand);
-    let backdrop: string | null | undefined;
-    for (const kind of shuffled(kinds, rand)) {
+    for (const kind of filmKinds) {
+      let backdrop: string | null = null;
       if (kind === 'image') {
-        if (backdrop === undefined) {
+        if (!backdrops.has(row.id)) {
+          let path: string | null;
           try {
-            backdrop = await backdropOf(row.tmdb_id);
+            path = await backdropOf(row.tmdb_id);
           } catch {
-            backdrop = null;
+            path = null;
           }
+          backdrops.set(row.id, path);
         }
+        backdrop = backdrops.get(row.id) ?? null;
         if (!backdrop) continue;
       }
-      const question = composeQuestion(
-        { ...film, backdropPath: kind === 'image' ? backdrop ?? null : null },
-        kind,
-        pools,
-        rand,
-        currentYear,
-      );
+      const question = composeQuestion({ ...film, backdropPath: backdrop }, kind, pools, rand, currentYear, avoid);
       if (!question) continue;
       if (!question.imagePath) return { film: row, question, crop: null };
       const crop = randomCrop(rand);
@@ -337,56 +404,78 @@ async function draftQuestion(
       } catch (e) {
         // Ni le visiteur ni le film : seulement la cause (TMDB, sharp), pour qu'une panne se voie au journal.
         console.warn(`[Hess Quizz] image écartée, question d'une autre sorte : ${e instanceof Error ? e.message : String(e)}`);
-        backdrop = null;
+        backdrops.set(row.id, null);
         continue;
       }
       return { film: row, question, crop };
     }
+    return null;
+  };
+
+  const askedFilms = new Set(posed.map((q) => q.film_id));
+  const firstPass = [
+    ...shuffled(films.filter((f) => !askedFilms.has(f.id)), rand),
+    ...shuffled(films.filter((f) => askedFilms.has(f.id)), rand),
+  ];
+  for (const row of firstPass) {
+    const done = new Set(posed.filter((q) => q.film_id === row.id).map((q) => q.kind));
+    const draft = await draftFor(row, shuffled(kinds.filter((k) => !done.has(k)), rand));
+    if (draft) return draft;
+  }
+  // Sans question posée, la passe 1 a déjà tout essayé.
+  if (posed.length === 0) return null;
+  for (const row of shuffled(films, rand)) {
+    const draft = await draftFor(row, shuffled(kinds, rand));
+    if (draft) return draft;
   }
   return null;
 }
 
-const isOpenQuestionConflict = (e: unknown): boolean =>
+const isUniqueConflict = (e: unknown): boolean =>
   (e as { code?: unknown } | null)?.code === 'SQLITE_CONSTRAINT_UNIQUE';
 
+const notOpen = () => new QuizError('closed', "Le Hess Quizz n'est pas ouvert pour le moment.");
+
 // L'écriture, revérifiée dans sa transaction : pendant l'attente de TMDB, une autre demande du même visiteur a pu poser
-// sa question, ou son solde a pu changer. L'index unique partiel garde le cas d'un autre processus.
+// sa question, ou l'état a pu changer. Sans partie ouverte, la partie naît ici avec sa première question : elle n'est
+// jamais comptée sans question.
 const insertTx = db.transaction((userId: number, nowMs: number, draft: Draft): QuizQuestionView => {
   const status = quizStatus(userId, nowMs);
-  if (status.kind === 'quiz' && status.open) return status.open;
-  if (status.kind !== 'quiz') throw new QuizError('closed', "Le Hess Quizz n'est pas ouvert pour le moment.");
+  if (status.kind !== 'quiz') throw notOpen();
+  if (status.open) return status.open;
+  // Une partie a au plus 4 questions : la 4ᵉ posée, il n'y a plus de suivante.
+  if (status.game && status.game.asked >= QUIZ_GAME_QUESTIONS) throw notOpen();
+  const gameId = status.game?.id ?? Number(db.prepare(
+    'INSERT INTO quiz_games (user_id, day, week, started_at_ms) VALUES (?, ?, ?, ?)',
+  ).run(userId, parisDay(nowMs), parisWeek(nowMs), nowMs).lastInsertRowid);
   const { film, question, crop } = draft;
-  let id: number;
-  try {
-    id = Number(db.prepare(
-      `INSERT INTO quiz_questions
-         (user_id, film_id, kind, prompt, intro, choices, answer_index, image_path, crop, day, asked_at_ms, deadline_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      userId,
-      film.id,
-      question.kind,
-      question.prompt,
-      question.kind === 'image' ? null : `Vous avez regardé « ${film.title} ».`,
-      JSON.stringify(question.choices),
-      question.answerIndex,
-      question.imagePath,
-      crop ? JSON.stringify(crop) : null,
-      parisDay(nowMs),
-      nowMs,
-      nowMs + QUIZ_ANSWER_MS,
-    ).lastInsertRowid);
-  } catch (e) {
-    const open = isOpenQuestionConflict(e) ? openRow(userId) : undefined;
-    if (open) return viewOf(open, nowMs);
-    throw e;
-  }
+  const id = Number(db.prepare(
+    `INSERT INTO quiz_questions (user_id, film_id, kind, prompt, intro, choices, answer_index, image_path, crop, day,
+       asked_at_ms, deadline_ms, game_id, position)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    userId,
+    film.id,
+    question.kind,
+    question.prompt,
+    question.kind === 'image' ? null : `Vous avez regardé « ${film.title} ».`,
+    JSON.stringify(question.choices),
+    question.answerIndex,
+    question.imagePath,
+    crop ? JSON.stringify(crop) : null,
+    parisDay(nowMs),
+    nowMs,
+    nowMs + QUIZ_ANSWER_MS,
+    gameId,
+    (status.game?.asked ?? 0) + 1,
+  ).lastInsertRowid);
   return viewOf(db.prepare('SELECT * FROM quiz_questions WHERE id = ?').get(id) as QuestionRow, nowMs);
 });
 
 /**
- * Pose une question, ou rend celle qui est ouverte. Refus `closed` si le quiz n'est pas ouvert (seuil, plafond,
- * questions du jour, aucun film) ou si aucun film du visiteur ne donne de question.
+ * Pose la question suivante de la partie (et ouvre la partie à la première), ou rend celle qui est ouverte. Refus
+ * `closed` si le quiz n'est pas ouvert (seuil, partie du jour, parties de la semaine, plafond, aucun film) ou si aucun
+ * film du visiteur ne donne de question.
  */
 export async function askQuestion(userId: number, nowMs: number, deps: AskDeps = {}): Promise<QuizQuestionView> {
   const rand = deps.rand ?? Math.random;
@@ -396,19 +485,43 @@ export async function askQuestion(userId: number, nowMs: number, deps: AskDeps =
   const clock = deps.clock ?? Date.now;
   const startedAt = clock();
   const before = quizStatus(userId, nowMs);
-  if (before.kind === 'quiz' && before.open) return before.open;
-  if (before.kind !== 'quiz') throw new QuizError('closed', "Le Hess Quizz n'est pas ouvert pour le moment.");
-  const draft = await draftQuestion(userId, nowMs, rand, kinds, backdropOf, imageDetail);
+  if (before.kind !== 'quiz') throw notOpen();
+  if (before.open) return before.open;
+  if (before.game && before.game.asked >= QUIZ_GAME_QUESTIONS) throw notOpen();
+  const draft = await draftQuestion(userId, before.game?.id ?? null, nowMs, rand, kinds, backdropOf, imageDetail);
   if (!draft) throw new QuizError('closed', "Aucune question n'est possible pour le moment.");
   // Les 20 s partent de l'écriture, après l'attente de TMDB : c'est à peu près quand la borne reçoit la question et
   // lance son compte à rebours ; l'échéance et les secondes envoyées en tiennent compte.
-  return insertTx(userId, nowMs + Math.max(0, clock() - startedAt), draft);
+  const at = nowMs + Math.max(0, clock() - startedAt);
+  try {
+    return insertTx(userId, at, draft);
+  } catch (e) {
+    // Un autre processus a ouvert la partie ou posé la question entre-temps : les index uniques partiels ont refusé
+    // l'écriture, annulée en entier par la transaction ; on rend la question ouverte.
+    const open = isUniqueConflict(e) ? openRow(userId) : undefined;
+    if (open) return viewOf(open, at);
+    throw e;
+  }
 }
 
 // --- Répondre --------------------------------------------------------------------------------------------------------
 
-// La réponse, le crédit et le registre dans une même transaction (spec § 7.6). Une question déjà close rend son
-// résultat enregistré, sans nouveau crédit : un double appui ou un nouvel essai après une panne réseau est sans effet.
+// Le gain d'une partie, une fois : bonnes réponses, barème, puis le don au registre (une ligne par partie), compté dans
+// le plafond du jour où la partie a commencé (`started_at_ms`), même soldée plus tard. Rien si elle l'est déjà.
+function settleGame(gameId: number, nowMs: number): void {
+  const game = gameById(gameId);
+  if (game.ended_at_ms !== null) return;
+  const correct = (db.prepare("SELECT COUNT(*) AS c FROM quiz_questions WHERE game_id = ? AND outcome = 'juste'")
+    .get(gameId) as { c: number }).c;
+  const reward = gameReward(correct);
+  const credited = reward > 0 ? grantGift(game.user_id, 'quiz', reward, game.started_at_ms).given : 0;
+  db.prepare('UPDATE quiz_games SET ended_at_ms = ?, correct = ?, reward = ?, credited = ? WHERE id = ? AND ended_at_ms IS NULL')
+    .run(nowMs, correct, reward, credited, gameId);
+}
+
+// La réponse, et à la 4ᵉ le solde de la partie, dans une même transaction (spec § 14.4). Aucune question n'est créditée
+// seule. Une question déjà close rend son résultat enregistré, `done` compris, sans nouveau gain : un double appui ou un
+// nouvel essai après une panne réseau est sans effet.
 const answerTx = db.transaction(
   (userId: number, questionId: number, chosenIndex: number | null, nowMs: number): QuizAnswerResult => {
     if (chosenIndex !== null && !(Number.isInteger(chosenIndex) && chosenIndex >= 0 && chosenIndex <= 3)) {
@@ -416,25 +529,32 @@ const answerTx = db.transaction(
     }
     const row = db.prepare('SELECT * FROM quiz_questions WHERE id = ? AND user_id = ?')
       .get(questionId, userId) as QuestionRow | undefined;
-    if (!row) throw new QuizError('not-found', 'Question introuvable.');
+    // Une question isolée de la première version n'a pas de partie : rien à en rendre.
+    if (!row || row.game_id === null || row.position === null) throw new QuizError('not-found', 'Question introuvable.');
+    const { game_id: gameId, position } = row;
     if (row.outcome === null) {
       const late = chosenIndex === null || nowMs > row.deadline_ms + QUIZ_GRACE_MS;
       const outcome: QuizOutcome = late ? 'temps' : chosenIndex === row.answer_index ? 'juste' : 'faux';
-      // Le seuil n'est pas revérifié ; le plafond du jour l'est, par le registre (`credited` = 0 s'il est atteint).
-      const credited = outcome === 'juste' ? grantGift(userId, 'quiz', 1, nowMs).given : 0;
-      db.prepare(
-        'UPDATE quiz_questions SET outcome = ?, chosen_index = ?, answered_at_ms = ?, credited = ? WHERE id = ?',
-      ).run(outcome, chosenIndex, nowMs, credited, row.id);
+      db.prepare('UPDATE quiz_questions SET outcome = ?, chosen_index = ?, answered_at_ms = ? WHERE id = ?')
+        .run(outcome, chosenIndex, nowMs, row.id);
       row.outcome = outcome;
       row.chosen_index = chosenIndex;
-      row.credited = credited;
+      if (position >= QUIZ_GAME_QUESTIONS) settleGame(gameId, nowMs);
     }
+    const game = gameById(gameId);
+    // Compté jusqu'à cette question : un double appui rend le même nombre, même si la suivante a été répondue depuis.
+    const correctSoFar = (db.prepare(
+      "SELECT COUNT(*) AS c FROM quiz_questions WHERE game_id = ? AND position <= ? AND outcome = 'juste'",
+    ).get(gameId, position) as { c: number }).c;
     return {
       outcome: row.outcome as QuizOutcome,
       answerIndex: row.answer_index,
       answer: choicesOf(row)[row.answer_index],
       chosenIndex: row.chosen_index,
-      credited: row.credited,
+      position,
+      of: QUIZ_GAME_QUESTIONS,
+      correctSoFar,
+      done: game.ended_at_ms === null ? null : outcomeOf(game),
       newBalance: balanceOf(userId),
       next: quizStatus(userId, nowMs),
     };
