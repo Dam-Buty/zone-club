@@ -245,6 +245,31 @@ test('PARTIE: une question sur un rôle ne donne pas la réponse d\'une précéd
   }
 });
 
+test('PARTIE: un film aux données pauvres repose une question plutôt que de bloquer la partie', async () => {
+  // Un seul rôle unique parmi les quatre premiers (Ripley ; TMDB répète parfois une ligne de distribution), ni
+  // réalisateur, ni année, ni image : seules les questions sur Ripley sont possibles. Dès la deuxième, `avoid` l'écarte
+  // dans les deux premières passes du tirage ; la dernière la repose (spec § 14.4).
+  const u = user(0);
+  watched(u, film({
+    aisle: 'maigre',
+    directors: [],
+    year: null,
+    actors: [
+      { name: 'Sigourney Weaver', character: 'Ripley' },
+      { name: 'Tom Skerritt', character: 'Garde' },
+      { name: 'Tom Skerritt', character: 'Garde' },
+      { name: 'Bill Paxton', character: 'Soldat' },
+      { name: 'Bill Paxton', character: 'Soldat' },
+      { name: 'Ian Holm', character: 'Pilote' },
+    ],
+  }), 100);
+  const results = [];
+  for (let i = 0; i < 4; i++) results.push(await turn(u, true, T0 + i * 10_000));
+  assert.deepEqual(results.map((r) => r.position), [1, 2, 3, 4]);
+  for (const r of results) assert.ok(['Sigourney Weaver', 'Ripley'].includes(r.answer), r.answer);
+  assert.deepEqual(results[3].done, { correct: 4, of: 4, reward: 3, credited: 3 });
+});
+
 test('PARTIE: une partie par jour', async () => {
   const u = player();
   await play(u, 0);

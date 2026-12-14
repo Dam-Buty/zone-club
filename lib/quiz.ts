@@ -353,11 +353,12 @@ type PosedRow = Pick<QuestionRow, 'film_id' | 'kind' | 'choices' | 'answer_index
 
 // Le tirage dans une partie (spec § 14.4). Passe 1 : les films pas encore interrogés dans la partie d'abord, puis les
 // autres, chacun avec les seules sortes pas encore posées sur lui ; films et sortes dans un ordre tiré. Passe 2, si la
-// passe 1 ne donne rien (un seul film aux données pauvres) : tous les films, sortes déjà posées comprises, plutôt que
-// de bloquer la partie. Une question sur un rôle n'en prend pas un déjà interrogé dans la partie (`avoid`) : « Qui joue
-// Jim ? » puis « Quel personnage joue Paul Reiser ? » donnerait la réponse. L'image n'est demandée à TMDB qu'une fois
-// par film, et seulement si sa sorte est essayée ; son détail est préparé avant de garder la question : en cas
-// d'échec, une autre sorte est essayée.
+// passe 1 ne donne rien (un seul film aux données pauvres) : tous les films, sortes déjà posées comprises. Dans ces
+// deux passes, une question sur un rôle n'en prend pas un déjà interrogé dans la partie (`avoid`) : « Qui joue Jim ? »
+// puis « Quel personnage joue Paul Reiser ? » donnerait la réponse. Passe 3, en dernier recours : la même sans `avoid`,
+// qui repose une question plutôt que de bloquer la partie. L'image n'est demandée à TMDB qu'une fois par film, et
+// seulement si sa sorte est essayée ; son détail est préparé avant de garder la question : en cas d'échec, une autre
+// sorte est essayée.
 async function draftQuestion(
   userId: number,
   gameId: number | null,
@@ -377,7 +378,11 @@ async function draftQuestion(
   const currentYear = Number(parisDay(nowMs).slice(0, 4));
   const backdrops = new Map<number, string | null>();
 
-  const draftFor = async (row: FilmRow, filmKinds: readonly QuizKind[]): Promise<Draft | null> => {
+  const draftFor = async (
+    row: FilmRow,
+    filmKinds: readonly QuizKind[],
+    avoidNow: readonly string[],
+  ): Promise<Draft | null> => {
     const film = toQuizFilm(row);
     const pools = poolsFor(row, films, rand);
     for (const kind of filmKinds) {
@@ -395,7 +400,7 @@ async function draftQuestion(
         backdrop = backdrops.get(row.id) ?? null;
         if (!backdrop) continue;
       }
-      const question = composeQuestion({ ...film, backdropPath: backdrop }, kind, pools, rand, currentYear, avoid);
+      const question = composeQuestion({ ...film, backdropPath: backdrop }, kind, pools, rand, currentYear, avoidNow);
       if (!question) continue;
       if (!question.imagePath) return { film: row, question, crop: null };
       const crop = randomCrop(rand);
@@ -419,16 +424,19 @@ async function draftQuestion(
   ];
   for (const row of firstPass) {
     const done = new Set(posed.filter((q) => q.film_id === row.id).map((q) => q.kind));
-    const draft = await draftFor(row, shuffled(kinds.filter((k) => !done.has(k)), rand));
+    const draft = await draftFor(row, shuffled(kinds.filter((k) => !done.has(k)), rand), avoid);
     if (draft) return draft;
   }
-  // Sans question posée, la passe 1 a déjà tout essayé.
+  const anyFilm = async (avoidNow: readonly string[]): Promise<Draft | null> => {
+    for (const row of shuffled(films, rand)) {
+      const draft = await draftFor(row, shuffled(kinds, rand), avoidNow);
+      if (draft) return draft;
+    }
+    return null;
+  };
+  // Sans question posée, la passe 1 a déjà tout essayé ; sans rôle à éviter, la passe 3 refait la passe 2.
   if (posed.length === 0) return null;
-  for (const row of shuffled(films, rand)) {
-    const draft = await draftFor(row, shuffled(kinds, rand));
-    if (draft) return draft;
-  }
-  return null;
+  return (await anyFilm(avoid)) ?? (avoid.length === 0 ? null : await anyFilm([]));
 }
 
 const isUniqueConflict = (e: unknown): boolean =>

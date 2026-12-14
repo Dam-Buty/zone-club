@@ -4,7 +4,8 @@ import { getUserFromSession } from '@/lib/session';
 import { QuizError, askQuestion, quizStatus } from '@/lib/quiz';
 import { quizErrorResponse } from '@/lib/quiz-http';
 
-// GET — l'état du Hess Quizz : question ouverte, questions restantes, ou porte fermée (jamais en cache).
+// GET — l'état du Hess Quizz : partie en cours et sa question ouverte, parties encore jouables cette semaine, ou porte
+// fermée (jamais en cache).
 export async function GET() {
     const cookieStore = await cookies();
     const user = getUserFromSession(cookieStore.get('session')?.value);
