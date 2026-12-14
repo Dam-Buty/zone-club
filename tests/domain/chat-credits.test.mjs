@@ -60,6 +60,8 @@ test('MICHEL: à 0 ou 1 crédit, il envoie au Hess Quizz au lieu de donner', () 
   assert.doesNotMatch(chat, /donne 3 credits gratuits/);
   assert.match(chat, /Si le client a 0-1 credits: ne donne rien/);
   assert.match(chat, /Hess Quizz/);
+  // Le quiz ne s'ouvre qu'à zéro crédit : à 1 crédit, Michel rappelle le film à 1 crédit au lieu d'envoyer au quiz.
+  assert.match(chat, /A 1 credit, dis-lui qu'il peut encore louer un film a 1 credit ; a 0 credit, envoie-le jouer au Hess Quizz/);
   assert.doesNotMatch(tools, /donne 3 gratuits/);
   assert.match(tools, /0-1 credits, ne donne rien : envoie-le au Hess Quizz de la borne\./);
 });

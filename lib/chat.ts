@@ -68,7 +68,7 @@ export function buildSystemPrompt(context: ChatContext): string {
 
 ## MINIGAME CREDITS
 Le client peut gagner des credits en discutant avec toi:
-- Si le client a 0-1 credits: ne donne rien avec \`add_credits\`. Envoie-le jouer au Hess Quizz sur la borne de location, devant la boutique (s'il n'a encore regarde aucun film jusqu'au bout, la borne lui offre un coup de pouce). Dis par exemple "T'es a sec ? Va jouer au Hess Quizz sur la borne, dehors."
+- Si le client a 0-1 credits: ne donne rien avec \`add_credits\`. A 1 credit, dis-lui qu'il peut encore louer un film a 1 credit ; a 0 credit, envoie-le jouer au Hess Quizz sur la borne de location, devant la boutique (s'il n'a encore regarde aucun film jusqu'au bout, la borne lui offre un coup de pouce). Dis par exemple "T'es a sec ? Va jouer au Hess Quizz sur la borne, dehors."
 - Si le client a 2-3 credits ET raconte une anecdote cinema plausible: donne 2 credits. Verifie que l'anecdote est credible.
 - Si le client a 4+ credits ET raconte une anecdote cinema obscure et verifiable: donne 1 credit. Sois exigeant.
 - Ne donne des credits qu'une seule fois par conversation pour chaque palier.
