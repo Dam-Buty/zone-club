@@ -12,11 +12,14 @@
 //   6. « Fermer » en pleine partie : « partie en cours : question N sur 4 » + « Reprendre », qui reprend à la question N ;
 //   7. fin de partie : « 3 sur 4 : +2 crédits », « Prochaine partie demain · … », « Louer « X » », solde à jour ;
 //   8. une partie déjà jouée : « Vous avez joué aujourd'hui. Revenez demain. » ;
+//   7b. une partie qui se termine sur une question d'image (la 4ᵉ, doctorée en base) : la fin reste à l'écran ;
 //   9. coup de pouce de Michel, puis la location qui suit ; 11. panneau sans rien à offrir ;
-//   10. « Mon compte » : la ligne du quiz, la question précédente (avec sa première ligne), la partie de la veille
-//       (10b : la partie de la veille qui PAIE — le solde affiché) ;
+//   10. « Mon compte » : la ligne du quiz, la question précédente (une vraie question « réalisateur », avec sa première
+//       ligne), la partie de la veille (10b : la partie de la veille qui PAIE — le solde affiché) ;
 //   12. « Fermer » depuis « Mon compte » pendant la première lecture : aucune partie créée ;
 //   13. (téléphone) « Fermer » pendant « Un instant… » : la question posée dans le dos revient avec son résultat.
+// Après chaque réponse, la ligne de la réponse (et, en fin de partie, celles du résultat de la partie) est DANS le
+// rectangle visible de la zone qui défile, pas seulement présente ; et la page autour n'a pas défilé.
 // Et, au téléphone seulement : ce que reçoit l'appareil (ni indice ni chemin d'image), la route d'image (640 puis 960 px),
 // l'image refusée à un autre compte, le coup de pouce refusé une seconde fois.
 // Ménage dans le finally, même en échec : questions, parties et dons des deux comptes, la location insérée, les soldes d'avant.
@@ -292,16 +295,21 @@ const remet = (id) => {
   sql(`update notices set seen_at = CURRENT_TIMESTAMP where user_id = ${id} and seen_at is null`);
 };
 
-/** Une partie de la veille posée par sqlite3 : (jour et début d'hier) ; chaque question { outcome | null }, la dernière pouvant rester ouverte. */
-function partieDHier(userId, filmId, titre, resultats, D) {
+/**
+ * Une partie de la veille posée par sqlite3 (jour et début d'hier) : chaque question { outcome | null }, la dernière
+ * pouvant rester ouverte. Toutes posent `question`, une vraie question composée par le code du serveur, avec la première
+ * ligne que le serveur écrit (lib/quiz.ts : « Vous avez regardé « X ». »).
+ */
+function partieDHier(userId, filmId, titre, resultats, D, question) {
   const hier = Date.now() - 24 * 3600 * 1000;
   const jour = D.parisDay(hier);
+  const fauxIndex = question.answerIndex === 0 ? 1 : 0;
   const idPartie = sql(`insert into quiz_games (user_id, day, week, started_at_ms) values (${userId}, ${q(jour)}, ${q(D.parisWeek(hier))}, ${hier}); select last_insert_rowid();`).trim();
   resultats.forEach((outcome, i) => {
     const t = hier + i * 60_000;
     sql(`insert into quiz_questions (user_id, film_id, kind, prompt, intro, choices, answer_index, day, asked_at_ms, deadline_ms, answered_at_ms, chosen_index, outcome, game_id, position)
-      values (${userId}, ${filmId}, 'realisateur', 'Qui a réalisé ce film\u00a0?', ${q(`Vous avez regardé « ${titre} ».`)}, ${q(JSON.stringify(['Alice Martin', 'Bruno Petit', 'Carla Roux', 'Denis Leroy']))}, 0,
-        ${q(jour)}, ${t}, ${t + 20_000}, ${outcome ? t + 5_000 : 'NULL'}, ${outcome === 'juste' ? 0 : outcome === 'faux' ? 1 : 'NULL'}, ${outcome ? q(outcome) : 'NULL'}, ${idPartie}, ${i + 1})`);
+      values (${userId}, ${filmId}, ${q(question.kind)}, ${q(question.prompt)}, ${q(`Vous avez regardé « ${titre} ».`)}, ${q(JSON.stringify(question.choices))}, ${question.answerIndex},
+        ${q(jour)}, ${t}, ${t + 20_000}, ${outcome ? t + 5_000 : 'NULL'}, ${outcome === 'juste' ? question.answerIndex : outcome === 'faux' ? fauxIndex : 'NULL'}, ${outcome ? q(outcome) : 'NULL'}, ${idPartie}, ${i + 1})`);
   });
   return idPartie;
 }
@@ -316,6 +324,48 @@ const doctoreImage = (questionId, I) => {
   return [I.titre, ...titres];
 };
 
+/** Les noms d'une colonne `directors` (chaînes ou objets { name }), comme `directorNames` de lib/quiz.ts. */
+function nomsRealisateurs(texte) {
+  try {
+    const v = JSON.parse(texte || '[]');
+    return Array.isArray(v) ? v.map((d) => (typeof d === 'string' ? d : d && d.name)).filter((n) => typeof n === 'string' && n.trim() !== '') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Les lignes `textes` de l'écran du quiz sont-elles DANS le rectangle visible de sa zone qui défile (pas seulement
+ * présentes) ? Et la page autour (la fenêtre, tous les ancêtres de la zone) n'a-t-elle pas défilé ?
+ */
+async function dansLaZone(page, textes, nom) {
+  const r = await page.evaluate((textes) => {
+    const zone = document.querySelector('[data-testid="borne-quiz"] [class*="kSearchResults"]');
+    if (!zone) return null;
+    const z = zone.getBoundingClientRect();
+    const lignes = textes.map((t) => {
+      const p = [...zone.querySelectorAll('p')].find((e) => e.textContent.trim() === t);
+      if (!p) return { t, trouvee: false };
+      const b = p.getBoundingClientRect();
+      return { t, trouvee: true, visible: b.top >= z.top - 1 && b.bottom <= z.bottom + 1, haut: Math.round(b.top - z.top), bas: Math.round(z.bottom - b.bottom) };
+    });
+    const decalages = [];
+    if (window.scrollX || window.scrollY) decalages.push(`fenêtre ${window.scrollX},${window.scrollY}`);
+    for (let e = zone.parentElement; e; e = e.parentElement) {
+      if (e.scrollTop || e.scrollLeft) decalages.push(`${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]} ${e.scrollLeft},${e.scrollTop}`);
+    }
+    return { lignes, decalages, hauteur: Math.round(z.height), defilement: Math.round(zone.scrollTop) };
+  }, textes);
+  if (!r) { dit(false, `${nom} : la zone qui défile de l'écran du quiz est absente`); return; }
+  for (const l of r.lignes) {
+    dit(l.trouvee && l.visible, `${nom} : « ${l.t} » est dans la partie visible de la zone qui défile${l.trouvee ? ` (${l.haut} px sous son haut, ${l.bas} px au-dessus de son bas)` : ' (introuvable)'}`);
+  }
+  dit(r.decalages.length === 0, `${nom} : la page autour n'a pas défilé${r.decalages.length ? ' — ' + r.decalages.join(' | ') : ''}`);
+  const note = `${page.appareil}-${nom} (visibilité) : zone ${r.hauteur} px, défilée de ${r.defilement} px ; ${r.lignes.map((l) => `« ${l.t} » ${l.trouvee ? `${l.haut} px sous le haut, ${l.bas} px au-dessus du bas` : 'absente'}`).join(' ; ')}`;
+  journal.push(note);
+  console.log(note);
+}
+
 (async () => {
   // Les textes de la borne, tels qu'elle les écrit (mêmes modules que les tests de domaine, chargés tels quels par Node).
   const QZ = await import(path.join(RACINE, 'src/components/kiosk/kiosk-quiz-logic.ts'));
@@ -323,6 +373,7 @@ const doctoreImage = (questionId, I) => {
   const KL = await import(path.join(RACINE, 'src/components/kiosk/kiosk-logic.ts'));
   const D = await import(path.join(RACINE, 'src/utils/server-date.ts'));
   const REGLES = await import(path.join(RACINE, 'lib/quiz-rules.ts'));
+  const COMPOSE = await import(path.join(RACINE, 'lib/quiz-compose.ts'));
   const NBSP = ' ';
   const restantes = (startedThisWeek, playedToday) => REGLES.playableGamesLeft({ startedThisWeek, playedToday, weekday: D.parisWeekday(Date.now()) });
 
@@ -349,6 +400,19 @@ const doctoreImage = (questionId, I) => {
   const [I, TITRE_I, URL_I] = ligneI.split('|');
   const FILM_I = { id: I, titre: TITRE_I, chemin: URL_I.replace(/^.*\/t\/p\/[^/]+/, '') };
   console.log(`Films : à louer « ${TITRE_L} » (${L}) ; souvenir « ${TITRE_S} » (${S}) ; image « ${TITRE_I} » (${I}, ${FILM_I.chemin})`);
+  // La question de la partie de la veille (scènes 10 et 10b) : la question « réalisateur » du film du souvenir, composée par
+  // le code du serveur (`composeQuestion`) avec ses réalisateurs lus dans `films.directors` ; les mauvaises réponses sont,
+  // comme au serveur, des réalisateurs des autres films disponibles du même rayon. Tirage fixe : la bonne réponse en tête.
+  const REALISATEURS_S = nomsRealisateurs(sql(`select directors from films where id = ${S}`).trim());
+  const voisinsS = sql(`select directors from films where aisle = (select aisle from films where id = ${S}) and is_available = 1 and id != ${S} and json_valid(directors)`)
+    .trim().split('\n').flatMap(nomsRealisateurs);
+  const QUESTION_HIER = COMPOSE.composeQuestion(
+    { id: Number(S), title: TITRE_S, releaseYear: null, backdropPath: null, actors: [], directors: REALISATEURS_S },
+    'realisateur', { titles: [], directors: voisinsS }, () => 0, new Date().getFullYear(),
+  );
+  if (!QUESTION_HIER) { console.error(`« ${TITRE_S} » : pas de question « réalisateur » possible (réalisateurs ${REALISATEURS_S.join(', ') || 'aucun'}, ${voisinsS.length} dans le rayon)`); process.exit(1); }
+  const REPONSE_HIER = QUESTION_HIER.choices[QUESTION_HIER.answerIndex];
+  console.log(`Question de la veille : « Vous avez regardé « ${TITRE_S} ». ${QUESTION_HIER.prompt} » — ${QUESTION_HIER.choices.join(' / ')} (réponse « ${REPONSE_HIER} »)`);
   fs.mkdirSync(OUT, { recursive: true });
 
   const browser = await lance();
@@ -440,6 +504,7 @@ const doctoreImage = (questionId, I) => {
       dit((await ecranQuiz(page).locator('button', { hasText: /^Louer/ }).count()) === 0, 'pas de « Louer » : le solde est toujours à zéro');
       dit((await soldeAffiche(page)) === KL.creditsLabel(0), `le solde affiché reste « ${KL.creditsLabel(0)} » (${await soldeAffiche(page)})`);
       await page.waitForTimeout(500);
+      await dansLaZone(page, [juste], '3-bonne-reponse');
       await capture(page, '3-bonne-reponse', '[data-testid="borne-quiz"]');
 
       // ===== 6. « Fermer » en pleine partie : « partie en cours : question 2 sur 4 », « Reprendre » =====
@@ -496,6 +561,7 @@ const doctoreImage = (questionId, I) => {
       dit((await ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).count()) === 1, `« ${QZ.QUIZ_TEXTS.suivante} » est proposé`);
       dit(reponsesImage.length === 4, 'quatre réponses (titres de films)');
       await page.waitForTimeout(400);
+      await dansLaZone(page, [rate], '5-mauvaise-reponse-image-entiere');
       await capture(page, '5-mauvaise-reponse-image-entiere', '[data-testid="borne-quiz"]');
 
       // ===== 7. Fin de partie : questions 3 et 4 justes → « 3 sur 4 : +2 crédits » =====
@@ -506,6 +572,7 @@ const doctoreImage = (questionId, I) => {
       dit(Q !== null && Q.position === 3, `en base : la question 3 est ouverte (${Q?.kind})`);
       await appui(page, choix.nth(Q.answer));
       dit((await texteApres(ecranQuiz(page), juste)).includes(juste), `question 3 : « ${juste} »`);
+      await dansLaZone(page, [juste], '7-question-3');
       await appui(page, ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).first());
       dit((await enTete(page, progressTexte(4))) === 'question 4 sur 4', 'la question suivante : « question 4 sur 4 »');
       choix = await attendChoix(page);
@@ -527,6 +594,7 @@ const doctoreImage = (questionId, I) => {
       dit((await ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).count()) === 0, `plus de « ${QZ.QUIZ_TEXTS.suivante} »`);
       dit((await soldeAffiche(page)) === KL.creditsLabel(2), `le solde affiché est à jour : « ${KL.creditsLabel(2)} » (${await soldeAffiche(page)})`);
       await page.waitForTimeout(500);
+      await dansLaZone(page, [juste, ligneFin, suite], '7-fin-de-partie');
       await capture(page, '7-fin-de-partie', '[data-testid="borne-quiz"]');
       if (await louerBouton.count()) {
         await appui(page, louerBouton.first());
@@ -542,15 +610,59 @@ const doctoreImage = (questionId, I) => {
       dit((await panneau(page).locator('button', { hasText: /^(Jouer|Reprendre)$/ }).count()) === 0, 'ni « Jouer » ni « Reprendre »');
       await capture(page, '8-deja-joue', '[data-testid="borne-aide-credits"]');
 
-      // ===== 10. « Mon compte » : la ligne du quiz, la question précédente et la partie de la veille =====
-      // La partie de la veille : deux questions closes, la troisième restée ouverte et périmée ; aucune autre partie.
+      // ===== 7b. Une partie qui se termine sur une question d'image : la fin reste à l'écran =====
+      // Partie du jour effacée : une nouvelle partie, trois bonnes réponses, puis la 4ᵉ question doctorée en question
+      // d'image (comme la 2ᵉ à la scène 4) et ratée. Sous l'image entière, la ligne de la réponse, le score et la prochaine
+      // partie doivent être dans la partie visible de la zone qui défile.
       remet(A.id);
       sql(`update users set credits = 0 where id = ${A.id}`);
-      partieDHier(A.id, S, TITRE_S, ['faux', 'faux', null], D);
+      await ouvrePanneau(page, TITRE_L, 'A, scène 7b', QZ.QUIZ_NAME);
+      choix = await jouer(page);
+      for (let n = 1; n <= 3; n += 1) {
+        dit((await enTete(page, progressTexte(n))) === progressTexte(n), `7b : « ${progressTexte(n)} »`);
+        choix = await attendChoix(page);
+        Q = ouverte(A.id);
+        dit(Q !== null && Q.position === n, `7b, en base : la question ${n} est ouverte (${Q?.kind})`);
+        await appui(page, choix.nth(Q.answer));
+        dit((await texteApres(ecranQuiz(page), juste)).includes(juste), `7b, question ${n} : « ${juste} »`);
+        await dansLaZone(page, [juste], `7b-question-${n}`);
+        await appui(page, ecranQuiz(page).locator('button', { hasText: exact(QZ.QUIZ_TEXTS.suivante) }).first());
+      }
+      dit((await enTete(page, progressTexte(4))) === 'question 4 sur 4', '7b : « question 4 sur 4 »');
+      await attendChoix(page);
+      Q = ouverte(A.id);
+      dit(Q !== null && Q.position === 4, `7b, en base : la question 4 est ouverte (${Q?.kind}), doctorée en question d'image`);
+      doctoreImage(Q.id, FILM_I);
+      // La question 4 est posée et ouverte : le panneau rechargé dit « partie en cours : question 4 sur 4 ».
+      const enCours7b = QZ.helpQuizLine({ kind: 'quiz', game: { id: 0, asked: 4, correct: 3, of: 4 }, open: { position: 4 }, gamesLeftThisWeek: restantes(1, true), expired: null, finished: null }, { credits: 0, cost: 1 });
+      dit(enCours7b.detail === `partie en cours${NBSP}: question 4 sur 4`, `7b : la ligne attendue « ${enCours7b.detail} »`);
+      await ouvrePanneau(page, TITRE_L, 'A, rechargé (7b, image)', enCours7b.detail);
+      choix = await jouer(page, 'Reprendre');
+      await page.waitForFunction(() => { const i = document.querySelector('[data-testid="borne-quiz"] img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 15000 }).catch(() => {});
+      dit((await enTete(page, progressTexte(4))) === 'question 4 sur 4' && (await ecranQuiz(page).locator('img').count()) === 1, '7b : la question 4 est une question d\'image');
+      await appui(page, choix.nth(1));
+      const rate7b = QZ.answerLine({ outcome: 'faux', answer: TITRE_I });
+      const apres7b = await texteApres(ecranQuiz(page), ligneFin);
+      dit(apres7b.includes(rate7b) && apres7b.includes(ligneFin) && apres7b.includes(suite), `7b : « ${rate7b} », « ${ligneFin} », « ${suite} »`);
+      await page.waitForFunction(() => { const i = document.querySelector('[data-testid="borne-quiz"] img'); return i && i.src.includes('revele=1') && i.complete && i.naturalWidth > 0; }, null, { timeout: 15000 }).catch(() => {});
+      dit(await ecranQuiz(page).locator('img').evaluate((i) => i.src.includes('revele=1') && i.naturalWidth > 0), '7b : l\'image entière est à l\'écran');
+      dit(sql(`select (ended_at_ms is not null) || '|' || correct || '|' || reward || '|' || credited from quiz_games where user_id = ${A.id}`).trim() === '1|3|2|2', '7b, en base : la partie est soldée (3 justes, barème 2, 2 versés)');
+      dit((await ecranQuiz(page).locator('button', { hasText: exact(louerX) }).count()) === 1, `7b : « ${louerX} » est proposé`);
+      await page.waitForTimeout(500);
+      await dansLaZone(page, [rate7b, ligneFin, suite], '7b-fin-sur-image');
+      await capture(page, '7b-fin-sur-image', '[data-testid="borne-quiz"]');
+
+      // ===== 10. « Mon compte » : la ligne du quiz, la question précédente et la partie de la veille =====
+      // La partie de la veille : deux questions closes, la troisième restée ouverte et périmée ; aucune autre partie. Une
+      // vraie question « réalisateur » du film du souvenir (composée par le code du serveur, voir QUESTION_HIER).
+      remet(A.id);
+      sql(`update users set credits = 0 where id = ${A.id}`);
+      dit(QUESTION_HIER.prompt === 'Qui l\'a réalisé\u00a0?' && REPONSE_HIER === REALISATEURS_S[0], `la question de la veille est vraie : « ${QUESTION_HIER.prompt} », réponse « ${REPONSE_HIER} », premier réalisateur de « ${TITRE_S} » lu dans films.directors`);
+      partieDHier(A.id, S, TITRE_S, ['faux', 'faux', null], D, QUESTION_HIER);
       await entre(page);
       await appui(page, page.locator('button', { hasText: /^Compte/ }).first());
       await ligneCompte(page).waitFor({ timeout: 10000 }).catch(() => {});
-      const attendue10 = { question: QZ.expiredLine({ intro: `Vous avez regardé « ${TITRE_S} ».`, prompt: 'Qui a réalisé ce film\u00a0?', answer: 'Alice Martin' }), partie: QZ.finishedLine({ correct: 0, of: 4, reward: 0, credited: 0 }) };
+      const attendue10 = { question: QZ.expiredLine({ intro: `Vous avez regardé « ${TITRE_S} ».`, prompt: QUESTION_HIER.prompt, answer: REPONSE_HIER }), partie: QZ.finishedLine({ correct: 0, of: 4, reward: 0, credited: 0 }) };
       const gauche10 = restantes(D.parisWeek(Date.now() - 86400000) === D.parisWeek(Date.now()) ? 1 : 0, false);
       const ligne10 = QZ.accountQuizLine({ kind: 'quiz', game: null, open: null, gamesLeftThisWeek: gauche10, expired: null, finished: null }, 0);
       const compte10 = await texteApres(page.locator('[class*="kSearchPane"]').last(), attendue10.partie);
@@ -560,7 +672,7 @@ const doctoreImage = (questionId, I) => {
       dit(ligneTexte.includes(ligne10.label) && ligneTexte.includes(ligne10.detail) && ligneTexte.includes('Jouer'), `la ligne du quiz de « Mon compte » : « ${ligne10.label} · ${ligne10.detail} » et « Jouer » (${ligneTexte.trim()})`);
       const bodyTexte = await page.locator('body').textContent();
       dit(bodyTexte.includes(attendue10.question.question) && bodyTexte.includes(attendue10.question.result), `la question précédente avec sa première ligne : « ${attendue10.question.question} » puis « ${attendue10.question.result} »`);
-      dit(bodyTexte.includes(attendue10.partie) && compte10.length >= 0, `la partie précédente : « ${attendue10.partie} »`);
+      dit(compte10.includes(attendue10.partie), `la partie précédente, dans « Mon compte » : « ${attendue10.partie} »`);
       dit(sql(`select (ended_at_ms is not null) || '|' || correct || '|' || credited from quiz_games where user_id = ${A.id}`).trim() === '1|0|0', 'en base : la partie de la veille est soldée par la première lecture (0 juste, 0 crédit)');
       dit(sql(`select outcome from quiz_questions where user_id = ${A.id} and position = 3`).trim() === 'temps', 'en base : sa question 3 est close en « temps écoulé »');
       dit(sql(`select credits from users where id = ${A.id}`).trim() === '0', 'en base : le solde reste à 0');
@@ -588,7 +700,7 @@ const doctoreImage = (questionId, I) => {
       // ===== 10b. La partie de la veille qui PAIE, sans question ouverte : le solde de « Mon compte » =====
       remet(A.id);
       sql(`update users set credits = 0 where id = ${A.id}`);
-      partieDHier(A.id, S, TITRE_S, ['juste', 'faux'], D);
+      partieDHier(A.id, S, TITRE_S, ['juste', 'faux'], D, QUESTION_HIER);
       await entre(page);
       await appui(page, page.locator('button', { hasText: /^Compte/ }).first());
       const partie10b = QZ.finishedLine({ correct: 1, of: 4, reward: 1, credited: 1 });
@@ -602,6 +714,8 @@ const doctoreImage = (questionId, I) => {
       journal.push(note10b);
       console.log(note10b);
       dit(soldeBase === '1', 'en base : la partie a payé 1 crédit (une ligne `quiz` au registre)');
+      // La lecture de la ligne du quiz qui solde une partie payée relit le compte : le solde affiché suit.
+      dit(soldeCompte === KL.creditsLabel(1) && soldeNav === KL.creditsLabel(1), `« Mon compte » et la barre affichent « ${KL.creditsLabel(1)} » (« ${soldeCompte} », « ${soldeNav} »)`);
       await capture(page, '10b-mon-compte-partie-payee', '[class*="kQuizNote"]');
       sql(`update users set credits = 0 where id = ${A.id}`);
 
@@ -650,6 +764,8 @@ const doctoreImage = (questionId, I) => {
           const texte13 = await texteApres(ecranQuiz(page), temps13);
           dit(texte13.includes(Q13.prompt) && texte13.includes(temps13), `au « Jouer » suivant, la même question revient avec son résultat : « ${Q13.prompt} » puis « ${temps13} »`);
           dit(sql(`select outcome from quiz_questions where id = ${Q13.id}`).trim() === 'temps', 'en base : close en « temps écoulé », sous les yeux du visiteur');
+          await page.waitForTimeout(300);
+          await dansLaZone(page, [temps13], '13-temps-ecoule-sous-les-yeux');
           await capture(page, '13-temps-ecoule-sous-les-yeux', '[data-testid="borne-quiz"]');
         }
       }
