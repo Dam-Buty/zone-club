@@ -624,20 +624,34 @@ export interface QuizQuestion {
   /** Secondes restantes selon le serveur : le compte à rebours part de là, jamais d'une date absolue. */
   secondsLeft: number;
   hasImage: boolean;
+  /** Le rang de la question dans sa partie (1 à `of`). */
+  position: number;
+  of: number;
 }
 
+export type QuizExpired = { intro: string | null; prompt: string; answer: string };
+
+export type QuizGameOutcome = { correct: number; of: number; reward: number; credited: number };
+
+export type QuizGameProgress = { id: number; asked: number; correct: number; of: number };
+
 export type QuizStatusResponse = (
-  | { kind: 'quiz'; questionsLeft: number; open: QuizQuestion | null }
+  | { kind: 'quiz'; game: QuizGameProgress | null; open: QuizQuestion | null }
   | { kind: 'coup-de-pouce'; amount: number }
-  | { kind: 'ferme'; reason: 'credits' | 'plafond' | 'questions' | 'aucun-film' }
-) & { expired: { prompt: string; answer: string } | null };
+  | { kind: 'ferme'; reason: 'credits' | 'jour' | 'semaine' | 'plafond' | 'aucun-film' }
+) & { gamesLeftThisWeek: number; expired: QuizExpired | null; finished: QuizGameOutcome | null };
 
 export interface QuizAnswer {
   outcome: 'juste' | 'faux' | 'temps';
   answerIndex: number;
   answer: string;
   chosenIndex: number | null;
-  credited: number;
+  position: number;
+  of: number;
+  /** Les bonnes réponses de la partie jusqu'à cette question comprise. */
+  correctSoFar: number;
+  /** Le résultat de la partie, une fois soldée ; null tant qu'elle se joue. */
+  done: QuizGameOutcome | null;
   newBalance: number;
   next: QuizStatusResponse;
 }

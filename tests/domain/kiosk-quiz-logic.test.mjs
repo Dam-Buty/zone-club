@@ -26,49 +26,93 @@ test('ASTUCES: l\'heure s\'écrit sans zéro devant (« 9 h 05 », pas « 09 
   assert.equal(rendre(Date.UTC(2026, 11, 12, 0, 5), Date.UTC(2026, 11, 12, 2, 0)), 'Rendre « Heat » avant 9 h 05');
   assert.equal(rendre(Date.UTC(2026, 11, 12, 16, 30), Date.UTC(2026, 11, 12, 18, 0)), 'Rendre « Heat » avant 1 h 30');
 });
-test('QUIZ: la ligne du panneau selon l\'état du serveur', () => {
-  assert.deepEqual(L.helpQuizLine({ kind: 'quiz', questionsLeft: 3, open: null, expired: null }),
-    { kind: 'quiz', title: 'Le Hess Quizz : +1 crédit par bonne réponse', detail: 'encore 3 questions aujourd\'hui' });
-  assert.deepEqual(L.helpQuizLine({ kind: 'coup-de-pouce', amount: 2, expired: null }), { kind: 'coup-de-pouce' });
-  assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'plafond', expired: null }), { kind: 'info', text: 'Vous avez gagné vos 2 crédits du jour. Revenez demain.' });
-  assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'questions', expired: null }), { kind: 'info', text: 'Plus de question aujourd\'hui. Revenez demain.' });
-  // Le panneau ne reste jamais sans piste : ce qui reste possible quand le quiz n'est pas ouvert.
-  assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'aucun-film', expired: null }),
-    { kind: 'info', text: 'Regardez un film jusqu\'au bout pour jouer au Hess Quizz.' });
-  assert.deepEqual(L.helpQuizLine({ kind: 'ferme', reason: 'credits', expired: null }), { kind: 'info', text: 'Un film à 1 crédit reste possible.' });
-  assert.deepEqual(L.helpQuizLine(null), { kind: 'aucun' });
+const N = ' ';
+const base = { gamesLeftThisWeek: 2, expired: null, finished: null };
+const fresh = { kind: 'quiz', game: null, open: null, ...base };
+const running = { kind: 'quiz', game: { id: 1, asked: 2, correct: 1, of: 4 }, open: null, ...base };
+const ferme = (reason, gamesLeftThisWeek = 2) => ({ kind: 'ferme', reason, ...base, gamesLeftThisWeek });
+
+test('QUIZ: les petits textes d\'une partie', () => {
+  assert.equal(L.QUIZ_TEXTS.reprendre, 'Reprendre');
+  assert.equal(L.gamesLeftText(1), 'encore 1 partie cette semaine');
+  assert.equal(L.gamesLeftText(2), 'encore 2 parties cette semaine');
+  assert.equal(L.progressText(3, 4), 'question 3 sur 4');
+  assert.equal(L.questionsLeftText, undefined);
 });
-test('COMPTE: la ligne de « Mon compte », seulement à zéro', () => {
-  assert.equal(L.accountQuizLine({ kind: 'quiz', questionsLeft: 2, open: null, expired: null }, 1), null);
-  assert.deepEqual(L.accountQuizLine({ kind: 'quiz', questionsLeft: 2, open: null, expired: null }, 0),
-    { label: 'Le Hess Quizz', detail: 'encore 2 questions aujourd\'hui', button: { label: 'Jouer', start: 'quiz' } });
-  assert.deepEqual(L.accountQuizLine({ kind: 'coup-de-pouce', amount: 2, expired: null }, 0),
+test('QUIZ: la ligne du panneau selon l\'état du serveur', () => {
+  const hint = { credits: 0, cost: null };
+  assert.deepEqual(L.helpQuizLine(fresh, hint),
+    { kind: 'quiz', title: `Le Hess Quizz${N}: jusqu'à 3 crédits en 4 questions`, detail: 'encore 2 parties cette semaine', button: 'Jouer' });
+  assert.deepEqual(L.helpQuizLine(running, hint),
+    { kind: 'quiz', title: 'Le Hess Quizz', detail: `partie en cours${N}: question 3 sur 4`, button: 'Reprendre' });
+  const open = { id: 9, kind: 'annee', intro: null, prompt: 'p', choices: [], secondsLeft: 10, hasImage: false, position: 2, of: 4 };
+  assert.equal(L.helpQuizLine({ ...running, open }, hint).detail, `partie en cours${N}: question 2 sur 4`);
+  assert.deepEqual(L.helpQuizLine({ kind: 'coup-de-pouce', amount: 2, ...base }, hint), { kind: 'coup-de-pouce' });
+  assert.deepEqual(L.helpQuizLine(ferme('jour', 1), hint), { kind: 'info', text: "Vous avez joué aujourd'hui. Revenez demain." });
+  assert.deepEqual(L.helpQuizLine(ferme('jour', 0), hint), { kind: 'info', text: "Vous avez joué aujourd'hui. Revenez lundi." });
+  assert.deepEqual(L.helpQuizLine(ferme('semaine', 0), hint), { kind: 'info', text: 'Vos 3 parties de la semaine sont jouées. Revenez lundi.' });
+  assert.deepEqual(L.helpQuizLine(ferme('plafond'), hint), { kind: 'info', text: 'Vous avez reçu vos 3 crédits offerts du jour. Revenez demain.' });
+  assert.deepEqual(L.helpQuizLine(ferme('aucun-film'), hint), { kind: 'info', text: "Regardez un film jusqu'au bout pour jouer au Hess Quizz." });
+  assert.deepEqual(L.helpQuizLine(ferme('credits'), { credits: 1, cost: 2 }), { kind: 'info', text: 'Un film à 1 crédit reste possible.' });
+  assert.deepEqual(L.helpQuizLine(ferme('credits'), { credits: 1, cost: 1 }), { kind: 'aucun' });
+  assert.deepEqual(L.helpQuizLine(ferme('credits'), { credits: 1, cost: null }), { kind: 'aucun' });
+  assert.deepEqual(L.helpQuizLine(null, hint), { kind: 'aucun' });
+});
+test('COMPTE: la ligne de « Mon compte »', () => {
+  assert.equal(L.accountQuizLine(fresh, 1), null);
+  assert.deepEqual(L.accountQuizLine(fresh, 0),
+    { label: 'Le Hess Quizz', detail: 'encore 2 parties cette semaine', button: { label: 'Jouer', start: 'quiz' } });
+  // Une partie en cours se reprend quel que soit le solde.
+  assert.deepEqual(L.accountQuizLine(running, 2),
+    { label: 'Le Hess Quizz', detail: `partie en cours${N}: question 3 sur 4`, button: { label: 'Reprendre', start: 'quiz' } });
+  assert.deepEqual(L.accountQuizLine({ kind: 'coup-de-pouce', amount: 2, ...base }, 0),
     { label: 'Un cadeau de Michel', detail: null, button: { label: 'Voir', start: 'panneau' } });
-  assert.deepEqual(L.accountQuizLine({ kind: 'ferme', reason: 'plafond', expired: null }, 0),
-    { label: 'Le Hess Quizz', detail: 'vos 2 crédits du jour sont gagnés, revenez demain', button: null });
-  assert.equal(L.accountQuizLine({ kind: 'ferme', reason: 'aucun-film', expired: null }, 0), null);
+  assert.deepEqual(L.accountQuizLine(ferme('jour', 1), 0), { label: 'Le Hess Quizz', detail: "vous avez joué aujourd'hui, revenez demain", button: null });
+  assert.deepEqual(L.accountQuizLine(ferme('jour', 0), 0), { label: 'Le Hess Quizz', detail: "vous avez joué aujourd'hui, revenez lundi", button: null });
+  assert.deepEqual(L.accountQuizLine(ferme('semaine', 0), 0), { label: 'Le Hess Quizz', detail: 'vos 3 parties de la semaine sont jouées, revenez lundi', button: null });
+  assert.deepEqual(L.accountQuizLine(ferme('plafond'), 0), { label: 'Le Hess Quizz', detail: 'vos 3 crédits offerts du jour sont reçus, revenez demain', button: null });
+  assert.equal(L.accountQuizLine(ferme('aucun-film'), 0), null);
+  assert.equal(L.accountQuizLine(ferme('credits'), 0), null);
+  assert.equal(L.accountQuizLine(null, 0), null);
 });
 test('RÉPONSE: les phrases après une réponse', () => {
-  assert.equal(L.answerLine({ outcome: 'juste', answer: 'Leonardo DiCaprio', credited: 1 }), 'Bonne réponse ! +1 crédit');
-  assert.equal(L.answerLine({ outcome: 'juste', answer: 'Leonardo DiCaprio', credited: 0 }), 'Bonne réponse ! Vos 2 crédits du jour sont déjà gagnés.');
-  assert.equal(L.answerLine({ outcome: 'faux', answer: 'Leonardo DiCaprio', credited: 0 }), 'Raté : c\'était Leonardo DiCaprio.');
-  assert.equal(L.answerLine({ outcome: 'temps', answer: 'Leonardo DiCaprio', credited: 0 }), 'Temps écoulé : c\'était Leonardo DiCaprio.');
-  // La question laissée en plan est rappelée au-dessus de son résultat : « c'était 1995 » seul ne dit pas de quoi.
-  assert.deepEqual(L.expiredLine({ prompt: 'En quelle année est sorti « Heat »\u00a0?', answer: '1995' }), {
-    question: 'Question précédente\u00a0: En quelle année est sorti « Heat »\u00a0?',
-    result: 'Temps écoulé\u00a0: c\'était 1995.',
+  assert.equal(L.answerLine({ outcome: 'juste', answer: 'Leonardo DiCaprio' }), `Bonne réponse${N}!`);
+  assert.equal(L.answerLine({ outcome: 'faux', answer: 'Leonardo DiCaprio' }), `Raté${N}: c'était Leonardo DiCaprio.`);
+  assert.equal(L.answerLine({ outcome: 'temps', answer: 'Leonardo DiCaprio' }), `Temps écoulé${N}: c'était Leonardo DiCaprio.`);
+});
+test('PARTIE: le résultat selon le barème et le plafond', () => {
+  const g = (correct, reward, credited) => L.gameResultLine({ correct, of: 4, reward, credited });
+  assert.equal(g(4, 3, 3), `4 sur 4${N}! +3 crédits`);
+  assert.equal(g(3, 2, 2), `3 sur 4${N}: +2 crédits`);
+  assert.equal(g(2, 1, 1), `2 sur 4${N}: +1 crédit`);
+  assert.equal(g(1, 1, 1), `1 sur 4${N}: allez, 1 crédit pour la charité.`);
+  assert.equal(g(0, 0, 0), `0 sur 4${N}: pas de crédit cette fois.`);
+  assert.equal(g(4, 3, 1), `4 sur 4${N}: +1 crédit. Vos 3 crédits offerts du jour sont atteints.`);
+  assert.equal(g(4, 3, 2), `4 sur 4${N}: +2 crédits. Vos 3 crédits offerts du jour sont atteints.`);
+  assert.equal(g(3, 2, 0), '3 sur 4. Vos 3 crédits offerts du jour sont déjà atteints.');
+});
+test('PARTIE: la prochaine, la question et la partie précédentes', () => {
+  assert.equal(L.nextGameText(0), 'Prochaine partie lundi.');
+  assert.equal(L.nextGameText(1), 'Prochaine partie demain · encore 1 partie cette semaine.');
+  assert.deepEqual(L.expiredLine({ intro: 'Vous avez regardé « Heat ».', prompt: `En quelle année est-il sorti${N}?`, answer: '1995' }), {
+    question: `Question précédente${N}: Vous avez regardé « Heat ». En quelle année est-il sorti${N}?`,
+    result: `Temps écoulé${N}: c'était 1995.`,
   });
+  assert.deepEqual(L.expiredLine({ intro: null, prompt: `Qui joue Neo${N}?`, answer: 'Keanu Reeves' }), {
+    question: `Question précédente${N}: Qui joue Neo${N}?`,
+    result: `Temps écoulé${N}: c'était Keanu Reeves.`,
+  });
+  assert.equal(L.finishedLine({ correct: 0, of: 4, reward: 0, credited: 0 }), `Partie précédente${N}: 0 sur 4, pas de crédit.`);
+  assert.equal(L.finishedLine({ correct: 3, of: 4, reward: 2, credited: 2 }), `Partie précédente${N}: 3 sur 4, +2 crédits.`);
+  assert.equal(L.finishedLine({ correct: 2, of: 4, reward: 1, credited: 1 }), `Partie précédente${N}: 2 sur 4, +1 crédit.`);
 });
 test('COMPTE À REBOURS et suites', () => {
   assert.equal(L.secondsShown(10_000, 0), 10); assert.equal(L.secondsShown(10_000, 9_001), 1); assert.equal(L.secondsShown(10_000, 12_000), 0);
   const fiche = { from: 'fiche', filmTitle: 'Heat', cost: 1, resume: () => {} };
-  assert.deepEqual(L.afterAnswerActions({ next: { kind: 'ferme', reason: 'credits', expired: null }, credits: 1, request: fiche }), ['louer', 'fermer']);
-  assert.deepEqual(L.afterAnswerActions({ next: { kind: 'quiz', questionsLeft: 2, open: null, expired: null }, credits: 0, request: fiche }), ['suivante', 'fermer']);
-  assert.deepEqual(L.afterAnswerActions({ next: { kind: 'ferme', reason: 'credits', expired: null }, credits: 1, request: { from: 'compte', start: 'quiz' } }), ['fermer']);
-});
-test('COMPTE: plus de question aujourd\'hui à zéro crédit', () => {
-  assert.deepEqual(L.accountQuizLine({ kind: 'ferme', reason: 'questions', expired: null }, 0),
-    { label: 'Le Hess Quizz', detail: "plus de question aujourd'hui, revenez demain", button: null });
+  assert.deepEqual(L.afterAnswerActions({ done: true, credits: 1, request: fiche }), ['louer', 'fermer']);
+  assert.deepEqual(L.afterAnswerActions({ done: true, credits: 0, request: fiche }), ['fermer']);
+  assert.deepEqual(L.afterAnswerActions({ done: false, credits: 5, request: fiche }), ['suivante', 'fermer']);
+  assert.deepEqual(L.afterAnswerActions({ done: true, credits: 1, request: { from: 'compte', start: 'quiz' } }), ['fermer']);
 });
 test('PANNE: la réponse automatique qui échoue n\'accuse pas le visiteur de n\'avoir rien touché', () => {
   assert.equal(L.quizFailureText({ failed: false, lostChoice: false }), null);
