@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 
 // Le Hess Quizz en parties de 4 questions et le coup de pouce du débutant (spec 2026-12-11-borne-quiz-credits, §§ 7, 8
@@ -83,6 +84,11 @@ const FIXE = { clock: () => 0, imageDetail: async () => {} };
 const DEPS = { rand: seq(0.1, 0.6, 0.3), textlessBackdrop: async () => null, ...FIXE };
 const T0 = Date.UTC(2026, 11, 14, 10, 0); // lundi 14/12/2026, 11 h à Paris
 const DAY = 86_400_000;
+const VEILLE_23H59_50 = Date.UTC(2026, 11, 14, 22, 59, 50); // lundi 14/12, 23 h 59 min 50 s à Paris
+const LENDEMAIN = Date.UTC(2026, 11, 14, 23, 5); // mardi 15/12, 0 h 05 à Paris
+/** Le registre des dons avec leur jour de Paris. */
+const giftDaysOf = (u) => db.prepare('SELECT source, amount, day FROM credit_gifts WHERE user_id = ? ORDER BY id').all(u)
+  .map((r) => ({ ...r }));
 /** Pose la question suivante à `at` et y répond 1 s plus tard, juste ou faux ; rend le résultat de la réponse. */
 const turn = async (u, right, at, deps = DEPS) => {
   const q = await Z.askQuestion(u, at, deps);
@@ -312,6 +318,19 @@ test('PARTIE: plafond atteint par Michel, pas de partie', async () => {
   assert.equal(gamesOf(u).length, 0);
 });
 
+test('PARTIE: Michel remplit le plafond pendant la partie : barème noté, rien versé, aucune ligne du quiz', async () => {
+  const u = player();
+  await turn(u, true, T0);
+  G.grantGift(u, 'michel', 3, T0 + 5_000);
+  let last;
+  for (let i = 1; i < 4; i++) last = await turn(u, true, T0 + i * 10_000);
+  assert.deepEqual(last.done, { correct: 4, of: 4, reward: 3, credited: 0 });
+  assert.equal(last.newBalance, 3);
+  assert.deepEqual(giftsOf(u), [{ source: 'michel', amount: 3 }]);
+  const [g] = gamesOf(u);
+  assert.deepEqual([g.correct, g.reward, g.credited, g.ended_at_ms], [4, 3, 0, T0 + 31_000]);
+});
+
 test('PARTIE: le seuil se vérifie au début seulement', async () => {
   const u = player();
   await turn(u, true, T0);
@@ -356,6 +375,39 @@ test('PARTIE: deux demandes simultanées au départ : une seule partie, une seul
   const [a, b] = await Promise.all([Z.askQuestion(u, T0, lent), Z.askQuestion(u, T0, lent)]);
   assert.equal(a.id, b.id);
   assert.equal(questionsOf(u), 1);
+  assert.equal(gamesOf(u).length, 1);
+});
+
+test('PARTIE: un tirage dépassé pendant l\'attente de TMDB n\'est pas écrit, il est refait', async () => {
+  // Un seul film, la question 1 sur l'année. Pendant que la demande A attend TMDB pour l'image, une demande B fait le
+  // même tirage (l'image), pose la question 2 et le visiteur y répond. Le tirage de A, fait pour une partie à une
+  // question, reposerait l'image en question 3 : il n'est pas écrit, et le nouveau tirage prend la sorte qui reste.
+  const u = user(0);
+  watched(u, film({ title: 'Brazil', aisle: 'course' }), 100);
+  for (const title of ['Alien', 'Ran', 'Seven']) film({ title, aisle: 'course' });
+  await turn(u, true, T0, { ...DEPS, kinds: ['annee'] });
+  const b = { rand: () => 0.99, kinds: ['image', 'realisateur'], textlessBackdrop: async () => '/course.jpg', ...FIXE };
+  let interrupted = false;
+  const a = {
+    ...b,
+    textlessBackdrop: async () => {
+      if (!interrupted) {
+        interrupted = true;
+        await turn(u, true, T0 + 10_000, b);
+      }
+      return '/course.jpg';
+    },
+  };
+  const q = await Z.askQuestion(u, T0 + 10_000, a);
+  assert.ok(interrupted);
+  assert.deepEqual([q.position, q.kind], [3, 'realisateur']);
+  const rows = db.prepare('SELECT kind, position FROM quiz_questions WHERE user_id = ? ORDER BY position').all(u)
+    .map((r) => ({ ...r }));
+  assert.deepEqual(rows, [
+    { kind: 'annee', position: 1 },
+    { kind: 'image', position: 2 },
+    { kind: 'realisateur', position: 3 },
+  ]);
   assert.equal(gamesOf(u).length, 1);
 });
 
@@ -559,6 +611,130 @@ test('PARTIE: un choix hors de 0 à 3 est refusé', async () => {
     assert.throws(() => Z.answerQuestion(u, q.id, bad, T0 + 1_000), { code: 'invalid' }, String(bad));
   }
   assert.equal(rowOf(q.id).outcome, null);
+});
+
+test('REPRISE: la partie reprend où elle en était', async () => {
+  const u = player();
+  await turn(u, true, T0);
+  const tard = T0 + 3 * 3_600_000; // 14 h à Paris, le même jour
+  const s = Z.quizStatus(u, tard);
+  assert.deepEqual([s.kind, s.game, s.open, s.expired, s.finished],
+    ['quiz', { id: gamesOf(u)[0].id, asked: 1, correct: 1, of: 4 }, null, null, null]);
+  const q2 = await Z.askQuestion(u, tard, DEPS);
+  assert.equal(q2.position, 2);
+  assert.equal(gamesOf(u).length, 1);
+});
+
+test('REPRISE: question laissée en plan, temps écoulé, puis la suivante le même jour', async () => {
+  const u = player();
+  const q = await Z.askQuestion(u, T0, DEPS);
+  const s = Z.quizStatus(u, T0 + 30_000);
+  assert.deepEqual(s.expired, { intro: q.intro, prompt: q.prompt, answer: q.choices[answerOf(q.id)] });
+  assert.deepEqual([s.kind, s.game.asked, s.game.correct, s.open, s.finished], ['quiz', 1, 0, null, null]);
+  const q2 = await Z.askQuestion(u, T0 + 60_000, DEPS);
+  assert.equal(q2.position, 2);
+  assert.equal(gamesOf(u).length, 1);
+});
+
+test('REPRISE: la 4ᵉ question laissée en plan termine la partie', async () => {
+  const u = player();
+  for (let i = 0; i < 3; i++) await turn(u, true, T0 + i * 10_000);
+  const q4 = await Z.askQuestion(u, T0 + 30_000, DEPS);
+  assert.equal(q4.position, 4);
+  const s = Z.quizStatus(u, T0 + 60_000);
+  assert.deepEqual(s.expired, { intro: q4.intro, prompt: q4.prompt, answer: q4.choices[answerOf(q4.id)] });
+  assert.deepEqual(s.finished, { correct: 3, of: 4, reward: 2, credited: 2 });
+  assert.deepEqual([s.kind, s.reason], ['ferme', 'credits']);
+  assert.equal(balance(u), 2);
+  assert.deepEqual(giftsOf(u), [{ source: 'quiz', amount: 2 }]);
+  const [g] = gamesOf(u);
+  assert.deepEqual([g.correct, g.reward, g.credited, g.ended_at_ms], [3, 2, 2, T0 + 60_000]);
+});
+
+test('MINUIT: une partie inachevée se termine à la première lecture du lendemain', async () => {
+  const u = player();
+  await turn(u, true, T0);
+  await turn(u, true, T0 + 10_000);
+  // Encore la veille au soir : la partie attend la suite.
+  const soir = Z.quizStatus(u, Date.UTC(2026, 11, 14, 22, 59));
+  assert.deepEqual([soir.kind, soir.game.asked, soir.finished], ['quiz', 2, null]);
+  const s = Z.quizStatus(u, LENDEMAIN);
+  assert.deepEqual(s.finished, { correct: 2, of: 4, reward: 1, credited: 1 });
+  assert.equal(s.expired, null);
+  assert.deepEqual([s.kind, s.reason, s.gamesLeftThisWeek], ['ferme', 'credits', 2]);
+  assert.equal(balance(u), 1);
+  assert.deepEqual(giftDaysOf(u), [{ source: 'quiz', amount: 1, day: '2026-12-14' }]);
+  const [g] = gamesOf(u);
+  assert.deepEqual([g.correct, g.reward, g.credited, g.ended_at_ms], [2, 1, 1, LENDEMAIN]);
+});
+
+test('MINUIT: une question encore ouverte à minuit, sa réponse termine la partie', async () => {
+  const u = player();
+  const q = await Z.askQuestion(u, VEILLE_23H59_50, DEPS);
+  // 0 h 00 min 02 s : la question court encore, la partie n'est pas soldée tant qu'elle est ouverte.
+  const s = Z.quizStatus(u, VEILLE_23H59_50 + 12_000);
+  assert.deepEqual([s.kind, s.open?.id, s.expired, s.finished], ['quiz', q.id, null, null]);
+  const r = Z.answerQuestion(u, q.id, answerOf(q.id), Date.UTC(2026, 11, 14, 23, 0, 5));
+  assert.deepEqual([r.outcome, r.position, r.correctSoFar], ['juste', 1, 1]);
+  assert.deepEqual(r.done, { correct: 1, of: 4, reward: 1, credited: 1 });
+  assert.equal(r.newBalance, 1);
+  assert.equal(r.next.finished, null); // rendu par `done`, pas une seconde fois
+  assert.deepEqual(giftDaysOf(u), [{ source: 'quiz', amount: 1, day: '2026-12-14' }]);
+});
+
+test('MINUIT: le gain compte dans le plafond du jour de la partie', async () => {
+  const u = player();
+  G.grantGift(u, 'michel', 2, T0);
+  setCredits(u, 0);
+  await turn(u, true, T0);
+  await turn(u, true, T0 + 10_000);
+  assert.equal(Z.quizStatus(u, LENDEMAIN).finished.credited, 1);
+  assert.equal(G.giftRoomToday(u, LENDEMAIN), 3);
+  assert.equal(G.giftRoomToday(u, T0), 0);
+});
+
+test('MINUIT: une nouvelle partie le lendemain solde d\'abord celle de la veille', async () => {
+  const u = player();
+  await turn(u, false, T0);
+  // Aucune lecture de l'état entre-temps : la demande de question du lendemain est la première lecture.
+  const q = await Z.askQuestion(u, LENDEMAIN, DEPS);
+  assert.equal(q.position, 1);
+  const [veille, jour] = gamesOf(u);
+  assert.deepEqual([veille.day, veille.correct, veille.reward, veille.credited, veille.ended_at_ms],
+    ['2026-12-14', 0, 0, 0, LENDEMAIN]);
+  assert.deepEqual([jour.day, jour.ended_at_ms, rowOf(q.id).game_id], ['2026-12-15', null, jour.id]);
+  assert.deepEqual(giftsOf(u), []);
+});
+
+test('RÉSULTAT: expired et finished ne sont rendus qu\'une fois', async () => {
+  // À minuit : la question 2, posée à 23 h 59 min 50 s et laissée en plan, est close et la partie soldée à 0 h 05.
+  const u = player();
+  await turn(u, true, T0);
+  const q2 = await Z.askQuestion(u, VEILLE_23H59_50, DEPS);
+  const first = Z.quizStatus(u, LENDEMAIN);
+  assert.deepEqual(first.expired, { intro: q2.intro, prompt: q2.prompt, answer: q2.choices[answerOf(q2.id)] });
+  assert.deepEqual(first.finished, { correct: 1, of: 4, reward: 1, credited: 1 });
+  const second = Z.quizStatus(u, LENDEMAIN + 1_000);
+  assert.deepEqual([second.expired, second.finished], [null, null]);
+  // Une réponse tardive à la question close rend le résultat enregistré, sans rien de plus.
+  const late = Z.answerQuestion(u, q2.id, answerOf(q2.id), LENDEMAIN + 2_000);
+  assert.deepEqual([late.outcome, late.done, late.next.finished], ['temps', first.finished, null]);
+  assert.deepEqual(giftsOf(u), [{ source: 'quiz', amount: 1 }]);
+  // Le jour même, quand la 4ᵉ question laissée en plan termine une partie à 0 sur 4.
+  const v = player();
+  for (let i = 0; i < 3; i++) await turn(v, false, T0 + i * 10_000);
+  await Z.askQuestion(v, T0 + 30_000, DEPS);
+  const a = Z.quizStatus(v, T0 + 60_000);
+  assert.notEqual(a.expired, null);
+  assert.deepEqual(a.finished, { correct: 0, of: 4, reward: 0, credited: 0 });
+  const b = Z.quizStatus(v, T0 + 61_000);
+  assert.deepEqual([b.expired, b.finished, b.kind, b.reason], [null, null, 'ferme', 'jour']);
+});
+
+test('IMAGE: lib/quiz.ts ne charge sharp que pour la question d\'image', () => {
+  const src = readFileSync(new URL('../../lib/quiz.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /^import .* from '\.\/quiz-image'/m);
+  assert.match(src, /await import\('\.\/quiz-image'\)/);
 });
 
 test('COUP DE POUCE: à zéro sans film interrogeable, 2 crédits, une seule fois', () => {

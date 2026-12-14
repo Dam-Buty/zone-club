@@ -6,7 +6,6 @@ import { QUIZ_KINDS, composeQuestion, normalizeChoice, randomCrop } from './quiz
 import type { ComposedQuestion, QuizFilm, QuizKind, QuizPools, RelCrop } from './quiz-compose';
 import { getMovieBackdrops } from './tmdb';
 import { getTmdbImageBytes } from './tmdb-image';
-import { cropDetail } from './quiz-image';
 
 // Le Hess Quizz et le coup de pouce du débutant (spec 2026-12-11-borne-quiz-credits, §§ 7, 8 et 14), sur la base.
 //
@@ -14,9 +13,10 @@ import { cropDetail } from './quiz-image';
 // (4 justes → 3 crédits, 3 → 2, 2 → 1, 1 → 1, 0 → 0), dans la limite du plafond commun de `lib/credit-gifts.ts` compté
 // au jour de la partie, avec une ligne de registre par partie. Une partie ne commence qu'à zéro crédit (vérifié au
 // début seulement), une par jour de Paris et trois par semaine de Paris, comptée dès sa première question. 20 s par
-// question, plus 5 s de marge réseau. Une seule partie et une seule question ouvertes par visiteur (index uniques
-// partiels) : en redemander une rend la même. La bonne réponse et l'image ne quittent jamais le serveur avant la
-// réponse : `QuizQuestionView` n'en porte ni l'indice ni le chemin.
+// question, plus 5 s de marge réseau. Une partie interrompue reprend le même jour ; à minuit, elle se termine avec ce
+// qu'elle a, soldée à la première lecture qui suit (§ 14.3). Une seule partie et une seule question ouvertes par
+// visiteur (index uniques partiels) : en redemander une rend la même. La bonne réponse et l'image ne quittent jamais le
+// serveur avant la réponse : `QuizQuestionView` n'en porte ni l'indice ni le chemin.
 
 export { QUIZ_GAME_QUESTIONS, QUIZ_WEEKLY_GAMES };
 export const QUIZ_ANSWER_MS = 20_000;
@@ -47,6 +47,7 @@ export type QuizGameOutcome = { correct: number; of: number; reward: number; cre
 
 export type QuizGameProgress = { id: number; asked: number; correct: number; of: number };
 
+/** `expired` et `finished` : la question close et la partie soldée par cette lecture de l'état, rendues une fois. */
 export type QuizStatus = (
   | { kind: 'quiz'; game: QuizGameProgress | null; open: QuizQuestionView | null }
   | { kind: 'coup-de-pouce'; amount: number }
@@ -207,11 +208,41 @@ function closeExpired(userId: number, nowMs: number): QuizExpired | null {
   return { intro: open.intro, prompt: open.prompt, answer: choicesOf(open)[open.answer_index] };
 }
 
-// L'ordre de la spec (§ 14.4) : une partie commencée se joue jusqu'au bout quel que soit le solde ; une nouvelle ne
-// commence qu'à zéro crédit, avec un film interrogeable, sans partie aujourd'hui ni trois cette semaine, et sous le
-// plafond. `gamesLeftThisWeek` compte la partie en cours comme déjà jouée.
+/** Minuit, heure de Paris, est passé depuis le début de la partie : elle ne va pas plus loin (spec § 14.3). */
+const pastDay = (game: GameRow, nowMs: number): boolean => game.day < parisDay(nowMs);
+
+// Le gain d'une partie, une fois : bonnes réponses (une question close sans réponse ou jamais posée n'en est pas une),
+// barème, puis le don au registre (une ligne par partie), compté dans le plafond du jour où la partie a commencé
+// (`started_at_ms`), même soldée le lendemain. Rend le résultat enregistré, sans rien refaire si elle est déjà soldée.
+function settleGame(gameId: number, nowMs: number): QuizGameOutcome {
+  const game = gameById(gameId);
+  if (game.ended_at_ms !== null) return outcomeOf(game);
+  const correct = (db.prepare("SELECT COUNT(*) AS c FROM quiz_questions WHERE game_id = ? AND outcome = 'juste'")
+    .get(gameId) as { c: number }).c;
+  const reward = gameReward(correct);
+  const credited = reward > 0 ? grantGift(game.user_id, 'quiz', reward, game.started_at_ms).given : 0;
+  db.prepare('UPDATE quiz_games SET ended_at_ms = ?, correct = ?, reward = ?, credited = ? WHERE id = ? AND ended_at_ms IS NULL')
+    .run(nowMs, correct, reward, credited, gameId);
+  return outcomeOf(gameById(gameId));
+}
+
+// Solde la partie ouverte qui ne peut plus avancer, sans question ouverte : sa 4ᵉ question vient d'être close sans
+// réponse, ou minuit est passé. Une question encore ouverte après minuit se joue jusqu'au bout : c'est sa réponse qui
+// solde la partie (`answerTx`), ou sa clôture par `closeExpired` à une lecture suivante.
+function settleStalled(userId: number, nowMs: number): QuizGameOutcome | null {
+  const game = openGame(userId);
+  if (!game || openRow(userId)) return null;
+  if (progressOf(game).asked < QUIZ_GAME_QUESTIONS && !pastDay(game, nowMs)) return null;
+  return settleGame(game.id, nowMs);
+}
+
+// L'ordre de la spec (§§ 14.3 et 14.4) : la question périmée close, puis la partie arrêtée soldée ; une partie
+// commencée se joue jusqu'au bout quel que soit le solde ; une nouvelle ne commence qu'à zéro crédit, avec un film
+// interrogeable, sans partie aujourd'hui ni trois cette semaine, et sous le plafond. `gamesLeftThisWeek` compte la
+// partie en cours comme déjà jouée.
 const statusTx = db.transaction((userId: number, nowMs: number): QuizStatus => {
   const expired = closeExpired(userId, nowMs);
+  const finished = settleStalled(userId, nowMs);
   const startedThisWeek = (db.prepare('SELECT COUNT(*) AS c FROM quiz_games WHERE user_id = ? AND week = ?')
     .get(userId, parisWeek(nowMs)) as { c: number }).c;
   const playedToday = db.prepare('SELECT 1 FROM quiz_games WHERE user_id = ? AND day = ?')
@@ -219,7 +250,7 @@ const statusTx = db.transaction((userId: number, nowMs: number): QuizStatus => {
   const common = {
     gamesLeftThisWeek: playableGamesLeft({ startedThisWeek, playedToday, weekday: parisWeekday(nowMs) }),
     expired,
-    finished: null,
+    finished,
   };
   const game = openGame(userId);
   if (game) {
@@ -238,7 +269,10 @@ const statusTx = db.transaction((userId: number, nowMs: number): QuizStatus => {
   return { kind: 'quiz', game: null, open: null, ...common };
 });
 
-/** L'état du quiz pour ce visiteur, après avoir clos sa question périmée (rendue dans `expired`). */
+/**
+ * L'état du quiz pour ce visiteur, après avoir clos sa question périmée (rendue dans `expired`) et soldé sa partie
+ * arrêtée (rendue dans `finished`).
+ */
 export function quizStatus(userId: number, nowMs: number): QuizStatus {
   return statusTx(userId, nowMs);
 }
@@ -334,8 +368,11 @@ async function tmdbTextlessBackdrop(tmdbId: number, rand: () => number): Promise
 /**
  * Le détail recadré, préparé comme la route de l'image le servira (mêmes octets w1280, même `cropDetail`) : le cache
  * disque est chauffé, et une image que TMDB ou sharp ne peut pas rendre est écartée avant que la question ne compte.
+ * sharp n'est chargé qu'ici, à la première question d'image (spec § 14.6) : s'il manque, l'import échoue et seule la
+ * sorte « image » est sautée.
  */
 async function tmdbImageDetail(imagePath: string, crop: RelCrop): Promise<void> {
+  const { cropDetail } = await import('./quiz-image');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -444,16 +481,41 @@ const isUniqueConflict = (e: unknown): boolean =>
 
 const notOpen = () => new QuizError('closed', "Le Hess Quizz n'est pas ouvert pour le moment.");
 
-// L'écriture, revérifiée dans sa transaction : pendant l'attente de TMDB, une autre demande du même visiteur a pu poser
-// sa question, ou l'état a pu changer. Sans partie ouverte, la partie naît ici avec sa première question : elle n'est
-// jamais comptée sans question.
-const insertTx = db.transaction((userId: number, nowMs: number, draft: Draft): QuizQuestionView => {
-  const status = quizStatus(userId, nowMs);
+type PlayableStatus = Extract<QuizStatus, { kind: 'quiz' }>;
+
+/**
+ * La garde commune à la demande et à l'écriture d'une question : refus si le quiz n'est pas ouvert, ou si la partie a
+ * déjà ses 4 questions (défensif : la lecture de l'état solde une telle partie, elle n'arrive plus jusqu'ici). Une
+ * question ouverte (`open`) est à rendre telle quelle.
+ */
+function playable(status: QuizStatus): PlayableStatus {
   if (status.kind !== 'quiz') throw notOpen();
+  if (!status.open && status.game && status.game.asked >= QUIZ_GAME_QUESTIONS) throw notOpen();
+  return status;
+}
+
+/** L'état de la partie pour lequel une question est tirée : la partie (null : pas encore commencée), ses questions. */
+type DraftBasis = { gameId: number | null; asked: number };
+
+const basisOf = (status: PlayableStatus): DraftBasis =>
+  ({ gameId: status.game?.id ?? null, asked: status.game?.asked ?? 0 });
+
+// L'écriture, revérifiée dans sa transaction : pendant l'attente de TMDB, une autre demande du même visiteur a pu poser
+// sa question (rendue telle quelle), ou la poser et y répondre, ou l'état a pu changer. Un tirage fait pour un autre
+// état de la partie (`basis`) n'est pas écrit : il pourrait reposer la question que l'autre demande vient de poser.
+// Null : à tirer de nouveau. Sans partie ouverte, la partie naît ici avec sa première question : elle n'est jamais
+// comptée sans question.
+const insertTx = db.transaction((
+  userId: number,
+  nowMs: number,
+  draft: Draft,
+  basis: DraftBasis,
+): QuizQuestionView | null => {
+  const status = playable(quizStatus(userId, nowMs));
   if (status.open) return status.open;
-  // Une partie a au plus 4 questions : la 4ᵉ posée, il n'y a plus de suivante.
-  if (status.game && status.game.asked >= QUIZ_GAME_QUESTIONS) throw notOpen();
-  const gameId = status.game?.id ?? Number(db.prepare(
+  const now = basisOf(status);
+  if (now.gameId !== basis.gameId || now.asked !== basis.asked) return null;
+  const gameId = now.gameId ?? Number(db.prepare(
     'INSERT INTO quiz_games (user_id, day, week, started_at_ms) VALUES (?, ?, ?, ?)',
   ).run(userId, parisDay(nowMs), parisWeek(nowMs), nowMs).lastInsertRowid);
   const { film, question, crop } = draft;
@@ -475,7 +537,7 @@ const insertTx = db.transaction((userId: number, nowMs: number, draft: Draft): Q
     nowMs,
     nowMs + QUIZ_ANSWER_MS,
     gameId,
-    (status.game?.asked ?? 0) + 1,
+    now.asked + 1,
   ).lastInsertRowid);
   return viewOf(db.prepare('SELECT * FROM quiz_questions WHERE id = ?').get(id) as QuestionRow, nowMs);
 });
@@ -492,44 +554,35 @@ export async function askQuestion(userId: number, nowMs: number, deps: AskDeps =
   const imageDetail = deps.imageDetail ?? tmdbImageDetail;
   const clock = deps.clock ?? Date.now;
   const startedAt = clock();
-  const before = quizStatus(userId, nowMs);
-  if (before.kind !== 'quiz') throw notOpen();
-  if (before.open) return before.open;
-  if (before.game && before.game.asked >= QUIZ_GAME_QUESTIONS) throw notOpen();
-  const draft = await draftQuestion(userId, before.game?.id ?? null, nowMs, rand, kinds, backdropOf, imageDetail);
-  if (!draft) throw new QuizError('closed', "Aucune question n'est possible pour le moment.");
   // Les 20 s partent de l'écriture, après l'attente de TMDB : c'est à peu près quand la borne reçoit la question et
   // lance son compte à rebours ; l'échéance et les secondes envoyées en tiennent compte.
-  const at = nowMs + Math.max(0, clock() - startedAt);
-  try {
-    return insertTx(userId, at, draft);
-  } catch (e) {
-    // Un autre processus a ouvert la partie ou posé la question entre-temps : les index uniques partiels ont refusé
-    // l'écriture, annulée en entier par la transaction ; on rend la question ouverte.
-    const open = isUniqueConflict(e) ? openRow(userId) : undefined;
-    if (open) return viewOf(open, at);
-    throw e;
+  const elapsed = () => nowMs + Math.max(0, clock() - startedAt);
+  // Deux tirages au plus : le premier a pu être dépassé pendant l'attente de TMDB (voir `insertTx`).
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const before = playable(quizStatus(userId, elapsed()));
+    if (before.open) return before.open;
+    const draft = await draftQuestion(userId, before.game?.id ?? null, nowMs, rand, kinds, backdropOf, imageDetail);
+    if (!draft) throw new QuizError('closed', "Aucune question n'est possible pour le moment.");
+    const at = elapsed();
+    try {
+      const view = insertTx(userId, at, draft, basisOf(before));
+      if (view) return view;
+    } catch (e) {
+      // Un autre processus a ouvert la partie ou posé la question entre-temps : les index uniques partiels ont refusé
+      // l'écriture, annulée en entier par la transaction ; on rend la question ouverte.
+      const open = isUniqueConflict(e) ? openRow(userId) : undefined;
+      if (open) return viewOf(open, at);
+      throw e;
+    }
   }
+  throw new QuizError('closed', 'La partie a changé pendant la préparation de la question.');
 }
 
 // --- Répondre --------------------------------------------------------------------------------------------------------
 
-// Le gain d'une partie, une fois : bonnes réponses, barème, puis le don au registre (une ligne par partie), compté dans
-// le plafond du jour où la partie a commencé (`started_at_ms`), même soldée plus tard. Rien si elle l'est déjà.
-function settleGame(gameId: number, nowMs: number): void {
-  const game = gameById(gameId);
-  if (game.ended_at_ms !== null) return;
-  const correct = (db.prepare("SELECT COUNT(*) AS c FROM quiz_questions WHERE game_id = ? AND outcome = 'juste'")
-    .get(gameId) as { c: number }).c;
-  const reward = gameReward(correct);
-  const credited = reward > 0 ? grantGift(game.user_id, 'quiz', reward, game.started_at_ms).given : 0;
-  db.prepare('UPDATE quiz_games SET ended_at_ms = ?, correct = ?, reward = ?, credited = ? WHERE id = ? AND ended_at_ms IS NULL')
-    .run(nowMs, correct, reward, credited, gameId);
-}
-
-// La réponse, et à la 4ᵉ le solde de la partie, dans une même transaction (spec § 14.4). Aucune question n'est créditée
-// seule. Une question déjà close rend son résultat enregistré, `done` compris, sans nouveau gain : un double appui ou un
-// nouvel essai après une panne réseau est sans effet.
+// La réponse, et le solde de la partie à la 4ᵉ ou après minuit, dans une même transaction (spec §§ 14.3 et 14.4).
+// Aucune question n'est créditée seule. Une question déjà close rend son résultat enregistré, `done` compris, sans
+// nouveau gain : un double appui ou un nouvel essai après une panne réseau est sans effet.
 const answerTx = db.transaction(
   (userId: number, questionId: number, chosenIndex: number | null, nowMs: number): QuizAnswerResult => {
     if (chosenIndex !== null && !(Number.isInteger(chosenIndex) && chosenIndex >= 0 && chosenIndex <= 3)) {
@@ -547,7 +600,8 @@ const answerTx = db.transaction(
         .run(outcome, chosenIndex, nowMs, row.id);
       row.outcome = outcome;
       row.chosen_index = chosenIndex;
-      if (position >= QUIZ_GAME_QUESTIONS) settleGame(gameId, nowMs);
+      // Après minuit, la réponse à la question restée ouverte compte, puis la partie s'arrête là (spec § 14.3).
+      if (position >= QUIZ_GAME_QUESTIONS || pastDay(gameById(gameId), nowMs)) settleGame(gameId, nowMs);
     }
     const game = gameById(gameId);
     // Compté jusqu'à cette question : un double appui rend le même nombre, même si la suivante a été répondue depuis.
