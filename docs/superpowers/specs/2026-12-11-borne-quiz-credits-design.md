@@ -3,7 +3,10 @@
 - **Date** : 11/12/2026
 - **Statut** : relu par un constructeur neuf le 11/12 (cinq questions, tranchées par Claude et intégrées : §§ 7.4,
   7.6, 8, 12) ; **validé par Rusmir le 12/12**, avec deux corrections intégrées : le quiz n'apparaît qu'à zéro
-  crédit, et il s'appelle « Le Hess Quizz » (§ 13)
+  crédit, et il s'appelle « Le Hess Quizz » (§ 13) ; **révisé le 14/12** après les captures : le quiz se joue en
+  parties de 4 questions (§ 14), qui remplacent les règles de gain et de rythme des §§ 5.1 à 5.3 et 7.4 à 7.6 et le
+  montant du plafond du § 9 ; révision **validée par Rusmir le 14/12**, avec le titre retiré des questions, Michel qui
+  ne donne plus rien à 0 ou 1 crédit, et un seul film suffisant pour jouer
 - **Base** : `origin/main` = `d6703e6` (PR #78). Branche `feat/borne-quiz-credits`, worktree
   `../video-club-webgpu-commandes` (réutilisé : la branche des commandes est fusionnée ; serveurs sur 3004/3005).
 - **Documents voisins** : `2026-11-20-credits-au-moment-de-l-action-design.md` (§ 5.5 le bonus de la semaine,
@@ -33,6 +36,9 @@ Le chantier comprend donc trois choses, plus une règle commune :
    seule fois, avec une phrase de Michel écrite par Rusmir.
 4. **Un plafond commun** : les crédits offerts par le quiz et par Michel, le gérant du vidéoclub 3D, ne dépassent pas
    2 par jour. **[R]**
+
+> **Révisé le 14/12** : le quiz se joue en parties de 4 questions qui rapportent de 0 à 3 crédits, une par jour et
+> trois par semaine au plus ; le plafond commun passe à 3 par jour (§ 14).
 
 ## 2. Ce que le code fait aujourd'hui (lu le 11/12/2026)
 
@@ -104,6 +110,9 @@ Plus tard, une fois Michel refondu, il pourra poser lui-même les questions comp
 Le quiz et le coup de pouce ne s'ouvrent que lorsque le solde est **à zéro** (Rusmir, 12/12 : « le quiz n'apparaît
 qu'à zéro crédit »). Le serveur le vérifie lui-même.
 
+> **Révisé le 14/12** : le seuil tient toujours, mais il se vérifie au début d'une partie, et le gain tombe à la fin
+> de ses 4 questions (§ 14.1 et 14.3). La seconde conséquence ci-dessous ne vaut plus.
+
 Conséquences **[C]** :
 - À 1 crédit devant une nouveauté (2 crédits), « Crédits insuffisants » montre le bonus et les astuces, pas le quiz :
   le visiteur peut encore louer un film à 1 crédit.
@@ -112,6 +121,8 @@ Conséquences **[C]** :
   suivante reste possible.
 
 ### 5.2 Le panneau « Crédits insuffisants » **[C]**
+
+> **Révisé le 14/12** : la ligne du quiz et les phrases qui disent pourquoi il est fermé sont au § 14.2.
 
 Il remplace l'avis à deux boutons actuel, qui ne peut pas porter une liste. Il garde son titre et sa première phrase,
 puis montre, dans cet ordre, seulement ce qui s'applique :
@@ -144,6 +155,9 @@ encore 3 questions aujourd'hui                 [ Jouer ]
 
 ### 5.3 « Mon compte » **[C]**
 
+> **Révisé le 14/12** : la ligne compte des parties, plus des questions, et propose « Reprendre » pendant une partie
+> interrompue (§ 14.2).
+
 Sous la ligne « Bonus de la semaine », une ligne « Le Hess Quizz », présente quand le solde est à zéro (§ 5.1), avec le nombre de questions restantes et le bouton « Jouer » ; ou la ligne du coup de pouce, quand il
 s'applique. Rusmir l'a demandé le 20/11 pour le bonus : on doit pouvoir récupérer ses crédits depuis son compte, pas
 seulement quand un message apparaît.
@@ -172,6 +186,8 @@ interrogeable : ses données sont toujours en base. **[C pour ce dernier point]*
 
 ### 7.2 Les sortes de questions **[R]**
 
+> **Révisé le 14/12** : les sortes restent, mais la question ne répète plus le titre du film (§ 14.2).
+
 1. **Le personnage** : « Dans « Django Unchained », qui joue Calvin J. Candie ? » — quatre acteurs.
 2. **L'acteur** : « Dans « Django Unchained », quel personnage joue Leonardo DiCaprio ? » — quatre personnages.
 3. **L'image** : un détail de l'image du film, recadré ; « De quel film est cette image ? » — quatre titres. Le titre
@@ -193,6 +209,9 @@ donnent pas quatre choix distincts est écartée). **[C]**
   à une place tirée au hasard.
 
 ### 7.4 Le déroulé et l'écran **[C]**
+
+> **Révisé le 14/12** : plus de crédit après chaque question ; le déroulé d'une partie et l'écran du résultat sont au
+> § 14.2. Le compte à rebours et la mise en évidence de la bonne réponse restent ceux d'ici.
 
 ```
 LE HESS QUIZZ                              ⏱ 20 s
@@ -218,6 +237,9 @@ Bonne réponse : +1 crédit · encore 2 questions aujourd'hui
 
 ### 7.5 Les règles **[R]** (proposées le 10/12, non contestées)
 
+> **Remplacé le 14/12 par le § 14.1**, sauf les 20 secondes, la bonne réponse gardée sur le serveur et la bonne
+> réponse montrée après une erreur, qui tiennent toujours.
+
 - Le quiz n'est ouvert qu'à zéro crédit (§ 5.1).
 - Une bonne réponse rapporte **1 crédit** ; au plus **2 crédits offerts par jour** (plafond commun, § 9) et **3
   questions par jour**.
@@ -226,6 +248,9 @@ Bonne réponse : +1 crédit · encore 2 questions aujourd'hui
 - Après une erreur, la borne montre la bonne réponse.
 
 ### 7.6 Ce que le serveur garantit **[C]**
+
+> **Révisé le 14/12** : le § 14.4 dit ce qui change (une partie ouverte à la fois, comptée dès sa première question,
+> gain écrit à la fin). Le reste de cette section tient.
 
 - Une seule question ouverte à la fois par visiteur. En demander une alors qu'une est ouverte rend **la même**
   question : on ne peut pas en tirer une autre jusqu'à tomber sur une facile.
@@ -273,6 +298,9 @@ la place du quiz, ce texte, mot pour mot **[R]** :
   le vidéoclub 3D, explique le changement de ton. **[C]**
 
 ## 9. Le registre des crédits offerts, et Michel **[R pour le plafond commun, C pour le mécanisme]**
+
+> **Révisé le 14/12** : le plafond commun passe de 2 à **3** par jour de Paris, et le quiz écrit une ligne par partie
+> (§ 14.1, 14.4 et 14.5).
 
 - Une table de registre : une ligne par don, avec le visiteur, la source (`quiz`, `michel`, `debutant`), le montant,
   la date et le jour de Paris.
@@ -331,3 +359,137 @@ panneau « Crédits insuffisants », les astuces, l'écran du quiz, la ligne de 
 9. Une seule livraison : validée.
 10. Le nom : « le nom quiz club est un peu pourri », dire plutôt **« Le Hess Quizz »**. Les autres phrases restent
     des propositions.
+
+## 14. Révision du 14/12 : la partie de 4 questions
+
+Rusmir, 14/12, devant les captures de la première version : « un crédit par bonne réponse… ça fait trop ». Sa règle :
+« une partie = 4 questions ; si toutes justes 3 crédits offerts, si une erreur 2 crédits, si une seule bonne réponse
+1 crédit offert pour la charité ; un quiz par jour, 3 quiz semaine max ». Le même jour, il a tranché les quatre points
+que sa phrase laissait ouverts : 2 bonnes réponses rapportent 1 crédit et 0 n'en rapporte aucun ; le plafond commun
+avec Michel passe à 3 ; une partie interrompue reprend le même jour ; la semaine va du lundi au dimanche. **[R]**
+
+Cette section remplace, pour le quiz, les règles de gain et de rythme des §§ 5.1 à 5.3 et 7.4 à 7.6, et le montant
+du plafond du § 9. Le reste du document tient : les films interrogés, les sortes de questions, les mauvaises
+réponses, le seuil de zéro crédit, le coup de pouce, les astuces.
+
+### 14.1 Les règles **[R]**
+
+- Une **partie** compte **4 questions**, posées une à une, avec **20 secondes** pour chacune (plus 5 s de marge côté
+  serveur, comme avant).
+- Le gain se calcule **à la fin de la partie** :
+
+  | Bonnes réponses | Crédits offerts |
+  |---|---|
+  | 4 sur 4 | 3 |
+  | 3 sur 4 | 2 |
+  | 2 sur 4 | 1 |
+  | 1 sur 4 | 1, « pour la charité » |
+  | 0 sur 4 | 0 |
+
+- **Une partie par jour** de Paris, et **trois parties par semaine** au plus, du lundi 0 h au dimanche minuit, heure
+  de Paris. Le quiz rapporte donc au plus 9 crédits par semaine.
+- Le quiz ne s'ouvre toujours qu'**à zéro crédit** (§ 5.1).
+- **Plafond commun** du quiz et de Michel : **3 crédits offerts par jour** de Paris, au lieu de 2. Michel ne donne
+  que ce qui reste : après un 4 sur 4, il ne donne plus rien ce jour-là.
+- Une **partie interrompue** reprend le même jour ; à minuit, elle se termine avec ce qu'elle a (§ 14.3).
+
+### 14.2 Le déroulé et l'écran **[C]**
+
+```
+LE HESS QUIZZ · question 2 sur 4               ⏱ 20 s
+Vous avez regardé « Django Unchained ».
+Qui joue Calvin J. Candie ?
+
+  [ Jamie Foxx ]          [ Christoph Waltz ]
+  [ Leonardo DiCaprio ]   [ Samuel L. Jackson ]
+```
+
+- **[R] 14/12** : la question ne répète pas le titre déjà donné par la première ligne. « Vous avez regardé
+  « Whiplash ». » puis « Qui joue Jim ? », « Quel personnage joue Miles Teller ? », « Qui l'a réalisé ? », « En quelle
+  année est-il sorti ? ». La question d'image garde « De quel film est cette image ? », sans première ligne, puisque le
+  titre est la réponse.
+- Après chaque réponse, la borne montre la bonne réponse comme avant (vert, rouge, image entière) avec « Bonne
+  réponse ! », « Raté : c'était … » ou « Temps écoulé : c'était … », **sans crédit** : le gain ne tombe qu'à la fin.
+  Puis « Question suivante ». Le compte à rebours d'une question ne part qu'à son affichage ; entre deux questions,
+  le visiteur prend son temps.
+- Après la 4ᵉ réponse, l'écran du résultat :
+
+  ```
+  LE HESS QUIZZ
+  3 sur 4 : +2 crédits
+  Prochaine partie demain · encore 1 partie cette semaine
+
+          [ Louer « X » ]      [ Fermer ]
+  ```
+
+  Phrases proposées : « 4 sur 4 ! +3 crédits », « 3 sur 4 : +2 crédits », « 2 sur 4 : +1 crédit », « 1 sur 4 :
+  allez, 1 crédit pour la charité. », « 0 sur 4 : pas de crédit cette fois. ». « Louer « X » » paraît si le visiteur
+  venait d'une fiche et peut maintenant payer le film.
+- Si Michel a déjà entamé le plafond du jour, la partie paie ce qui reste et le dit (« 4 sur 4 ! +1 crédit : vos 3
+  crédits offerts du jour sont atteints. »). Une partie ne commence pas si le plafond est déjà atteint.
+- La ligne du panneau « Crédits insuffisants » et celle de « Mon compte » :
+
+  ```
+  Le Hess Quizz : jusqu'à 3 crédits en 4 questions
+  encore 2 parties cette semaine                  [ Jouer ]
+  ```
+
+  Pendant une partie interrompue : « Partie en cours : question 3 sur 4 » et [ Reprendre ]. Quand le quiz est fermé,
+  une ligne dit pourquoi : « Vous avez joué aujourd'hui. Revenez demain. », « Vos 3 parties de la semaine sont
+  jouées. Revenez lundi. », « Vous avez reçu vos 3 crédits offerts du jour. Revenez demain. ». Sans aucun film regardé
+  jusqu'au bout ni critiqué, une fois le coup de pouce reçu : « Regardez un film jusqu'au bout pour jouer au Hess
+  Quizz. » **[R] 14/12**. À 1 crédit devant un film à 2 crédits, le panneau dit « Un film à 1 crédit reste
+  possible. » ; cette phrase n'apparaît nulle part ailleurs, ni sur l'écran du quiz. **[C]**
+
+### 14.3 La partie interrompue **[R pour la règle, C pour le détail]**
+
+- Si le visiteur s'en va pendant une question, elle est close en « temps écoulé » à son échéance, comme avant (§ 7.6).
+- À son retour le même jour, le panneau et « Mon compte » proposent « Reprendre » : la borne montre d'abord le
+  résultat de la question manquée (la question, puis la réponse), puis pose la suivante.
+- Une partie commencée se termine quel que soit le solde entre-temps (bonus reçu, rembobinage) : le seuil de zéro
+  crédit se vérifie au début de la partie seulement. **[C]**
+- À minuit, heure de Paris, une partie inachevée se termine : les questions non posées comptent comme ratées, et le
+  gain du barème est versé. Le serveur la termine à la première lecture qui suit (état du quiz, nouvelle partie) ; le
+  crédit compte dans le plafond du jour de la partie. **[C]**
+
+### 14.4 Ce que le serveur garantit **[C]**
+
+Ceci remplace le § 7.6 sur les points suivants ; le reste du § 7.6 tient (une seule question ouverte, rien de la
+réponse ni de l'image entière dans ce que reçoit le téléphone avant la réponse, délai vérifié par le serveur, « par
+jour » = jour de Paris).
+
+- Une seule partie ouverte à la fois par visiteur : en demander une quand une est ouverte rend celle-là.
+- Une partie compte dans la journée et dans la semaine **dès que sa première question est posée**.
+- **Un seul film suffit pour jouer [R] 14/12.** Les 4 questions se répartissent sur les films interrogeables du
+  visiteur ; s'il n'en a qu'un, elles portent toutes sur lui, avec des sortes différentes (un film peut en donner
+  jusqu'à cinq, et les questions sur les personnages peuvent viser plusieurs rôles).
+- Le serveur évite de poser deux fois la même question dans une partie (même film et même sorte). S'il ne peut pas
+  faire autrement, par exemple avec un seul film aux données pauvres, il la repose avec les choix mélangés plutôt que
+  de bloquer la partie.
+- Le gain s'écrit dans une même transaction (crédit du compte, ligne du registre, résultat de la partie), à la 4ᵉ
+  réponse ou à la clôture de minuit ; un double appui ne crédite qu'une fois. Le registre reçoit **une ligne par
+  partie**, plus une par question.
+- Plafond commun : `quiz` + `michel` ≤ 3 par jour de Paris.
+
+### 14.5 Michel **[C]**
+
+- Son contexte dit aujourd'hui « 2 credits par jour au plus, quiz de la borne compris » (`lib/chat.ts:75`) : le
+  chiffre passe à 3.
+- **[R] 14/12** : à 0 ou 1 crédit, Michel ne donne plus de crédits ; il envoie le visiteur au Hess Quizz de la borne
+  (ou à son coup de pouce, s'il n'a encore rien regardé). Sans ce changement, un visiteur à zéro aurait obtenu chaque
+  jour chez Michel autant qu'un 4 sur 4, sans jouer : jusqu'à 21 crédits par semaine, contre 9 pour le quiz. Deux
+  endroits disent aujourd'hui le contraire et changent ensemble : la consigne (`lib/chat.ts:71`) et la description de
+  l'outil `add_credits` (`lib/chat-tools.ts:120`). Ses paliers à anecdote (2 ou 3 crédits, 4 et plus) ne bougent pas
+  et restent bornés par le plafond commun.
+
+### 14.6 Restes de la relecture finale, faits dans la même reprise **[C]**
+
+- Ne charger le module d'image (`sharp`) que pour la question d'image (`lib/quiz.ts:7-8`) : s'il manque en
+  production, seules les questions d'image sautent.
+- Depuis « Mon compte », « Fermer » pendant la première lecture ne lance plus de question (`KioskCreditHelp.tsx:67-69`).
+
+### 14.7 Laissé au constructeur
+
+- La forme des données (table des parties, ou colonne sur les questions). Les tables du quiz n'existent pas encore en
+  production ; une base de travail qui les a déjà doit continuer de démarrer.
+- Les phrases secondaires, dans le ton des textes existants.
