@@ -117,13 +117,13 @@ export function createChatTools(userId: number) {
     }),
 
     add_credits: tool({
-      description: 'Ajoute des credits au compte du client. Utilise pour le minigame de credits: si le client a 0-1 credits, donne 3 gratuits. Si 2-3 credits et qu\'il raconte une anecdote cinema plausible, donne 2. Si 4+ credits et anecdote obscure verifiable, donne 1.',
+      description: 'Ajoute des credits au compte du client. Utilise pour le minigame de credits: si le client a 0-1 credits, ne donne rien : envoie-le au Hess Quizz de la borne. Si 2-3 credits et qu\'il raconte une anecdote cinema plausible, donne 2. Si 4+ credits et anecdote obscure verifiable, donne 1.',
       inputSchema: z.object({
         amount: z.number().min(1).max(3).describe('Nombre de credits a ajouter (1-3)'),
         reason: z.string().describe('Raison courte pour les credits'),
       }),
       execute: async ({ amount, reason }) => {
-        // Le plafond commun (2 par jour de Paris, quiz compris) est tenu par le registre.
+        // Le plafond commun (3 par jour de Paris, quiz compris) est tenu par le registre.
         const { given, newBalance } = grantGift(userId, 'michel', amount, Date.now());
         return {
           action: 'credits' as const,

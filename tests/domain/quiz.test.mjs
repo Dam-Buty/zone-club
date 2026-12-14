@@ -251,7 +251,7 @@ test('QUIZ: 3 questions par jour, de nouveau le lendemain', async () => {
 
 test('QUIZ: plafond commun atteint par Michel → fermé « plafond »', async () => {
   const u = player();
-  G.grantGift(u, 'michel', 2, T0);
+  G.grantGift(u, 'michel', 3, T0);
   setCredits(u, 0);
   assert.deepEqual(Z.quizStatus(u, T0), { kind: 'ferme', reason: 'plafond', expired: null });
   await assert.rejects(Z.askQuestion(u, T0, DEPS), { code: 'closed' });
@@ -260,13 +260,13 @@ test('QUIZ: plafond commun atteint par Michel → fermé « plafond »', async (
 test('QUIZ: plafond atteint entre la question et la réponse : bonne réponse sans crédit', async () => {
   const u = player();
   const q = await Z.askQuestion(u, T0, DEPS);
-  G.grantGift(u, 'michel', 2, T0 + 1_000);
+  G.grantGift(u, 'michel', 3, T0 + 1_000);
   const r = Z.answerQuestion(u, q.id, answerOf(q.id), T0 + 2_000);
   assert.equal(r.outcome, 'juste');
   assert.equal(r.credited, 0);
-  assert.equal(r.newBalance, 2);
+  assert.equal(r.newBalance, 3);
   assert.equal(rowOf(q.id).credited, 0);
-  assert.deepEqual(giftsOf(u), [{ source: 'michel', amount: 2 }]);
+  assert.deepEqual(giftsOf(u), [{ source: 'michel', amount: 3 }]);
 });
 
 test('QUIZ: le solde a quitté zéro entre la question et la réponse : crédité quand même', async () => {
@@ -446,8 +446,8 @@ test('COUP DE POUCE: à zéro sans film interrogeable, 2 crédits, une seule foi
   assert.deepEqual(Z.quizStatus(u, T0 + DAY), { kind: 'ferme', reason: 'aucun-film', expired: null });
   assert.throws(() => Z.claimStarterGift(u, T0 + DAY), { code: 'closed', name: 'QuizError' });
   assert.equal(balance(u), 0);
-  // Hors plafond : les 2 crédits du jour restent au quiz.
-  assert.equal(G.giftRoomToday(u, T0), 2);
+  // Hors plafond : les 3 crédits du jour restent au quiz.
+  assert.equal(G.giftRoomToday(u, T0), 3);
   // Un film vu jusqu'au bout ensuite : le quiz s'ouvre.
   watched(u, film(), 100);
   assert.deepEqual(Z.quizStatus(u, T0 + DAY), { kind: 'quiz', questionsLeft: 3, open: null, expired: null });

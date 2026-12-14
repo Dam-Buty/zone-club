@@ -1,14 +1,15 @@
 import { db } from './db';
 import { parisDay } from '../src/utils/server-date';
 
-// Registre des crédits offerts (spec 2026-12-12 « Le Hess Quizz ») : le quiz et Michel partagent un plafond de 2
+// Registre des crédits offerts (spec 2026-12-12 « Le Hess Quizz ») : le quiz et Michel partagent un plafond de 3
 // crédits par jour civil de Paris ; le coup de pouce de départ (2 crédits, une fois par compte) est hors plafond.
 // Chaque don écrit sa ligne et crédite le compte dans la même transaction ; `db.transaction` s'imbrique en point de
 // sauvegarde quand l'appelant a déjà la sienne.
 
 export type GiftSource = 'quiz' | 'michel' | 'debutant';
 
-export const DAILY_GIFT_CAP = 2;
+// 3 crédits par jour civil de Paris.
+export const DAILY_GIFT_CAP = 3;
 export const STARTER_GIFT = 2;
 
 export interface GiftResult {

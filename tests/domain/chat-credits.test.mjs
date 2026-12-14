@@ -39,17 +39,27 @@ const run = (u, amount) => createChatTools(u).add_credits.execute({ amount, reas
 
 test('MICHEL: il donne au plus ce qui reste du plafond du jour', async () => {
   const u = user(0);
-  assert.deepEqual(await run(u, 3), { action: 'credits', amount: 2, newBalance: 2, reason: 'anecdote' });
-  assert.deepEqual(await run(u, 1), { action: 'credits', amount: 0, newBalance: 2, reason: 'anecdote', refused: true });
+  assert.deepEqual(await run(u, 3), { action: 'credits', amount: 3, newBalance: 3, reason: 'anecdote' });
+  assert.deepEqual(await run(u, 1), { action: 'credits', amount: 0, newBalance: 3, reason: 'anecdote', refused: true });
 });
 
 test('MICHEL: le quiz et Michel partagent le plafond', async () => {
   const u = user(0);
   G.grantGift(u, 'quiz', 1, Date.now());
-  assert.equal((await run(u, 3)).amount, 1);
+  assert.equal((await run(u, 3)).amount, 2);
 });
 
-test('MICHEL: son contexte annonce le plafond', () => {
-  assert.match(readText('lib/chat.ts'), /2 credits par jour au plus, quiz de la borne compris/);
+test('MICHEL: son contexte annonce le plafond de 3', () => {
+  assert.match(readText('lib/chat.ts'), /3 credits par jour au plus, quiz de la borne compris/);
   assert.match(readText('lib/chat.ts'), /J'ai deja ete genereux aujourd'hui, reviens demain\./);
+});
+
+test('MICHEL: à 0 ou 1 crédit, il envoie au Hess Quizz au lieu de donner', () => {
+  const chat = readText('lib/chat.ts');
+  const tools = readText('lib/chat-tools.ts');
+  assert.doesNotMatch(chat, /donne 3 credits gratuits/);
+  assert.match(chat, /Si le client a 0-1 credits: ne donne rien/);
+  assert.match(chat, /Hess Quizz/);
+  assert.doesNotMatch(tools, /donne 3 gratuits/);
+  assert.match(tools, /0-1 credits, ne donne rien : envoie-le au Hess Quizz de la borne\./);
 });

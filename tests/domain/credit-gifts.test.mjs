@@ -37,25 +37,25 @@ test('REGISTRE: un don crédite le compte et s\'inscrit', () => {
   assert.deepEqual(G.grantGift(u, 'michel', 1, T0), { given: 1, newBalance: 1 });
   assert.equal(G.giftsToday(u, T0), 1);
 });
-test('REGISTRE: plafond commun de 2 par jour, quiz et Michel confondus', () => {
+test('REGISTRE: plafond commun de 3 par jour, quiz et Michel confondus', () => {
   const u = user(0);
   assert.deepEqual(G.grantGift(u, 'quiz', 1, T0), { given: 1, newBalance: 1 });
-  assert.deepEqual(G.grantGift(u, 'michel', 3, T0), { given: 1, newBalance: 2 });
-  assert.deepEqual(G.grantGift(u, 'michel', 1, T0), { given: 0, newBalance: 2 });
+  assert.deepEqual(G.grantGift(u, 'michel', 3, T0), { given: 2, newBalance: 3 });
+  assert.deepEqual(G.grantGift(u, 'michel', 1, T0), { given: 0, newBalance: 3 });
   assert.equal(G.giftRoomToday(u, T0), 0);
 });
 test('REGISTRE: le plafond repart à minuit, heure de Paris', () => {
   const u = user(0);
-  G.grantGift(u, 'quiz', 2, Date.UTC(2026, 11, 12, 22, 59));
+  G.grantGift(u, 'quiz', 3, Date.UTC(2026, 11, 12, 22, 59));
   assert.equal(G.giftRoomToday(u, Date.UTC(2026, 11, 12, 22, 59)), 0);
-  assert.equal(G.giftRoomToday(u, Date.UTC(2026, 11, 12, 23, 0)), 2);
+  assert.equal(G.giftRoomToday(u, Date.UTC(2026, 11, 12, 23, 0)), 3);
 });
 test('REGISTRE: le coup de pouce, une fois par compte, hors plafond', () => {
   const u = user(0);
   assert.deepEqual(G.grantStarterGift(u, T0), { given: 2, newBalance: 2 });
   assert.equal(G.hasStarterGift(u), true);
   assert.deepEqual(G.grantStarterGift(u, T0 + 86_400_000), { given: 0, newBalance: 2 });
-  assert.equal(G.giftRoomToday(u, T0), 2);
+  assert.equal(G.giftRoomToday(u, T0), 3);
 });
 test('REGISTRE: utilisable dans la transaction d\'un appelant', () => {
   const u = user(0);
