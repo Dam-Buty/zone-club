@@ -3,12 +3,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 import { useStore } from '../../../store';
-import { readHereLabel } from '../CastPanels';
+import { readHereLabel } from '../here-label';
 import { usePlayerVersion } from '../usePlayerVersion';
 import suivi from '../../../../public/telecommande/suivi.json';
 import {
   REMOTE_BLINK_MS, REMOTE_KEYS, REMOTE_LAMPS, REMOTE_MIN_HIT_PX, REMOTE_TRAVEL_MS, fitRemote, hereVariant, hitZone, keyLabel,
-  lampsOn, lcdLines, lcdScroll,
+  lampsOn, lcdLines, lcdMessage, lcdScroll,
 } from './remote-logic';
 import type { HereVariant, RemoteKey, RemoteRect } from './remote-logic';
 import { useRemoteKeys } from './useRemoteKeys';
@@ -136,6 +136,8 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
   const fit = box === null ? null : fitRemote({ w: W, h: H, zoneTop: suivi.zoneUtile.haut, zoneBottom: suivi.zoneUtile.bas }, box);
 
   const lamps = lampsOn({ version, muted: cast.muted });
+  // La ligne 3 : le message d'une touche ou d'un avis, sinon « CHARGEMENT DE LA … » pendant un changement de version (§ 6.5).
+  const shown = lcdMessage({ message: keys.message, swap: cast.swap });
   const lines = lcdLines({
     deviceName: cast.deviceName,
     title,
@@ -146,7 +148,7 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
     version,
     volume: keys.volume,
     muted: cast.muted,
-    message: keys.message?.text ?? null,
+    message: shown?.text ?? null,
   });
   const variant = suivi.images.telephone[here].fixe;
   const rootStyle = { background: suivi.fond, '--remote-travel': `${REMOTE_TRAVEL_MS}ms`, '--remote-blink': `${REMOTE_BLINK_MS}ms` } as CSSProperties;
@@ -206,10 +208,10 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
                 <span className={styles.lcdTotal}>{lines.total}</span>
               </div>
               <div className={styles.lcdBottom}>
-                {keys.message !== null ? (
+                {shown !== null ? (
                   <LcdScroll
-                    key={keys.message.seq}
-                    className={`${styles.lcdMessage}${keys.message.blink ? ` ${styles.lcdBlink}` : ''}`}
+                    key={shown.key}
+                    className={`${styles.lcdMessage}${shown.blink ? ` ${styles.lcdBlink}` : ''}`}
                     text={lines.bottom[0]}
                     onNeed={keys.holdMessage}
                   />
@@ -276,10 +278,13 @@ export function preloadRetroRemote(): void {
   }
 }
 
-/** À monter là où vit le Cast (les panneaux du lecteur) : dès le sélecteur ou la connexion, les images se chargent. */
+/**
+ * Monté par les panneaux du lecteur (CastPanels) : dès le sélecteur ou la connexion, les images se chargent — ou dès le
+ * chargement, quand le film part sur une séance déjà ouverte, sans sélecteur ni connexion.
+ */
 export function useRetroRemotePreload(): void {
   const phase = useStore((s) => s.cast.phase);
   useEffect(() => {
-    if (phase === 'choosing' || phase === 'connecting') preloadRetroRemote();
+    if (phase === 'choosing' || phase === 'connecting' || phase === 'loading') preloadRetroRemote();
   }, [phase]);
 }

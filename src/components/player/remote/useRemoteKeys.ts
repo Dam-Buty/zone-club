@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useStore } from '../../../store';
 import { CAST_ACK_TIMEOUT_MS } from '../../../cast/cast-machine';
 import { NO_VOLUME_GESTURE, readableSubtitleSize, volumeDragged, volumeSettle, volumeShown } from '../../../cast/cast-labels';
@@ -10,15 +10,17 @@ import type { VersionChoice, VersionOffer } from '../../../utils/version-choice'
 import { remotePressClick } from './remote-haptics';
 import {
   IDLE_PRESS, REMOTE_BLINK_MS, REMOTE_CONFIRM_MS, REMOTE_DIODE_MS, REMOTE_MESSAGE_MS, REMOTE_REPEAT_DELAY_MS,
-  REMOTE_REPEAT_EVERY_MS, REMOTE_REWIND_MS, REMOTE_TRAVEL_MS, confirmLcd, confirmReduce, keyAction, pressReduce,
-  rewindShown, volumeStep,
+  REMOTE_REPEAT_EVERY_MS, REMOTE_REWIND_MS, REMOTE_TRAVEL_MS, confirmLcd, confirmReduce, focusedKeyBlocks, keyAction,
+  pressReduce, remoteNoticeLcd, remoteShortcut, rewindShown, volumeStep,
 } from './remote-logic';
 import type { ConfirmState, HereVariant, PressState, RemoteAction, RemoteKey } from './remote-logic';
 
 // Les gestes de la télécommande rétro (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 5 à 7) : la
-// course de chaque touche, le clac, la diode, les confirmations, la répétition du volume, les messages de l'afficheur.
-// Toutes les décisions sont celles, testées, de remote-logic.ts (pressReduce, confirmReduce, keyAction…) ; ce crochet ne
-// fait que les brancher sur le pointeur, les minuteurs et la tranche `cast` du magasin, qu'il LIT et à qui il DEMANDE.
+// course de chaque touche, le clac, la diode, les confirmations, la répétition du volume, les messages de l'afficheur,
+// les raccourcis du clavier du PC (qui appuient les touches comme le doigt) et le repli d'un changement de version.
+// Toutes les décisions sont celles, testées, de remote-logic.ts (pressReduce, confirmReduce, keyAction, remoteShortcut…) ;
+// ce crochet ne fait que les brancher sur le pointeur, le clavier, les minuteurs et la tranche `cast` du magasin, qu'il
+// LIT et à qui il DEMANDE.
 //
 // L'état des gestes vit hors de React, dans un moteur créé une fois : les minuteurs (fond de course à 40 ms, répétition,
 // messages) le lisent sans attendre un rendu. Ce que voit la page (touche enfoncée, diode, message, compteur, volume)
@@ -35,6 +37,8 @@ export interface RemoteKeyHandlers {
   onPointerCancel: () => void;
   onClick: (e: ReactMouseEvent<HTMLButtonElement>) => void;
   onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => void;
+  onKeyDown: (e: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  onKeyUp: (e: ReactKeyboardEvent<HTMLButtonElement>) => void;
 }
 
 export interface RemoteKeys {
@@ -307,17 +311,52 @@ export function useRemoteKeys(i: {
       },
       // Une touche maintenue (VOL ▲ ▼) n'ouvre pas le menu de l'appui long.
       onContextMenu: (e) => e.preventDefault(),
+      // La touche qui a le focus : Espace reste PLAY/PAUSE (raccourci de la fenêtre), Entrée maintenue ne rappuie pas —
+      // le navigateur ne l'active pas lui-même (Espace l'active au relâchement, d'où les deux).
+      onKeyDown: (e) => {
+        if (focusedKeyBlocks({ key: e.key, repeat: e.repeat })) e.preventDefault();
+      },
+      onKeyUp: (e) => {
+        if (focusedKeyBlocks({ key: e.key, repeat: e.repeat })) e.preventDefault();
+      },
     });
+
+    /** Un avis à lire sur l'afficheur (le repli d'un changement de version) : un message ordinaire, qui défile s'il est long. */
+    const showNotice = (text: string) => showMessage(text, false, REMOTE_MESSAGE_MS);
 
     /** La télécommande disparaît : plus aucun minuteur (la demande de confirmation part avec elle). */
     const dispose = () => {
       for (const name of Object.keys(timers) as TimerName[]) stop(name);
     };
 
-    return { handlers, holdMessage, settleVolume, dispose };
+    return { handlers, holdMessage, settleVolume, tap, showNotice, dispose };
   }, []);
 
   useEffect(() => () => engine.dispose(), [engine]);
+
+  // Le clavier du PC (§ 5) : Espace, ←, →, M et T appuient leur touche, comme le doigt (course, diode, attente de la télé,
+  // confirmation en cours qui tombe). Échap et E restent au lecteur. Écouté tant que la télécommande est là.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const t = e.target;
+      const inField = t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+      const key = remoteShortcut(
+        { key: e.key, repeat: e.repeat, modified: e.ctrlKey || e.metaKey || e.altKey, inField },
+        { offer: live.current.offer, current: live.current.version },
+      );
+      if (key === null) return;
+      e.preventDefault();
+      engine.tap(key);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [engine]);
+
+  // Le repli d'un changement de version de ce film se lit sur l'afficheur, une fois, quand il arrive (§ 8).
+  const notice = remoteNoticeLcd(cast.notice, i.filmId);
+  useEffect(() => {
+    if (notice !== null) engine.showNotice(notice);
+  }, [notice, engine]);
 
   // Une commande en vol qui retombe, ou un changement de version fini : le volume relâché pendant ce temps part.
   const tvBusy = cast.busy || cast.swap !== null;

@@ -348,8 +348,46 @@ test('TÉLÉCOMMANDE PHOTO: les images sont préchargées dès que le Cast déma
   assert.ok(/export function useRetroRemotePreload\(/.test(src));
   const hook = src.slice(src.indexOf('export function useRetroRemotePreload('));
   assert.ok(hook.includes("'choosing'") && hook.includes("'connecting'"), 'au sélecteur et à la connexion');
+  // Une séance déjà ouverte charge sans sélecteur ni connexion (cast-machine, startRequest) : le chargement aussi.
+  assert.ok(hook.includes("'loading'"), 'au chargement d\'un film sur une séance déjà ouverte');
   // La police de l'afficheur part avec les images : le texte ne change pas de forme à l'apparition.
   const preload = src.slice(src.indexOf('export function preloadRetroRemote('), src.indexOf('export function useRetroRemotePreload('));
   assert.ok(/document\.fonts[^\n]*\.load\('700 1em "Courier Prime"'\)/.test(preload), 'document.fonts.load de Courier Prime');
   assert.ok(/try \{[\s\S]*document\.fonts[\s\S]*\} catch/.test(preload), 'sous try');
+});
+
+// ===== Branchée dans le lecteur (tâche 11) =====
+
+test('TÉLÉCOMMANDE LECTEUR: le clavier appuie les touches comme le doigt, sans double action ni répétition', () => {
+  const hook = read(HOOK);
+  // Un écouteur sur la fenêtre tant que la télécommande est là, retiré avec elle.
+  assert.ok(/window\.addEventListener\('keydown', \w+\)/.test(hook) && /window\.removeEventListener\('keydown', \w+\)/.test(hook), 'écouteur posé et retiré');
+  const at = hook.indexOf('remoteShortcut(');
+  assert.ok(at > 0, 'la décision vient de remoteShortcut (logique pure)');
+  const after = hook.slice(at, at + 500);
+  assert.ok(after.includes('e.preventDefault()') && after.includes('engine.tap(key)'), 'la touche est tapée comme au doigt, la page ne défile pas');
+  assert.ok(after.indexOf('if (key === null) return;') < after.indexOf('e.preventDefault()'), 'une touche sans raccourci garde son effet ordinaire');
+  assert.ok(hook.includes('repeat: e.repeat') && hook.includes('modified: e.ctrlKey || e.metaKey || e.altKey'), 'répétition et modificateurs passés à la décision');
+  // Sur la touche qui a le focus, la même logique pure retient Espace (PLAY/PAUSE reste le raccourci) et Entrée répétée.
+  for (const event of ['onKeyDown', 'onKeyUp']) {
+    assert.ok(new RegExp(`${event}: \\(e\\) => \\{\\s*if \\(focusedKeyBlocks\\(\\{ key: e\\.key, repeat: e\\.repeat \\}\\)\\) e\\.preventDefault\\(\\);`).test(hook), event);
+  }
+});
+
+test('TÉLÉCOMMANDE LECTEUR: pendant un changement de version, l\'afficheur dit le chargement, puis le repli de ce film', () => {
+  const src = read(COMPONENT);
+  assert.ok(src.includes('lcdMessage({ message: keys.message, swap: cast.swap })'), 'ligne 3 : un message, sinon « CHARGEMENT DE LA … »');
+  assert.ok(/message: shown\?\.text \?\? null/.test(src), 'lcdLines reçoit ce que dit la ligne 3');
+  const hook = read(HOOK);
+  assert.ok(hook.includes('remoteNoticeLcd(cast.notice, i.filmId)'), 'l\'avis de ce film seulement');
+  assert.ok(/if \(notice !== null\) engine\.showNotice\(notice\);/.test(hook), 'dit une fois, quand il arrive');
+});
+
+test('TÉLÉCOMMANDE LECTEUR: l\'appareil se lit dans un module neutre, RETOUR dit la destination de castBackLabel', () => {
+  const src = read(COMPONENT);
+  assert.ok(src.includes("import { readHereLabel } from '../here-label';"), 'readHereLabel vient de here-label.ts');
+  assert.ok(!src.includes("from '../CastPanels'"), 'RetroRemote n\'importe plus CastPanels, qui l\'importe : pas de cycle');
+  const logic = read(`${DIR}/remote-logic.ts`);
+  assert.ok(/castBackLabel\((\w+\.)?from\)/.test(logic), 'la destination de RETOUR (confirmation, nom de la touche) vient de castBackLabel(playerFrom)');
+  assert.ok(/confirmLcd[\s\S]*backPlace\(ctx\.from\)/.test(logic) && /keyLabel[\s\S]*backPlace\(ctx\.from\)/.test(logic), 'à la confirmation et dans le nom de la touche');
 });

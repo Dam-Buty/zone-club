@@ -4,8 +4,10 @@ import {
   REMOTE_TRAVEL_MS, REMOTE_CONFIRM_MS, REMOTE_MESSAGE_MS, REMOTE_VOLUME_STEP, REMOTE_REPEAT_DELAY_MS, REMOTE_REPEAT_EVERY_MS,
   lampsOn, pressReduce, confirmReduce, whileBusy, lcdText, lcdLines, confirmLcd, hereVariant, fitRemote, IDLE_PRESS,
 } from '../../src/components/player/remote/remote-logic.ts';
+import * as RL from '../../src/components/player/remote/remote-logic.ts';
 import { VF, VO, VOSTFR, parseVersionChoice } from '../../src/utils/version-choice.ts';
 import { watchHereLabel } from '../../src/components/kiosk/kiosk-logic.ts';
+import { versionLcd } from '../../src/cast/remote-keys.ts';
 
 // La logique pure de la télécommande rétro (src/components/player/remote/remote-logic.ts) : l'appui, les confirmations,
 // l'attente de la télé, l'afficheur et l'adaptation aux écrans. Spec 2026-12-15-telecommande-retro-design.md.
@@ -272,4 +274,121 @@ test('TÉLÉCOMMANDE: fitRemote — la zone utile reste entière, la diode n\'es
   // Un écran assez haut ne rogne rien.
   const tall = fitRemote(img, { w: 360, h: 900 });
   assert.deepEqual([tall.cropTop, tall.cropBottom], [0, 0]);
+});
+
+// ===== Le branchement dans le lecteur (tâche 11) : changement de version, avis du Cast, clavier =====
+// Import par espace de noms (RL) : une fonction absente fait échouer son test, pas le chargement du fichier.
+
+const FULL_OFFER = { vf: true, vo: true, fr: true, en: true };
+const VF_ST = parseVersionChoice('vf', 'fr');
+const VF_EN = parseVersionChoice('vf', 'en');
+const VO_EN = parseVersionChoice('vo', 'en');
+const SIX = [VF, VOSTFR, VO, VF_ST, VF_EN, VO_EN];
+
+test('TÉLÉCOMMANDE LECTEUR: elle s\'affiche quand la télé joue ce film, et reste pendant un changement de version (§ 6.5)', () => {
+  assert.equal(RL.showsRemote('remote', false), true);
+  assert.equal(RL.showsRemote('loading', true), true, 'la télé recharge l\'autre version : la télécommande reste');
+  assert.equal(RL.showsRemote('loading', false), false, 'un premier lancement garde son panneau d\'attente');
+  for (const view of ['local', 'choosing', 'connecting', 'lost', 'ended', 'other-on-tv']) {
+    assert.equal(RL.showsRemote(view, false), false, view);
+    assert.equal(RL.showsRemote(view, true), false, `${view} (changement de version)`);
+  }
+});
+
+test('TÉLÉCOMMANDE LECTEUR: « CHARGEMENT DE LA VF… » ou « … VO… » pendant le changement, l\'ancienne pendant le repli', () => {
+  assert.equal(RL.swapLcd(null), null);
+  const fallback = { url: 'x' };
+  // Les noms de version sont ceux de versionLcd, les six : la piste audio s'y lit sans faute.
+  for (const asked of SIX) {
+    const want = asked.audio === 'vf' ? 'CHARGEMENT DE LA VF…' : 'CHARGEMENT DE LA VO…';
+    assert.equal(RL.swapLcd({ fallback, labels: { asked: versionLcd(asked), kept: 'VF' } }), want, versionLcd(asked));
+  }
+  // La demandée n'a pas pris : la télé recharge l'ancienne (repli pris, `fallback` null) — c'est elle qui charge.
+  assert.equal(RL.swapLcd({ fallback: null, labels: { asked: 'VOSTFR', kept: 'VF' } }), 'CHARGEMENT DE LA VF…');
+  assert.equal(RL.swapLcd({ fallback: null, labels: { asked: 'VF', kept: 'VO · ST EN' } }), 'CHARGEMENT DE LA VO…');
+});
+
+test('TÉLÉCOMMANDE LECTEUR: la ligne 3 — le message d\'une touche d\'abord, puis le chargement, sinon l\'état', () => {
+  const swap = { fallback: { url: 'x' }, labels: { asked: 'VOSTFR', kept: 'VF' } };
+  assert.equal(RL.lcdMessage({ message: null, swap: null }), null);
+  assert.deepEqual(RL.lcdMessage({ message: null, swap }), { text: 'CHARGEMENT DE LA VO…', blink: false, key: 'swap:CHARGEMENT DE LA VO…' });
+  // Une confirmation pendant le chargement se lit d'abord : TÉLÉPHONE et RETOUR restent actifs (§ 6.5).
+  const confirm = { text: 'TÉLÉPHONE ? RAPPUYER', blink: true, seq: 7 };
+  assert.deepEqual(RL.lcdMessage({ message: confirm, swap }), { text: confirm.text, blink: true, key: 'm7' });
+  assert.deepEqual(
+    RL.lcdMessage({ message: { text: 'DÉJÀ SUR LA TV', blink: false, seq: 8 }, swap: null }),
+    { text: 'DÉJÀ SUR LA TV', blink: false, key: 'm8' },
+  );
+});
+
+test('TÉLÉCOMMANDE LECTEUR: l\'afficheur dit le repli de CE film, jamais l\'avis d\'un autre (enterRemote le garde)', () => {
+  const failed = { code: 'version_failed', filmId: 42, deviceName: 'Salon', detail: { failed: 'VOSTFR', kept: 'VF' } };
+  assert.equal(RL.remoteNoticeLcd(failed, 42), 'LA VOSTFR NE SE LANCE PAS SUR SALON. LE FILM CONTINUE EN VF.');
+  assert.equal(RL.remoteNoticeLcd(null, 42), null);
+  // L'avis d'un AUTRE film, que la machine garde en reprenant la télécommande d'un film retrouvé sur la télé.
+  assert.equal(RL.remoteNoticeLcd({ ...failed, filmId: 7 }, 42), null);
+  assert.equal(RL.remoteNoticeLcd({ code: 'stopped_elsewhere', filmId: 7, deviceName: 'Salon' }, 42), null);
+  assert.equal(RL.remoteNoticeLcd({ ...failed, filmId: null }, 42), null);
+  // Les autres avis de ce film font quitter la télécommande : le lecteur les montre lui-même.
+  for (const code of ['stopped_elsewhere', 'link_lost', 'tv_error', 'rental_over', 'logged_out', 'load_failed', 'no_source']) {
+    assert.equal(RL.remoteNoticeLcd({ code, filmId: 42, deviceName: 'Salon' }, 42), null, code);
+  }
+});
+
+test('TÉLÉCOMMANDE LECTEUR: T — off → ST FR → ST EN → off, par les touches ST FR et ST EN (subtitleForKey)', () => {
+  const ctx = (offer, current) => ({ busy: false, scan: null, swapping: false, muted: false, offer, current, subtitleSize: 'normal' });
+  // La touche que T appuie, puis ce que cette touche demande : le cycle du lecteur local (nextSubtitle).
+  const press = (offer, current) => RL.keyAction(RL.subtitleCycleKey(offer, current), ctx(offer, current));
+  let v = VO;
+  const seen = [];
+  for (let i = 0; i < 3; i += 1) {
+    const a = press(FULL_OFFER, v);
+    assert.equal(a.kind, 'version', `appui ${i + 1}`);
+    v = a.version;
+    seen.push(v.subtitle);
+  }
+  assert.deepEqual(seen, ['fr', 'en', 'off']);
+  assert.equal(RL.subtitleCycleKey(FULL_OFFER, VO), 'st-fr');
+  assert.equal(RL.subtitleCycleKey(FULL_OFFER, VOSTFR), 'st-en');
+  assert.equal(RL.subtitleCycleKey(FULL_OFFER, VO_EN), 'st-en', 'couper : rappuyer sur la langue affichée');
+  // Une seule langue : elle s'allume, puis se coupe.
+  const onlyFr = { ...FULL_OFFER, en: false };
+  assert.equal(RL.subtitleCycleKey(onlyFr, VF), 'st-fr');
+  assert.equal(RL.subtitleCycleKey(onlyFr, VF_ST), 'st-fr');
+  assert.equal(RL.subtitleCycleKey({ ...FULL_OFFER, fr: false }, VO), 'st-en');
+  // Aucun sous-titre : la touche le dit sur l'afficheur ; sans version lisible, la diode clignote.
+  assert.deepEqual(press({ ...FULL_OFFER, fr: false, en: false }, VF), { kind: 'message', text: 'PAS DE ST FR POUR CE FILM' });
+  assert.deepEqual(press(FULL_OFFER, null), { kind: 'blink' });
+});
+
+test('TÉLÉCOMMANDE LECTEUR: les raccourcis du PC appuient la touche de la télécommande (§ 5)', () => {
+  const ctx = { offer: FULL_OFFER, current: VO };
+  const key = (k, e = {}) => RL.remoteShortcut({ key: k, repeat: false, modified: false, inField: false, ...e }, ctx);
+  assert.equal(key(' '), 'play');
+  assert.equal(key('ArrowLeft'), 'back');
+  assert.equal(key('ArrowRight'), 'ff');
+  assert.equal(key('m'), 'mute');
+  assert.equal(key('M'), 'mute');
+  assert.equal(key('t'), 'st-fr');
+  assert.equal(key('T'), 'st-fr');
+  assert.equal(RL.remoteShortcut({ key: 't', repeat: false, modified: false, inField: false }, { offer: FULL_OFFER, current: VOSTFR }), 'st-en');
+  // Échap et E restent au lecteur (il se referme, la télé continue) ; les autres touches ne font rien ici.
+  for (const k of ['Escape', 'e', 'E', 'Enter', 'v', 'V', 'r', 's', 'f', 'Tab', 'ArrowUp']) assert.equal(key(k), null, k);
+  // Une touche maintenue ne rejoue rien (un appui = une commande), ni un raccourci du navigateur, ni la saisie d'un champ.
+  for (const k of [' ', 'ArrowLeft', 'ArrowRight', 'm', 't']) {
+    assert.equal(key(k, { repeat: true }), null, `${k} répété`);
+    assert.equal(key(k, { modified: true }), null, `${k} avec Ctrl, Cmd ou Alt`);
+    assert.equal(key(k, { inField: true }), null, `${k} dans un champ`);
+  }
+});
+
+test('TÉLÉCOMMANDE LECTEUR: une touche qui a le focus — une seule action par appui, jamais par répétition', () => {
+  // Espace reste PLAY/PAUSE (le raccourci) : la touche focalisée ne s'appuie pas en plus.
+  assert.equal(RL.focusedKeyBlocks({ key: ' ', repeat: false }), true);
+  assert.equal(RL.focusedKeyBlocks({ key: ' ', repeat: true }), true);
+  // Entrée appuie la touche focalisée, une fois ; maintenue, sa répétition ne confirme pas TÉLÉPHONE ou RETOUR.
+  assert.equal(RL.focusedKeyBlocks({ key: 'Enter', repeat: false }), false);
+  assert.equal(RL.focusedKeyBlocks({ key: 'Enter', repeat: true }), true);
+  // Le reste passe : Tab déplace le focus, les raccourcis vont à la fenêtre.
+  for (const k of ['Tab', 'ArrowLeft', 'm', 'Escape']) assert.equal(RL.focusedKeyBlocks({ key: k, repeat: false }), false, k);
 });

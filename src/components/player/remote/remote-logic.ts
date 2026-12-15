@@ -5,11 +5,12 @@
 //
 // Imports de valeur avec leur extension et vers des modules eux-mêmes chargeables : Node charge ce fichier sans transformation.
 
-import type { CastScan } from '../../../cast/cast-machine';
+import type { CastScan, CastState, CastView } from '../../../cast/cast-machine';
 import { CAST_ACK_TIMEOUT_MS } from '../../../cast/cast-machine.ts';
-import { castScanLabel, castSubtitleSizeLcd, nextSubtitleSize } from '../../../cast/cast-labels.ts';
+import { castBackLabel, castNoticeView, castScanLabel, castSubtitleSizeLcd, nextSubtitleSize } from '../../../cast/cast-labels.ts';
 import type { CastSubtitleSize } from '../../../cast/cast-labels';
 import { subtitleForKey, versionForKey, versionLcd } from '../../../cast/remote-keys.ts';
+import { nextSubtitle } from '../../../utils/version-choice.ts';
 import type { VersionChoice, VersionOffer } from '../../../utils/version-choice';
 
 /** Course d'une touche : à ce moment la commande part, la diode s'allume, le téléphone fait son clac (§ 6.1). */
@@ -196,9 +197,17 @@ export function lcdLines(i: LcdInput): LcdLines {
 
 export type HereVariant = 'telephone' | 'ordinateur' | 'tablette';
 
+/**
+ * Où ramène RETOUR : les mots de l'ancien bouton « ← Retour à la borne » / « ← Retour au vidéoclub » (`castBackLabel`,
+ * selon l'origine du lecteur), sans la flèche — la touche porte « RETOUR » seul, l'afficheur dit la destination (§ 4, § 7).
+ */
+function backPlace(from: 'kiosk' | 'store'): string {
+  return castBackLabel(from).replace(/^←\s*/, '');
+}
+
 /** TÉLÉPHONE ou RETOUR : la phrase de confirmation (clignotante) de l'afficheur. */
 export function confirmLcd(key: ConfirmKey, ctx: { here: HereVariant; from: 'kiosk' | 'store' }): string {
-  if (key === 'retour') return lcdText(ctx.from === 'kiosk' ? 'Retour à la borne ? Rappuyer' : 'Retour au vidéoclub ? Rappuyer');
+  if (key === 'retour') return lcdText(`${backPlace(ctx.from)} ? Rappuyer`);
   const where = ctx.here === 'telephone' ? 'Téléphone' : ctx.here === 'tablette' ? 'Tablette' : 'Ordinateur';
   return lcdText(`${where} ? Rappuyer`);
 }
@@ -280,7 +289,7 @@ const KEY_LABELS: Record<Exclude<RemoteKey, ConfirmKey>, string> = {
 /** Le nom d'une touche pour les lecteurs d'écran : TÉLÉPHONE porte le nom de l'appareil, RETOUR dit où il ramène. */
 export function keyLabel(key: RemoteKey, ctx: { here: HereVariant; from: 'kiosk' | 'store' }): string {
   if (key === 'telephone') return ctx.here === 'telephone' ? 'Téléphone' : ctx.here === 'tablette' ? 'Tablette' : 'Ordinateur';
-  if (key === 'retour') return ctx.from === 'kiosk' ? 'Retour à la borne' : 'Retour au vidéoclub';
+  if (key === 'retour') return backPlace(ctx.from);
   return KEY_LABELS[key];
 }
 
@@ -400,4 +409,99 @@ export function keyAction(key: Exclude<RemoteKey, ConfirmKey>, ctx: KeyContext):
       return r.kind === 'missing' ? { kind: 'message', text: r.lcd } : { kind: 'version', version: r.version };
     }
   }
+}
+
+// ===== Branchée dans le lecteur : changement de version (§ 6.5), avis du Cast (§ 8), clavier du PC (§ 5) =====
+
+/**
+ * La télécommande s'affiche quand la télé joue ce film (`remote`), et RESTE à l'écran pendant que la télé recharge l'autre
+ * version du même film (`loading` avec `cast.swap`, § 6.5) : le panneau d'attente n'est que celui d'un premier lancement.
+ */
+export function showsRemote(view: CastView, swapping: boolean): boolean {
+  return view === 'remote' || (view === 'loading' && swapping);
+}
+
+/** La piste audio d'un nom de version de `versionLcd` : « VF », « VF · ST FR » → VF ; « VO », « VOSTFR », « VO · ST EN » → VO. */
+function audioOfLcd(name: string): 'VF' | 'VO' {
+  return name.startsWith('VF') ? 'VF' : 'VO';
+}
+
+/**
+ * Pendant un changement de version (`cast.swap`), ce que dit la ligne 3 : « CHARGEMENT DE LA VO… » pour la version
+ * demandée ; quand elle n'a pas pris et que la télé recharge l'ancienne (repli pris : `fallback` null), « CHARGEMENT DE LA
+ * VF… » pour celle-ci — c'est elle qui charge. Rien hors d'un changement.
+ */
+export function swapLcd(swap: CastState['swap']): string | null {
+  if (swap === null) return null;
+  const loading = swap.fallback === null ? swap.labels.kept : swap.labels.asked;
+  return `CHARGEMENT DE LA ${audioOfLcd(loading)}…`;
+}
+
+/**
+ * Ce que dit la ligne 3 à la place de l'état : le message d'une touche ou d'un avis d'abord (une confirmation clignote :
+ * TÉLÉPHONE et RETOUR restent actifs pendant un changement de version), sinon « CHARGEMENT DE LA … » tant que la télé
+ * recharge ; null : la ligne 3 dit l'état. `key` : l'identité du texte à l'écran (un autre repart du début de son défilement).
+ */
+export function lcdMessage(i: {
+  message: { text: string; blink: boolean; seq: number } | null;
+  swap: CastState['swap'];
+}): { text: string; blink: boolean; key: string } | null {
+  if (i.message !== null) return { text: i.message.text, blink: i.message.blink, key: `m${i.message.seq}` };
+  const text = swapLcd(i.swap);
+  return text === null ? null : { text, blink: false, key: `swap:${text}` };
+}
+
+/**
+ * L'avis du Cast que l'afficheur lit (§ 8) : le repli d'un changement de version de CE film seulement (« LA VOSTFR NE SE
+ * LANCE PAS SUR SALON. LE FILM CONTINUE EN VF. »), que la machine garde justement pour qu'il se lise une fois la
+ * télécommande revenue. Les autres avis de ce film font quitter la télécommande : le lecteur les montre. Celui d'un AUTRE
+ * film, que la machine garde en reprenant la télécommande d'un film retrouvé sur la télé (`enterRemote`), n'est jamais dit ici.
+ */
+export function remoteNoticeLcd(notice: CastState['notice'], filmId: number): string | null {
+  if (notice === null || notice.code !== 'version_failed' || notice.filmId !== filmId) return null;
+  return lcdText(castNoticeView(notice.code, notice.deviceName, notice.detail).text);
+}
+
+/**
+ * T : les sous-titres suivants, sans → ST FR → ST EN → sans (le cycle du lecteur, `nextSubtitle`, langues présentes
+ * seulement), joués par la touche ST FR ou ST EN — couper, c'est rappuyer sur la langue affichée. La touche décide ensuite
+ * (`keyAction` : `subtitleForKey`, puis `castVersion`), message ou clignotement compris.
+ */
+export function subtitleCycleKey(offer: VersionOffer, current: VersionChoice | null): 'st-fr' | 'st-en' {
+  if (current === null) return 'st-fr';
+  const next = nextSubtitle(offer, current).subtitle;
+  if (next === 'fr') return 'st-fr';
+  if (next === 'en') return 'st-en';
+  return current.subtitle === 'en' ? 'st-en' : 'st-fr';
+}
+
+/**
+ * Les raccourcis du PC pendant la télécommande (§ 5) : Espace = PLAY/PAUSE, ← = BACK, → = FF, M = MUTE, T = les
+ * sous-titres suivants. Rend la touche à appuyer — comme le doigt : course, diode, attente de la télé, confirmation en
+ * cours qui tombe —, ou null. Rien pour une touche maintenue (`repeat` : un appui, une commande), avec Ctrl, Cmd ou Alt
+ * (raccourcis du navigateur), ni pendant la saisie d'un champ. Échap et E restent au lecteur : il se referme, la télé continue.
+ */
+export function remoteShortcut(
+  e: { key: string; repeat: boolean; modified: boolean; inField: boolean },
+  ctx: { offer: VersionOffer; current: VersionChoice | null },
+): RemoteKey | null {
+  if (e.repeat || e.modified || e.inField) return null;
+  switch (e.key) {
+    case ' ': return 'play';
+    case 'ArrowLeft': return 'back';
+    case 'ArrowRight': return 'ff';
+    case 'm': case 'M': return 'mute';
+    case 't': case 'T': return subtitleCycleKey(ctx.offer, ctx.current);
+    default: return null;
+  }
+}
+
+/**
+ * Une touche de la télécommande qui a le focus (clavier, ou après un clic de souris) : Entrée l'appuie, une fois — la
+ * répétition d'Entrée maintenue n'appuie plus (TÉLÉPHONE ou RETOUR se confirmeraient seuls) ; Espace reste PLAY/PAUSE
+ * (`remoteShortcut`) et n'appuie jamais la touche focalisée en plus : une seule action par appui. Vrai : le navigateur
+ * ne doit pas activer le bouton lui-même (preventDefault à l'enfoncement et au relâchement de la touche du clavier).
+ */
+export function focusedKeyBlocks(e: { key: string; repeat: boolean }): boolean {
+  return e.key === ' ' || (e.key === 'Enter' && e.repeat);
 }

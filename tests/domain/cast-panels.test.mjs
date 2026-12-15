@@ -13,50 +13,50 @@ const PANELS = 'src/components/player/CastPanels.tsx';
 const CSS = 'src/components/player/CastPanels.module.css';
 const CHIP = 'src/components/player/ActiveCastIndicator.tsx';
 
-test('CAST PANNEAUX: ni curseur sans état, ni bouton grisé, ni l\'ancien crochet', () => {
+test('CAST PANNEAUX: ni bouton grisé, ni l\'ancien crochet', () => {
   const src = read(PANELS);
-  // Le volume est celui de la TV, jamais un `1` posé au montage : la valeur affichée est le doigt ou la TV, et la
-  // TV vient de `cast.volume`.
-  assert.ok(!src.includes('defaultValue'), 'le curseur de volume est contrôlé');
-  assert.ok(src.includes('tvVolume={cast.volume}'), 'le curseur reçoit le volume de la TV');
-  assert.ok(/value=\{volumeShown\(draft, tvVolume\)\}/.test(src), 'et affiche le doigt ou la TV, jamais autre chose');
+  assert.ok(!src.includes('defaultValue'), 'aucun contrôle sans état');
   // Un bouton grisé avale l'appui sur mobile sans rien dire : un bouton en attente porte aria-busy.
   assert.ok(!/disabled/i.test(src), 'aucun bouton grisé par l\'attribut du navigateur');
   assert.ok(!src.includes('useGoogleCast'), 'le crochet du SDK n\'est plus lu par les panneaux');
   assert.ok(!src.includes('preloadCastSdk'), 'le SDK est chargé par le service, pas par les panneaux');
 });
 
-test('CAST PANNEAUX: la liaison perdue a ses trois issues, la télécommande son attente', () => {
+test('CAST PANNEAUX: la liaison perdue a ses trois issues, l\'attente son « Annuler »', () => {
   const src = read(PANELS);
   assert.ok(src.includes('La télé ne répond plus'), 'le titre de la liaison perdue');
   for (const label of ['Réessayer', 'Fermer', 'Annuler']) assert.ok(src.includes(label), `le bouton « ${label} »`);
-  for (const action of ['castRetry', 'castToPhone', 'castCancel', 'castStop', 'castToggle', 'castVolume']) {
+  // Les commandes de la télécommande vivent dans RetroRemote (useRemoteKeys) ; ici, l'attente, la liaison perdue et
+  // l'écran verrouillé.
+  for (const action of ['castRetry', 'castToPhone', 'castCancel', 'castStop', 'castToggle']) {
     assert.ok(src.includes(action), `${action} est demandé au magasin`);
   }
-  // Un seul appui à la fois : le bouton dit qu'il attend, et son gestionnaire ne fait rien.
-  assert.ok((src.match(/aria-busy=\{/g) ?? []).length >= 3, 'aria-busy sur le bouton de transport, le curseur et « Réessayer »');
-  // La garde des boutons de transport. Le curseur, lui, ne perd jamais un geste (voir le test du volume).
-  assert.ok(/if \(busy\) return/.test(src), 'un appui pendant l\'attente est ignoré');
-  assert.ok(/onClick=\{press\(castToggle\)\}/.test(src), 'le bouton de transport passe par la garde');
+  assert.ok(/aria-busy=\{retrying\}/.test(src), '« Réessayer » dit qu\'il attend');
 });
 
-test('CAST PANNEAUX: le bouton central montre ce qu\'il fera, la télé dit si elle est en pause', () => {
+// Tâche 11 de la télécommande rétro (spec 2026-12-15-telecommande-retro-design.md, § 2, 5, 6.4, 6.5, 7) : la télécommande
+// photographiée remplace l'ancienne (temps, barre, curseur de volume, boutons STFR/STEN, retour, ici, arrêter).
+test('CAST PANNEAUX: la télécommande rétro remplace l\'ancienne, et reste pendant un changement de version', () => {
   const src = read(PANELS);
-  assert.ok(/cast\.paused \? 'Lecture' : 'Pause'/.test(src), '▶ « Lecture » quand la TV est en pause, ⏸ « Pause » sinon');
-  assert.ok(/cast\.paused \? '▶' : '⏸'/.test(src));
-});
-
-test('CAST PANNEAUX: la rangée du bas — retour, ici, arrêter — suit l\'origine du lecteur', () => {
-  const src = read(PANELS);
-  assert.ok(src.includes('playerFrom'), 'l\'origine vient du magasin');
-  assert.ok(src.includes('castBackLabel('), 'le libellé du retour suit l\'origine');
-  assert.ok(src.includes('watchHereLabel('), 'le libellé « ici » suit l\'appareil, comme sur la borne');
-  assert.ok(src.includes('continueHereLabel('), 'et la liaison perdue en tire son « Continuer sur … »');
-  // L'ordre à l'écran : retour, ici, arrêter.
-  const back = src.indexOf('onClick={onBack}');
-  const here = src.indexOf('onClick={castToPhone}');
-  const stop = src.indexOf('onClick={castStop}');
-  assert.ok(back >= 0 && here > back && stop > here, 'retour, puis « ici », puis « Arrêter »');
+  for (const gone of ['STFR', 'castingBarFill', '−15s', 'RemotePanel', 'VolumeRow', 'castVolume', 'formatCastTime']) {
+    assert.ok(!src.includes(gone), `CastPanels.tsx contient encore ${gone}`);
+  }
+  assert.ok(!/\bsubtitles\b/.test(src), 'plus de prop `subtitles` : les touches ST FR / ST EN sont sur la télécommande');
+  assert.ok(src.includes('<RetroRemote filmId={filmId} title={title} onBack={onBack} />'), 'la télécommande rétro, avec les props de l\'ancienne');
+  assert.ok(src.includes('showsRemote(view, cast.swap !== null)'), 'en remote, et en loading quand cast.swap existe (§ 6.5)');
+  assert.ok(src.includes('<WaitingPanel') && src.includes('<LostPanel'), 'le panneau d\'attente d\'un premier lancement et la liaison perdue restent');
+  // Les images de la télécommande se chargent dès le sélecteur ou la connexion : elle apparaît d'un coup.
+  assert.ok(/^\s*useRetroRemotePreload\(\);/m.test(src), 'préchargement monté dans les panneaux');
+  // L'appareil se lit une fois, hors des panneaux : RetroRemote le lit aussi, sans importer CastPanels (pas de cycle).
+  assert.ok(!/export function readHereLabel\(/.test(src), 'readHereLabel a quitté CastPanels.tsx');
+  assert.ok(src.includes("import { readHereLabel } from './here-label';"), 'la liaison perdue le prend dans here-label.ts');
+  assert.ok(read('src/components/player/here-label.ts').includes('watchHereLabel('), 'lu comme la borne le lit');
+  assert.ok(src.includes('continueHereLabel('), 'la liaison perdue en tire son « Continuer sur … »');
+  // Les styles de l'ancienne télécommande partent avec elle.
+  const css = read(CSS);
+  for (const gone of ['castingTimer', 'castingBarFill', 'castingPercent', 'nowPlayingTransport', 'nowPlayingBtn', 'nowPlayingVolumeSlider', 'nowPlayingSubtitleRow', 'nowPlayingSubtitleBtnActive', 'nowPlayingError', 'nowPlayingStopBtn', 'nowPlayingDeviceChip']) {
+    assert.ok(!new RegExp(`\\.${gone}\\b`).test(css), `.${gone} : style de l'ancienne télécommande, sans emploi`);
+  }
 });
 
 test('CAST PANNEAUX: les panneaux se choisissent par castView, rien n\'est lu à la main', () => {
@@ -130,19 +130,19 @@ function panel(src, name) {
   return src.slice(start, ends.length ? Math.min(...ends) : undefined);
 }
 
+// L'ancien curseur de volume (VolumeRow) est parti avec l'ancienne télécommande : ses garanties passent aux touches VOL ▲ ▼
+// de la télécommande rétro (useRemoteKeys.ts), sans régression (spec § 2, « à éviter » : les accusés de la télé).
 test('CAST PANNEAUX: le volume suit le doigt, part une seule fois au relâchement, et rend la main à la TV', () => {
-  const row = panel(read(PANELS), 'VolumeRow');
-  // Le doigt, le clavier et la perte de focus lèvent le geste ; la décision est celle, testée, de cast-labels.
-  for (const event of ['onPointerUp', 'onPointerCancel', 'onTouchEnd', 'onKeyUp', 'onBlur']) assert.ok(row.includes(`${event}=`), event);
-  assert.ok(row.includes('volumeSettle(') && row.includes('volumeDragged('), 'la décision vient de cast-labels');
-  // Le geste n'envoie rien : onChange ne touche pas à la TV.
-  const onChange = row.slice(row.indexOf('onChange='), row.indexOf('onPointerUp='));
-  assert.ok(!onChange.includes('castVolume('), 'onChange ne commande pas la TV');
-  // À défaut de réponse, le curseur revient à la TV après l'accusé, et le minuteur est nettoyé.
-  assert.ok(row.includes('CAST_ACK_TIMEOUT_MS'), 'le curseur ne reste jamais sur une valeur que la TV n\'a pas');
-  assert.ok(row.includes('clearTimeout('), 'le minuteur est levé au démontage');
-  // Une commande en vol qui retombe envoie la valeur gardée.
-  assert.ok(/if \(!busy\) run\(false\)/.test(row), 'busy qui retombe → la valeur relâchée part');
+  const hook = read('src/components/player/remote/useRemoteKeys.ts');
+  assert.ok(hook.includes('volumeSettle(') && hook.includes('volumeDragged(') && hook.includes('volumeShown('), 'la décision vient de cast-labels');
+  // Le cran ne commande pas la télé : seul le relâchement (ou la télé redevenue libre) envoie.
+  const step = hook.slice(hook.indexOf('const stepVolume ='), hook.indexOf('const settleVolume ='));
+  assert.ok(step.length > 0 && !step.includes('castVolume('), 'un cran n\'envoie rien');
+  // À défaut de réponse, l'afficheur revient au volume de la télé après l'accusé ; les minuteurs partent au démontage.
+  assert.ok(/after\('giveUp', CAST_ACK_TIMEOUT_MS/.test(hook), 'jamais une valeur que la télé n\'a pas');
+  assert.ok(hook.includes('clearTimeout(') && /useEffect\(\(\) => \(\) => engine\.dispose\(\), \[engine\]\)/.test(hook), 'minuteurs levés au démontage');
+  // Une commande en vol qui retombe, ou un changement de version fini, envoie la valeur gardée.
+  assert.ok(/if \(!tvBusy\) engine\.settleVolume\(false\)/.test(hook), 'la télé libre → la valeur relâchée part');
 });
 
 test('CAST PANNEAUX: « Réessayer » dit qu\'il a entendu, « Continuer » et « Fermer » restent libres', () => {
@@ -177,16 +177,15 @@ test('CAST PANNEAUX: chaque zone de toucher fait au moins 44 px de haut', () => 
     const px = [...body.matchAll(/(?:^|[\s;])(?:min-)?height:\s*(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
     return px.length ? Math.max(...px) : 0;
   };
-  for (const name of ['nowPlayingBtn', 'nowPlayingSecondaryBtn', 'awaitingCancelBtn', 'lostBtn', 'nowPlayingVolumeSlider']) {
+  for (const name of ['nowPlayingSecondaryBtn', 'awaitingCancelBtn', 'lostBtn']) {
     assert.ok(heightOf(name) >= 44, `.${name} : ${heightOf(name)} px, il en faut 44`);
   }
-  // Tout bouton du composant a pour classe de base l'une de celles-là : aucune n'échappe au minimum.
-  const covered = new Set(['nowPlayingBtn', 'nowPlayingSecondaryBtn', 'awaitingCancelBtn']);
+  // Tout bouton du composant a pour classe de base l'une de celles-là : aucune n'échappe au minimum. (Les touches de la
+  // télécommande rétro ont leurs 48 px : retro-remote.test.mjs.)
+  const covered = new Set(['nowPlayingSecondaryBtn', 'awaitingCancelBtn']);
   const buttons = [...read(PANELS).matchAll(/<button\b[^>]*?className=\{`?\$?\{?styles\.(\w+)/g)].map((m) => m[1]);
-  assert.ok(buttons.length >= 8, `les boutons du composant sont comptés (${buttons.length})`);
+  assert.ok(buttons.length >= 4, `les boutons du composant sont comptés (${buttons.length}) : « Annuler » et les trois de la liaison perdue`);
   for (const base of buttons) assert.ok(covered.has(base), `le bouton de classe ${base} n'a pas de minimum de 44 px`);
-  // La piste dessinée reste mince : c'est l'input qui porte la zone de prise.
-  assert.ok(/\.nowPlayingVolumeSlider::-webkit-slider-runnable-track/.test(css) && /\.nowPlayingVolumeSlider::-moz-range-track/.test(css), 'piste dessinée au centre de la zone de prise');
 });
 
 test('CAST PANNEAUX: la puce dessine son point et sa respiration d\'après castChipLook', () => {

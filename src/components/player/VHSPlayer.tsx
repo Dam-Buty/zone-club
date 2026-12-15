@@ -1,8 +1,9 @@
-import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { useStore } from '../../store';
 import { VHSEffects } from './VHSEffects';
 import { VHSControls } from './VHSControls';
-import { CastPanels, readHereLabel } from './CastPanels';
+import { CastPanels } from './CastPanels';
+import { readHereLabel } from './here-label';
 import { CastNoticeLine, OtherFilmBanner } from './CastNotices';
 import { PlaybackFailurePanel } from './PlaybackFailurePanel';
 import { PlayerVersionPanel, VersionNoteLine } from './PlayerVersionPanel';
@@ -17,22 +18,17 @@ import { castPending, castView } from '../../cast/cast-machine';
 import { CAST_UNAVAILABLE_TEXT, castDeviceLabel, castNoticeView, continueHereLabel } from '../../cast/cast-labels';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import { useBackGuard } from '../../hooks/useBackGuard';
-import { buildCastSubtitleTracks, activeSubtitleId } from '../../utils/cast-subtitles';
 import { appleAirPlay, ghostClick, localAutoPlay, noticeHoldsPlayback, playHeldHere, playerWithoutRental, playsHere, rewindPromptFor } from '../../utils/cast-on-open';
 import { failureHoldsPlayback, failureLetsKeyThrough, failurePanel, failureTrace, type DeviceFailureKind } from '../../utils/playback-failure';
-import { nextSubtitle, versionName, type VersionChoice, type VersionSubtitle } from '../../utils/version-choice';
+import { versionName, type VersionChoice, type VersionSubtitle } from '../../utils/version-choice';
 import { swapResumeTime } from '../../utils/video-swap';
 import { REVIEW_MIN_LENGTH, REVIEW_RATING_LABELS } from '../../utils/review-rules';
 import styles from './VHSPlayer.module.css';
-import castStyles from './CastPanels.module.css';
 
 const MIN_CONTENT_LENGTH = REVIEW_MIN_LENGTH;
 
 /** Libellé de la piste de sous-titres montée dans le <video>. */
 const SUBTITLE_LABELS: Record<Exclude<VersionSubtitle, 'off'>, string> = { fr: 'Français', en: 'English' };
-
-/** Échec d'une bascule de sous-titres sur la TV : montré dans la télécommande, effacé quand on la quitte. */
-const TV_SUBTITLE_ERROR = 'Sous-titres indisponibles sur la TV.';
 
 // Rewind state machine
 type RewindPhase = 'none' | 'prompt' | 'rewinding';
@@ -59,9 +55,7 @@ export function VHSPlayer() {
   const tvDeviceName = useStore(state => (state.cast.connected ? castDeviceLabel(state.cast.deviceName) : null));
   const startCast = useStore(state => state.startCast);
   const castFilm = useStore(state => state.castFilm);
-  const castToggle = useStore(state => state.castToggle);
   const castDismiss = useStore(state => state.castDismiss);
-  const castSubtitle = useStore(state => state.castSubtitle);
   const takeCastResume = useStore(state => state.takeCastResume);
   const castRentalGone = useStore(state => state.castRentalGone);
   // Page rechargée : la machine ne sait pas encore si la TV joue ce film (film mémorisé) — il ne part pas ici d'office.
@@ -177,28 +171,6 @@ export function VHSPlayer() {
   const hasRemoteSubtitles =
     /^https?:\/\//i.test(streamingUrls?.subtitles ?? '') ||
     /^https?:\/\//i.test(streamingUrls?.subtitles_en ?? '');
-
-  // Pistes que la TV peut charger (adresses absolues seulement, voir cast-subtitles) : les boutons STFR/STEN de la
-  // télécommande. La tranche du magasin les déclare elle-même au lancement.
-  const castSubtitles = useMemo(
-    () => buildCastSubtitleTracks(streamingUrls),
-    [streamingUrls]
-  );
-
-  // Sous-titres choisis par le visiteur pendant que la TV joue ce film (boutons STFR/STEN, touche T) : la TV suit sans
-  // recharger le film. Seulement sur son geste : au lancement, la TV a reçu la version d'ici avec le film. Le choix de
-  // ce film, lui, est écrit par l'appelant (choose, cycleSubtitle).
-  const subtitleToTv = useCallback((next: VersionSubtitle) => {
-    if (view !== 'remote' || castSubtitles.length === 0) return;
-    void castSubtitle(activeSubtitleId(castSubtitles, next)).then(ok => {
-      setRemoteError(ok ? null : TV_SUBTITLE_ERROR);
-    });
-  }, [view, castSubtitles, castSubtitle]);
-
-  // Hors de la télécommande, son message d'échec des sous-titres n'a plus d'objet : il ne reparaît pas dans l'en-tête.
-  useEffect(() => {
-    if (view !== 'remote') setRemoteError(prev => (prev === TV_SUBTITLE_ERROR ? null : prev));
-  }, [view]);
 
   // Check if 80%+ of the film has been watched locally (sur la TV, c'est le service qui suit la fin)
   const hasReachedMilestone = useCallback(() => {
@@ -597,18 +569,10 @@ export function VHSPlayer() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT') return;
 
-      // Pendant un Cast, le clavier ne touche plus la vidéo locale : Échap et E referment le lecteur et la TV
-      // continue ; Espace pilote la TV, T change ses sous-titres.
+      // Pendant un Cast, le clavier ne touche plus la vidéo locale : Échap et E referment le lecteur et la TV continue.
+      // Espace, ←, →, M et T sont les raccourcis de la télécommande, qui appuie ses touches comme le doigt (useRemoteKeys).
       if (remoteActive) {
-        if (e.key === 'Escape' || e.key === 'e' || e.key === 'E') {
-          closePlayer();
-        } else if (e.key === ' ' && view === 'remote') {
-          e.preventDefault();
-          castToggle();
-        } else if ((e.key === 't' || e.key === 'T') && version) {
-          cycleSubtitle();
-          subtitleToTv(nextSubtitle(offer, version).subtitle);
-        }
+        if (e.key === 'Escape' || e.key === 'e' || e.key === 'E') closePlayer();
         return;
       }
 
@@ -716,7 +680,7 @@ export function VHSPlayer() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPlayerOpen, playerState, rewindingToStart, rewindPhase, pendingEject, closePlayer, closeRewindModal, ejectAfterPrompt, handleEject, handleStop, handleFFCycle, handleRWCycle, handleRewindToStart, resumePlayFromRW, cycleAudio, cycleSubtitle, subtitleToTv, offer, version, versionPanelShown, asking, closeVersionList, stopRW, remoteActive, view, castToggle, failure]);
+  }, [isPlayerOpen, playerState, rewindingToStart, rewindPhase, pendingEject, closePlayer, closeRewindModal, ejectAfterPrompt, handleEject, handleStop, handleFFCycle, handleRWCycle, handleRewindToStart, resumePlayFromRW, cycleAudio, cycleSubtitle, version, versionPanelShown, asking, closeVersionList, stopRW, remoteActive, failure]);
 
   // ===== Remote playback (AirPlay, voir useAirPlay) =====
   // Sélecteur d'Apple dans l'appui ; s'il ne s'ouvre pas, la raison dans l'en-tête et le panneau « recopie d'écran ».
@@ -1107,33 +1071,6 @@ export function VHSPlayer() {
   if (!isPlayerOpen || !rental) return null;
   const connectedTvLabel = tvDeviceName || (isAirPlayConnected ? 'TV AirPlay connectée' : null);
 
-  // STFR / STEN de la télécommande (les pistes que la TV sait charger), et l'échec d'une bascule, qui sans eux
-  // resterait muet : les commandes VHS sont démontées pendant le Cast. Un appui sur la langue active la coupe, sur
-  // l'autre bascule dessus : la version de ce film change (même piste audio), et la TV suit.
-  const castSubtitleRow = castSubtitles.length === 0 ? null : (
-    <>
-      {castSubtitles.map(track => {
-        const isActive = activeSubtitleId(castSubtitles, subtitle) === track.id;
-        const next = isActive ? 'off' : track.language;
-        return (
-          <button
-            key={track.id}
-            type="button"
-            className={`${castStyles.nowPlayingSecondaryBtn} ${isActive ? castStyles.nowPlayingSubtitleBtnActive : ''}`}
-            aria-pressed={isActive}
-            onClick={() => {
-              if (version) choose({ audio: version.audio, subtitle: next });
-              subtitleToTv(next);
-            }}
-          >
-            {track.language === 'fr' ? 'STFR' : 'STEN'}
-          </button>
-        );
-      })}
-      {remoteError && <div className={castStyles.nowPlayingError} role="alert">{remoteError}</div>}
-    </>
-  );
-
   return (
     <div className={styles.player} style={!overlayVisible && rewindPhase === 'none' ? { cursor: 'none' } : undefined}>
       {/* Chrome haut en trois colonnes : retour (à la borne ou au vidéoclub,
@@ -1323,7 +1260,6 @@ export function VHSPlayer() {
         filmId={rental.filmId}
         title={currentFilm?.title ?? ''}
         onBack={closePlayer}
-        subtitles={castSubtitleRow}
         posterUrl={currentFilm?.poster_path ? `/api/poster/w200${currentFilm.poster_path}` : undefined}
       />
 
