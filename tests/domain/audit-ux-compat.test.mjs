@@ -264,7 +264,8 @@ test('SUB-01: VHSPlayer must CORS-enable the video for remote subtitle tracks', 
 test('SUB-02: cast must side-load the WebVTT tracks on the receiver', () => {
   // Depuis la refonte du Cast (tâche 6), le chargement vit dans le service et la tranche du magasin construit les
   // pistes ; le lecteur ne fait que passer son choix de sous-titres.
-  const service = readText(path.join(ROOT, 'src/cast/cast-service.ts'));
+  // Les ordres à la télé (chargement, pistes) vivent dans cast-tv.ts, extrait du service.
+  const service = readText(path.join(ROOT, 'src/cast/cast-service.ts')) + readText(path.join(ROOT, 'src/cast/cast-tv.ts'));
   const slice = readText(path.join(ROOT, 'src/store/slices/cast.ts'));
   const player = readText(path.join(ROOT, 'src/components/player/VHSPlayer.tsx'));
 

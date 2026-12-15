@@ -78,3 +78,15 @@ test('CAST SERVICE B12: runEffect traite chaque effet de la machine, et le compi
   assert.ok(types.length >= 12, `effets relevés : ${types.length}`);
   for (const type of types) assert.ok(body.includes(`case '${type}'`), `runEffect traite ${type}`);
 });
+
+// Le service dépasse vite les 1 000 lignes du budget : les ordres à la télé (sans état de module) vivent dans
+// cast-tv.ts, et le service garde tout ce qui lit ou écrit l'état de la page.
+test('CAST SERVICE: le service reste sous 900 lignes, les ordres à la télé sont dans cast-tv.ts', () => {
+  const service = readText(SERVICE);
+  assert.ok(service.split('\n').length < 900, 'cast-service.ts doit faire moins de 900 lignes');
+  const tv = readText(path.join(ROOT, 'src/cast/cast-tv.ts'));
+  for (const name of ['sendTvCommand', 'editTvTracks', 'buildLoadRequest']) {
+    assert.match(tv, new RegExp(`export function ${name}\\(`), `cast-tv.ts doit exporter ${name}`);
+  }
+  assert.doesNotMatch(tv, /^let /m, 'cast-tv.ts ne porte aucun état de module');
+});
