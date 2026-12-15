@@ -14,12 +14,12 @@ import {
   focusedKeyBlocks, keyAction,
   pressReduce, remoteNoticeLcd, remoteShortcut, rewindShown, volumeStep,
 } from './remote-logic';
-import type { ConfirmState, HereVariant, PressState, RemoteAction, RemoteKey } from './remote-logic';
+import type { ConfirmAsk, ConfirmKey, ConfirmState, HereVariant, PressState, RemoteAction, RemoteKey } from './remote-logic';
 
 // Les gestes de la télécommande rétro (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 5 à 7) : la
 // course de chaque touche, le clac, la diode, les confirmations, la répétition du volume, les messages de l'afficheur,
 // les raccourcis du clavier du PC (qui appuient les touches comme le doigt) et le repli d'un changement de version.
-// Toutes les décisions sont celles, testées, de remote-logic.ts (pressReduce, confirmReduce, keyAction, remoteShortcut…) ;
+// Toutes les décisions sont celles, testées, de remote-logic.ts (pressReduce, confirmReduce, confirmLcd, keyAction…) ;
 // ce crochet ne fait que les brancher sur le pointeur, le clavier, les minuteurs et la tranche `cast` du magasin, qu'il
 // LIT et à qui il DEMANDE.
 //
@@ -28,8 +28,10 @@ import type { ConfirmState, HereVariant, PressState, RemoteAction, RemoteKey } f
 // passe par l'état React.
 
 export type DiodeState = { mode: 'off' | 'on' | 'blink'; seq: number };
-/** Un message de l'afficheur : il remplace la ligne 3. `blink` : une confirmation, qui clignote. */
-export type LcdMessage = { text: string; blink: boolean; seq: number };
+/** Un message de l'afficheur : il remplace la ligne 3. */
+export type LcdMessage = { text: string; seq: number };
+/** La question de confirmation à l'écran (§ 7) : ses deux lignes, et son numéro (une nouvelle question, un nouveau nœud). */
+export type LcdAsk = ConfirmAsk & { seq: number };
 
 export interface RemoteKeyHandlers {
   onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => void;
@@ -47,16 +49,18 @@ export interface RemoteKeys {
   pressed: RemoteKey | null;
   diode: DiodeState;
   message: LcdMessage | null;
+  /** La question de TÉLÉPHONE ou RETOUR, tant que sa demande est armée : elle efface tout l'afficheur. */
+  ask: LcdAsk | null;
   /** Le compteur imposé pendant ⏮ REW ; null : celui de la télé. */
   counter: number | null;
   /** Le volume à afficher : celui du doigt tant que la télé n'a pas répondu, sinon le sien. */
   volume: number;
-  /** Le message affiché défile : il reste `ms` (au moins REMOTE_MESSAGE_MS). Sans effet sur une confirmation. */
+  /** Le message affiché défile : il reste `ms` (au moins REMOTE_MESSAGE_MS). Sans effet sous une question. */
   holdMessage: (ms: number) => void;
   handlers: (key: RemoteKey) => RemoteKeyHandlers;
 }
 
-type TimerName = 'bottom' | 'repeat' | 'message' | 'diode' | 'giveUp';
+type TimerName = 'bottom' | 'repeat' | 'message' | 'ask' | 'diode' | 'giveUp';
 
 export function useRemoteKeys(i: {
   filmId: number;
@@ -69,7 +73,6 @@ export function useRemoteKeys(i: {
   onLight: () => void;
 }): RemoteKeys {
   const cast = useStore((s) => s.cast);
-  const from = useStore((s) => s.playerFrom);
   const subtitleSize = useStore((s) => s.castSubtitleSize);
   const castToggle = useStore((s) => s.castToggle);
   const castHalt = useStore((s) => s.castHalt);
@@ -85,13 +88,14 @@ export function useRemoteKeys(i: {
   const [pressed, setPressed] = useState<RemoteKey | null>(null);
   const [diode, setDiode] = useState<DiodeState>({ mode: 'off', seq: 0 });
   const [message, setMessage] = useState<LcdMessage | null>(null);
+  const [ask, setAsk] = useState<LcdAsk | null>(null);
   const [draft, setDraft] = useState<{ level: number; base: number } | null>(null);
   const [rewind, setRewind] = useState<{ from: number; at: number } | null>(null);
   const [now, setNow] = useState(0);
 
   // Le dernier rendu, pour les minuteurs et les rappels : jamais une valeur d'un rendu passé.
   const latest = {
-    ...i, cast, from, subtitleSize, castToggle, castHalt, castReplay, castToPhone, castVolume, castScan, castRestart, castMute,
+    ...i, cast, subtitleSize, castToggle, castHalt, castReplay, castToPhone, castVolume, castScan, castRestart, castMute,
     castVersion, setCastSubtitleSize,
   };
   const live = useRef(latest);
@@ -129,12 +133,18 @@ export function useRemoteKeys(i: {
       }, ms);
     };
 
-    // ----- L'afficheur -----
-    const showMessage = (text: string, blink: boolean, ms: number) => {
+    // ----- L'afficheur : un message sur la ligne 3, ou la question de confirmation sur tout l'afficheur (§ 7) -----
+    /**
+     * Un message se lit REMOTE_MESSAGE_MS (davantage s'il défile : holdMessage). Arrivé pendant une question (un avis du
+     * Cast, un refus des sous-titres), il ne l'écrase pas : il attend sous elle, et son temps de lecture ne commence que
+     * quand elle tombe sans confirmation (closeAsk).
+     */
+    const showMessage = (text: string) => {
       g.seq += 1;
-      g.message = { text, blink, seq: g.seq };
+      g.message = { text, seq: g.seq };
       setMessage(g.message);
-      after('message', ms, dropMessage);
+      if (g.confirm === null) after('message', REMOTE_MESSAGE_MS, dropMessage);
+      else stop('message');
     };
     const dropMessage = () => {
       stop('message');
@@ -142,9 +152,29 @@ export function useRemoteKeys(i: {
       setMessage(null);
     };
     const holdMessage = (ms: number) => {
-      // Une confirmation dure le temps de la confirmation (REMOTE_CONFIRM_MS), qu'elle défile ou non.
-      if (g.message === null || g.message.blink) return;
+      // Sous une question, le message attend : son temps ne court pas.
+      if (g.message === null || g.confirm !== null) return;
       after('message', ms, dropMessage);
+    };
+    /**
+     * TÉLÉPHONE ou RETOUR, premier appui : la question efface l'afficheur et s'y écrit en grand. Le message qu'elle couvre
+     * s'en va (`asking` faux : rien n'était demandé) ; celui qui attend sous une question déjà posée reste. Elle tombe
+     * d'elle-même au bout de REMOTE_CONFIRM_MS — le délai de confirmReduce —, la demande avec elle.
+     */
+    const openAsk = (key: ConfirmKey, asking: boolean) => {
+      if (!asking) dropMessage();
+      g.seq += 1;
+      setAsk({ ...confirmLcd(key, live.current.here), seq: g.seq });
+      after('ask', REMOTE_CONFIRM_MS, () => {
+        g.confirm = null;
+        closeAsk();
+      });
+    };
+    /** La question tombe : l'afficheur revient à son contenu, et le message arrivé pendant elle se lit maintenant. */
+    const closeAsk = () => {
+      stop('ask');
+      setAsk(null);
+      if (g.message !== null) after('message', REMOTE_MESSAGE_MS, dropMessage);
     };
 
     // ----- La diode : allumée au fond de course, au moins REMOTE_DIODE_MS ; double clignotement pour un refus -----
@@ -210,14 +240,14 @@ export function useRemoteKeys(i: {
      */
     const refuseSubtitles = () => {
       blinkDiode();
-      showMessage(REMOTE_SUBTITLES_REFUSED_LCD, false, REMOTE_MESSAGE_MS);
+      showMessage(REMOTE_SUBTITLES_REFUSED_LCD);
     };
     const run = (key: RemoteKey, action: RemoteAction) => {
       const l = live.current;
       switch (action.kind) {
         case 'blink': return blinkDiode();
         case 'none': return;
-        case 'message': return showMessage(action.text, false, REMOTE_MESSAGE_MS);
+        case 'message': return showMessage(action.text);
         case 'toggle': return l.castToggle();
         // STOP : arrêt de magnétoscope, la séance reste (décision du 15/12) ; PLAY à l'arrêt recharge le film à la position gardée.
         case 'stop': return l.castHalt();
@@ -236,7 +266,7 @@ export function useRemoteKeys(i: {
           if (!l.castVersion(l.filmId, action.version, refuseSubtitles)) blinkDiode();
           return;
         case 'subtitle-size':
-          showMessage(action.text, false, REMOTE_MESSAGE_MS);
+          showMessage(action.text);
           // La taille est retenue sur l'appareil ; une télé qui n'accuse pas réception le dit par la diode.
           void l.setCastSubtitleSize(action.size).then((ok) => {
             if (!ok) blinkDiode();
@@ -250,21 +280,24 @@ export function useRemoteKeys(i: {
     const fire = (key: RemoteKey) => {
       const l = live.current;
       if (key !== 'light') lightDiode();
+      // Une question est à l'écran tant que sa demande est armée (le délai écoulé retire les deux : openAsk).
+      const asking = g.confirm !== null;
       const c = confirmReduce(g.confirm, { key, at: Date.now() });
       g.confirm = c.state;
       if (key === 'telephone' || key === 'retour') {
         // Jamais `pass` pour elles : sans confirmation, rien ne part (le second appui dans les 3 s confirme).
         if (c.act === 'confirm') {
           dropMessage();
+          closeAsk();
           if (key === 'telephone') l.castToPhone();
           else l.onBack();
         } else {
-          showMessage(confirmLcd(key, { here: l.here, from: l.from }), true, REMOTE_CONFIRM_MS);
+          openAsk(key, asking);
         }
         return;
       }
-      // Une autre touche fait tomber la demande en cours : la confirmation quitte l'afficheur.
-      if (g.message?.blink) dropMessage();
+      // Une autre touche (STOP compris) fait tomber la demande en cours : la question quitte l'afficheur, puis la touche agit.
+      if (asking) closeAsk();
       run(key, keyAction(key, {
         busy: l.cast.busy,
         scan: l.cast.scan,
@@ -341,9 +374,9 @@ export function useRemoteKeys(i: {
     });
 
     /** Un avis à lire sur l'afficheur (le repli d'un changement de version) : un message ordinaire, qui défile s'il est long. */
-    const showNotice = (text: string) => showMessage(text, false, REMOTE_MESSAGE_MS);
+    const showNotice = (text: string) => showMessage(text);
 
-    /** La télécommande disparaît : plus aucun minuteur (la demande de confirmation part avec elle). */
+    /** La télécommande disparaît : plus aucun minuteur (la demande de confirmation et sa question partent avec elle). */
     const dispose = () => {
       for (const name of Object.keys(timers) as TimerName[]) stop(name);
     };
@@ -415,6 +448,7 @@ export function useRemoteKeys(i: {
     pressed,
     diode,
     message,
+    ask,
     counter: rewind === null ? null : rewindShown(rewind, now, Number.POSITIVE_INFINITY).position,
     volume: volumeShown(draft, cast.volume),
     holdMessage: engine.holdMessage,

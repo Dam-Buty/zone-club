@@ -206,17 +206,82 @@ export type HereVariant = 'telephone' | 'ordinateur' | 'tablette';
 
 /**
  * Où ramène RETOUR : les mots de l'ancien bouton « ← Retour à la borne » / « ← Retour au vidéoclub » (`castBackLabel`,
- * selon l'origine du lecteur), sans la flèche — la touche porte « RETOUR » seul, l'afficheur dit la destination (§ 4, § 7).
+ * selon l'origine du lecteur), sans la flèche — la touche porte « RETOUR » seul ; son nom pour les lecteurs d'écran dit
+ * la destination (`keyLabel`).
  */
 function backPlace(from: 'kiosk' | 'store'): string {
   return castBackLabel(from).replace(/^←\s*/, '');
 }
 
-/** TÉLÉPHONE ou RETOUR : la phrase de confirmation (clignotante) de l'afficheur. */
-export function confirmLcd(key: ConfirmKey, ctx: { here: HereVariant; from: 'kiosk' | 'store' }): string {
-  if (key === 'retour') return lcdText(`${backPlace(ctx.from)} ? Rappuyer`);
-  const where = ctx.here === 'telephone' ? 'Téléphone' : ctx.here === 'tablette' ? 'Tablette' : 'Ordinateur';
-  return lcdText(`${where} ? Rappuyer`);
+/** La question de confirmation (§ 7) : la question, puis la touche à rappuyer, chacune sur sa ligne. */
+export type ConfirmAsk = { question: string; press: string };
+
+/** L'inscription de la touche TÉLÉPHONE selon l'appareil, et la question qui la nomme. */
+const HERE_ASK: Record<HereVariant, { key: string; question: string }> = {
+  telephone: { key: 'téléphone', question: 'Sur le téléphone ?' },
+  ordinateur: { key: 'ordinateur', question: "Sur l'ordinateur ?" },
+  tablette: { key: 'tablette', question: 'Sur la tablette ?' },
+};
+
+/**
+ * TÉLÉPHONE ou RETOUR, au premier appui : ce que l'afficheur écrit en grand à la place de tout le reste (§ 7, décision
+ * de Rusmir du 15/12 après l'essai sur le Pixel — l'ancien « RETOUR À LA BORNE ? RAPPUYER » sur une ligne ne se voyait
+ * pas). RETOUR : « SORTIR ? » / « RÉAPPUYER SUR RETOUR » ; TÉLÉPHONE : la question et l'inscription de l'appareil.
+ */
+export function confirmLcd(key: ConfirmKey, here: HereVariant): ConfirmAsk {
+  if (key === 'retour') return { question: lcdText('Sortir ?'), press: lcdText('Réappuyer sur retour') };
+  const words = HERE_ASK[here];
+  return { question: lcdText(words.question), press: lcdText(`Réappuyer sur ${words.key}`) };
+}
+
+/**
+ * La vitre de l'afficheur telle que RetroRemote.module.css la met en page, en unités de son conteneur (cqh : centièmes
+ * de sa hauteur, cqw : de sa largeur) : la taille du compteur, celle des lignes ordinaires, et les marges de `.lcdFace`.
+ * Un test vérifie que la feuille dit la même chose.
+ */
+export const LCD_LAYOUT = { timeCqh: 42, lineCqh: 12, padTopCqh: 7, padBottomCqh: 6, padSideCqw: 3.6 } as const;
+/**
+ * Chasse d'un caractère de Courier Prime 700, la police de l'afficheur : 1 228 / 2 048 em, relue dans
+ * public/fonts/courier-prime-latin-700-normal.woff2 (la même pour toutes ses lettres, et pour ses replis Courier New,
+ * 1 229 / 2 048, et monospace). La largeur d'un texte est donc son nombre de caractères fois la chasse.
+ */
+export const LCD_ADVANCE_EM = 1228 / 2048;
+/** La touche à rappuyer, au plus (cqh) : plus petite que la question, et les deux lignes tiennent en hauteur. */
+export const LCD_ASK_PRESS_MAX_CQH = 30;
+/** Part de la largeur utile qu'une ligne de la question remplit au plus : une marge pour l'arrondi du rendu. */
+const LCD_ASK_FILL = 0.97;
+
+/**
+ * Les tailles des deux lignes de la question, en cqh : pour chacune, la plus grande qui la fait tenir dans la largeur
+ * utile de la vitre `glass` (pixels de l'image, `suivi.afficheur`), sans défiler ni déborder — « sur toute sa largeur » —,
+ * plafonnée à la taille du compteur pour la question, à LCD_ASK_PRESS_MAX_CQH pour la touche à rappuyer. La mise en page
+ * se fait dans la plaque, avant la mise à l'échelle : la question tient de la même façon sur tous les écrans.
+ */
+export function askSizes(ask: ConfirmAsk, glass: { l: number; h: number }): { question: number; press: number } {
+  const usableCqh = ((100 - 2 * LCD_LAYOUT.padSideCqw) / 100) * (glass.l / glass.h) * 100 * LCD_ASK_FILL;
+  const fit = (text: string, max: number) => {
+    const chars = [...text.normalize('NFC')].length;
+    // Arrondi par défaut au centième : jamais un cheveu de trop.
+    return Math.min(max, Math.floor((usableCqh / (chars * LCD_ADVANCE_EM)) * 100) / 100);
+  };
+  return { question: fit(ask.question, LCD_LAYOUT.timeCqh), press: fit(ask.press, LCD_ASK_PRESS_MAX_CQH) };
+}
+
+/** Ce que montre l'afficheur : la question de confirmation seule, ou ses trois lignes. */
+export type LcdView =
+  | { kind: 'ask'; question: string; press: string; questionCqh: number; pressCqh: number; key: string }
+  | { kind: 'lines'; lines: LcdLines };
+
+/**
+ * Une question de confirmation à l'écran (`ask`, avec son numéro) EFFACE les trois lignes — titre, compteur, état,
+ * volume, et le message ou le chargement qui tiendrait la ligne 3 — et s'écrit seule, en grand (§ 7) ; `key` : un
+ * nouveau nœud par question, que le lecteur d'écran annonce en entier. Sans question (délai écoulé, autre touche,
+ * confirmation), l'afficheur revient à ses trois lignes (`lcdLines`).
+ */
+export function lcdView(i: LcdInput, ask: (ConfirmAsk & { seq: number }) | null, glass: { l: number; h: number }): LcdView {
+  if (ask === null) return { kind: 'lines', lines: lcdLines(i) };
+  const size = askSizes(ask, glass);
+  return { kind: 'ask', question: ask.question, press: ask.press, questionCqh: size.question, pressCqh: size.press, key: `ask${ask.seq}` };
 }
 
 /** Le libellé de `watchHereLabel` (« Sur ce téléphone », « Sur cette tablette », « Sur cet ordinateur ») → l'appareil. */
@@ -471,17 +536,18 @@ export function swapLcd(swap: CastState['swap']): string | null {
 }
 
 /**
- * Ce que dit la ligne 3 à la place de l'état : le message d'une touche ou d'un avis d'abord (une confirmation clignote :
- * TÉLÉPHONE et RETOUR restent actifs pendant un changement de version), sinon « CHARGEMENT DE LA … » tant que la télé
- * recharge ; null : la ligne 3 dit l'état. `key` : l'identité du texte à l'écran (un autre repart du début de son défilement).
+ * Ce que dit la ligne 3 à la place de l'état : le message d'une touche ou d'un avis d'abord, sinon « CHARGEMENT DE LA … »
+ * tant que la télé recharge ; null : la ligne 3 dit l'état. `key` : l'identité du texte à l'écran (un autre repart du
+ * début de son défilement). Une confirmation n'est pas un message : elle prend tout l'afficheur (`lcdView`), même pendant
+ * un changement de version (TÉLÉPHONE et RETOUR y restent actifs).
  */
 export function lcdMessage(i: {
-  message: { text: string; blink: boolean; seq: number } | null;
+  message: { text: string; seq: number } | null;
   swap: CastState['swap'];
-}): { text: string; blink: boolean; key: string } | null {
-  if (i.message !== null) return { text: i.message.text, blink: i.message.blink, key: `m${i.message.seq}` };
+}): { text: string; key: string } | null {
+  if (i.message !== null) return { text: i.message.text, key: `m${i.message.seq}` };
   const text = swapLcd(i.swap);
-  return text === null ? null : { text, blink: false, key: `swap:${text}` };
+  return text === null ? null : { text, key: `swap:${text}` };
 }
 
 /**

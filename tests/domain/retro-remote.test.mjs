@@ -6,8 +6,10 @@ import { readText, walkFiles } from '../helpers/repo.mjs';
 import {
   REMOTE_KEYS, REMOTE_LAMPS, REMOTE_MESSAGE_MS, REMOTE_MIN_HIT_PX, REMOTE_REWIND_MS, REMOTE_LCD_SCROLL_LEAD_MS,
   REMOTE_LCD_SCROLL_TAIL_MS, REMOTE_LCD_SCROLL_PX_PER_S, fitRemote, hitZone, keyAction, keyLabel, lcdScroll, rewindShown,
-  volumeStep,
+  volumeStep, confirmLcd,
 } from '../../src/components/player/remote/remote-logic.ts';
+// Import par espace de noms (RL) : une fonction absente fait échouer son test, pas le chargement du fichier.
+import * as RL from '../../src/components/player/remote/remote-logic.ts';
 import { remotePressClick } from '../../src/components/player/remote/remote-haptics.ts';
 import { CAST_ACK_TIMEOUT_MS } from '../../src/cast/cast-machine.ts';
 import { VF, VO, VOSTFR, parseVersionChoice } from '../../src/utils/version-choice.ts';
@@ -413,8 +415,12 @@ test('TÉLÉCOMMANDE LECTEUR: l\'appareil se lit dans un module neutre, RETOUR d
   assert.ok(src.includes("import { readHereLabel } from '../here-label';"), 'readHereLabel vient de here-label.ts');
   assert.ok(!src.includes("from '../CastPanels'"), 'RetroRemote n\'importe plus CastPanels, qui l\'importe : pas de cycle');
   const logic = read(`${DIR}/remote-logic.ts`);
-  assert.ok(/castBackLabel\((\w+\.)?from\)/.test(logic), 'la destination de RETOUR (confirmation, nom de la touche) vient de castBackLabel(playerFrom)');
-  assert.ok(/confirmLcd[\s\S]*backPlace\(ctx\.from\)/.test(logic) && /keyLabel[\s\S]*backPlace\(ctx\.from\)/.test(logic), 'à la confirmation et dans le nom de la touche');
+  assert.ok(/castBackLabel\((\w+\.)?from\)/.test(logic), 'la destination de RETOUR (nom de la touche) vient de castBackLabel(playerFrom)');
+  const keyLabelBody = logic.slice(logic.indexOf('export function keyLabel('), logic.indexOf('\n}\n', logic.indexOf('export function keyLabel(')));
+  assert.ok(keyLabelBody.includes('backPlace(ctx.from)'), 'le nom de la touche pour les lecteurs d\'écran dit la destination');
+  // Tâche 13c : la question est « SORTIR ? » (§ 7, réécrit le 15/12) — elle ne dépend plus de l'origine du lecteur.
+  const confirmBody = logic.slice(logic.indexOf('export function confirmLcd('), logic.indexOf('\n}\n', logic.indexOf('export function confirmLcd(')));
+  assert.ok(confirmBody.length > 0 && !/\bfrom\b|backPlace/.test(confirmBody), 'la question ne dit pas la destination');
 });
 
 // Correction avant relecture (spec § 2, § 6.4) : la télé refuse plus tard des sous-titres seuls → la diode clignote deux
@@ -427,7 +433,7 @@ test('TÉLÉCOMMANDE LECTEUR: un refus tardif des sous-titres fait clignoter la 
   assert.ok(at > 0, 'un signal nommé');
   const body = hook.slice(at, hook.indexOf('};', at));
   assert.ok(body.includes('blinkDiode();'), 'double clignotement de la diode');
-  assert.ok(body.includes('showMessage(REMOTE_SUBTITLES_REFUSED_LCD, false, REMOTE_MESSAGE_MS);'), 'le message, le temps de le lire');
+  assert.ok(body.includes('showMessage(REMOTE_SUBTITLES_REFUSED_LCD);'), 'le message, le temps de le lire (REMOTE_MESSAGE_MS, showMessage)');
 });
 
 // Tâche 13b : STOP en arrêt de magnétoscope, branché dans le crochet et l'afficheur.
@@ -441,4 +447,95 @@ test('TÉLÉCOMMANDE LECTEUR 13b: STOP arrête la télé sans fermer la séance 
   assert.ok(/halted: cast\.halted,/.test(src), 'l\'afficheur dit « ■ STOP »');
   // L'écran verrouillé garde l'« Arrêter » d'avant (castStop), inchangé.
   assert.ok(read('src/components/player/CastPanels.tsx').includes("navigator.mediaSession.setActionHandler('stop', castStop);"));
+});
+
+// ===== Tâche 13c : la question de confirmation en grand sur tout l'afficheur (§ 7, décision de Rusmir du 15/12) =====
+
+const ASKS = [['retour', 'telephone'], ['telephone', 'telephone'], ['telephone', 'ordinateur'], ['telephone', 'tablette']];
+
+test('TÉLÉCOMMANDE 13c: la question tient dans la vitre du suivi, sans défiler ni déborder, aussi grande que possible', () => {
+  const glass = SUIVI.afficheur;
+  const L = RL.LCD_LAYOUT;
+  // La logique suppose la mise en page de la feuille : elle est vérifiée ici, pour qu'elles ne divergent jamais.
+  const css = read(CSS);
+  assert.ok(new RegExp(`\\.lcdFace\\s*\\{[^}]*padding:\\s*${L.padTopCqh}cqh ${L.padSideCqw}cqw ${L.padBottomCqh}cqh;`).test(css), 'marges de .lcdFace');
+  assert.ok(new RegExp(`\\.lcdTime\\s*\\{[^}]*font-size:\\s*${L.timeCqh}cqh;`).test(css), 'taille du compteur');
+  assert.ok(new RegExp(`\\.lcdTop,\\s*\\.lcdBottom\\s*\\{[^}]*font-size:\\s*${L.lineCqh}cqh;`).test(css), 'taille des lignes ordinaires');
+  // Chasse fixe de Courier Prime 700 (1 228 / 2 048 em, relue dans la police ; Courier New : 1 229 / 2 048).
+  assert.equal(RL.LCD_ADVANCE_EM, 1228 / 2048);
+  // En cqh : la largeur utile de la vitre (sans les marges de côté) et sa hauteur utile (sans celles du haut et du bas).
+  const usableW = ((100 - 2 * L.padSideCqw) / 100) * (glass.l / glass.h) * 100;
+  const usableH = 100 - L.padTopCqh - L.padBottomCqh;
+  for (const [key, here] of ASKS) {
+    const ask = confirmLcd(key, here);
+    const s = RL.askSizes(ask, glass);
+    const where = `${key} ${here}`;
+    for (const [text, size, cap] of [[ask.question, s.question, L.timeCqh], [ask.press, s.press, RL.LCD_ASK_PRESS_MAX_CQH]]) {
+      const width = [...text].length * RL.LCD_ADVANCE_EM * size;
+      assert.ok(width <= usableW, `${where} « ${text} » : ${width.toFixed(1)} > ${usableW.toFixed(1)} cqh, il déborderait`);
+      // « Sur toute sa largeur » : la ligne remplit la largeur utile, sauf si elle a atteint sa taille maximale.
+      assert.ok(width >= 0.95 * usableW || size === cap, `${where} « ${text} » : ${(width / usableW * 100).toFixed(0)} % de la largeur`);
+      assert.ok(size <= cap, `${where} « ${text} » plafonnée`);
+    }
+    assert.ok(s.question > s.press, `${where} : la question est la plus grande`);
+    assert.ok(s.press >= 2 * L.lineCqh, `${where} : en grand, au moins deux fois les lignes ordinaires`);
+    assert.ok(s.question + s.press <= usableH, `${where} : les deux lignes tiennent en hauteur`);
+  }
+  // RETOUR : « SORTIR ? » à la taille du compteur.
+  assert.equal(RL.askSizes(confirmLcd('retour', 'telephone'), glass).question, L.timeCqh);
+});
+
+test('TÉLÉCOMMANDE 13c: la question vient de la demande armée, tombe au délai ou à une autre touche ; un message attend sous elle', () => {
+  const hook = read(HOOK);
+  // Posée au premier appui avec les mots de confirmLcd et l'appareil ; retirée au bout de REMOTE_CONFIRM_MS (le délai de
+  // confirmReduce), la demande avec elle.
+  assert.ok(hook.includes('setAsk({ ...confirmLcd(key, live.current.here), seq: g.seq });'), 'la question et son numéro');
+  const open = hook.slice(hook.indexOf('const openAsk = '), hook.indexOf('const closeAsk = '));
+  assert.ok(/after\('ask', REMOTE_CONFIRM_MS, \(\) => \{\s*g\.confirm = null;\s*closeAsk\(\);\s*\}\);/.test(open), 'délai écoulé : la demande et la question tombent');
+  assert.ok(open.includes('if (!asking) dropMessage();'), 'le message que la question couvre s\'en va ; celui qui attend sous une question reste');
+  const close = hook.slice(hook.indexOf('const closeAsk = '), hook.indexOf('\n    };\n', hook.indexOf('const closeAsk = ')));
+  assert.ok(close.includes("stop('ask');") && close.includes('setAsk(null);'), 'l\'afficheur revient à son contenu');
+  assert.ok(close.includes("if (g.message !== null) after('message', REMOTE_MESSAGE_MS, dropMessage);"), 'le message arrivé pendant la question se lit ensuite');
+  // Un message (avis du Cast, refus des sous-titres) arrivé pendant la question ne l'écrase pas : son temps ne court pas.
+  const show = hook.slice(hook.indexOf('const showMessage = '), hook.indexOf('const dropMessage = '));
+  assert.ok(/if \(g\.confirm === null\) after\('message', REMOTE_MESSAGE_MS, dropMessage\);\s*else stop\('message'\);/.test(show), 'il attend sous la question');
+  const hold = hook.slice(hook.indexOf('const holdMessage = '), hook.indexOf('\n    };\n', hook.indexOf('const holdMessage = ')));
+  assert.ok(hold.includes('if (g.message === null || g.confirm !== null) return;'), 'pas de temps de lecture sous la question');
+  // Au fond de course : confirmation → la question tombe avant d'agir ; autre touche (STOP compris) → elle tombe, puis la
+  // touche agit normalement.
+  const fire = hook.slice(hook.indexOf('const fire = '), hook.indexOf('// ----- La course de la touche'));
+  assert.ok(fire.includes('const asking = g.confirm !== null;'), 'une question est à l\'écran tant que sa demande est armée');
+  assert.ok(/c\.act === 'confirm'\) \{\s*dropMessage\(\);\s*closeAsk\(\);/.test(fire), 'confirmée : la question tombe');
+  assert.ok(fire.includes('openAsk(key, asking);'), 'premier appui : la question');
+  assert.ok(fire.indexOf('if (asking) closeAsk();') < fire.indexOf('run(key, keyAction('), 'autre touche : la question tombe, puis la touche agit');
+  // Plus aucune confirmation sous forme de message clignotant.
+  assert.ok(!/\bblink: (true|false)\b/.test(hook) && !hook.includes('.blink'), 'un message ne clignote plus');
+});
+
+test('TÉLÉCOMMANDE 13c: l\'afficheur montre la question seule, en grand, la seconde ligne clignote lentement', () => {
+  const src = read(COMPONENT);
+  assert.ok(src.includes('lcdView(') && src.includes('keys.ask') && src.includes('suivi.afficheur'), 'lcdView décide, la vitre du suivi');
+  const at = src.indexOf("view.kind === 'ask' ?");
+  assert.ok(at > 0, 'la question, sinon les trois lignes');
+  const askBlock = src.slice(at, src.indexOf('styles.lcdTop'));
+  assert.ok(askBlock.includes('key={view.key}') && askBlock.includes('styles.lcdAsk'), 'un nœud neuf par question : lue en entier par le lecteur d\'écran');
+  assert.ok(askBlock.includes('{view.question}') && askBlock.includes('{view.press}'), 'les deux lignes');
+  assert.ok(askBlock.includes('`${view.questionCqh}cqh`') && askBlock.includes('`${view.pressCqh}cqh`'), 'les tailles de askSizes, en unités de la vitre');
+  // Seule la seconde ligne clignote : la question reste lisible à tout instant.
+  const lines = askBlock.split('\n').filter((l) => l.includes('{view.question}') || l.includes('{view.press}'));
+  assert.equal(lines.length, 2);
+  assert.ok(!lines.find((l) => l.includes('{view.question}')).includes('lcdBlink'), 'la question ne clignote pas');
+  assert.ok(lines.find((l) => l.includes('{view.press}')).includes('styles.lcdBlink'), 'la touche à rappuyer clignote');
+  // Les trois lignes ordinaires ne sont rendues que hors de la question.
+  for (const cls of ['styles.lcdTop', 'styles.lcdMiddle', 'styles.lcdBottom']) assert.ok(src.indexOf(cls) > at, cls);
+  assert.ok(src.includes('view.lines.'), 'les lignes viennent de la vue');
+  // Le message ne clignote plus jamais (les confirmations n'en sont plus).
+  assert.ok(!src.includes('shown.blink'));
+  const css = read(CSS);
+  const blink = css.match(/\.lcdBlink\s*\{([^}]*)\}/)?.[1] ?? '';
+  const period = Number(blink.match(/animation:\s*lcdBlink\s+(\d+(?:\.\d+)?)s/)?.[1]);
+  assert.ok(period >= 1.2, `clignotement lent (${period} s)`);
+  // La question et la touche à rappuyer sont des blocs : le lecteur d'écran les sépare.
+  assert.ok(/\.lcdAskLine\s*\{[^}]*display:\s*block/.test(css), 'deux lignes en blocs');
+  assert.ok(!/\.lcdAskLine\s*\{[^}]*animation/.test(css), 'la question elle-même ne clignote pas');
 });

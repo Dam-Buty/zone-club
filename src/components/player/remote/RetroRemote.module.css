@@ -147,7 +147,8 @@
 
 /* L'afficheur : du texte vivant posé sur la vitre rendue dans l'image. La boîte de la vitre est le conteneur (sans
    marge intérieure : les unités cqh / cqw de tout ce qu'elle contient se rapportent à sa taille entière) ; sa face
-   porte les marges, l'encre et l'ombre. */
+   porte les marges, l'encre et l'ombre. Les marges de la face, la taille du compteur et celle des lignes ordinaires
+   sont reprises par remote-logic.ts (LCD_LAYOUT) pour mettre la question en page : un test vérifie qu'elles concordent. */
 .lcd {
   position: absolute;
   container-type: size;
@@ -244,14 +245,33 @@
   min-width: 0;
 }
 
-/* Une confirmation clignote, comme les segments d'un magnétoscope qui attend. */
+/* La question de confirmation (§ 7) : elle efface les trois lignes et prend toute la vitre, deux lignes centrées. Leurs
+   tailles (cqh) sont posées par RetroRemote.tsx, calculées par askSizes : la plus grande qui tient dans la largeur, la
+   question au plus à la taille du compteur. */
+.lcdAsk {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+}
+
+/* Deux blocs : le lecteur d'écran les lit comme deux lignes. */
+.lcdAskLine {
+  display: block;
+  letter-spacing: 0;
+}
+
+/* La touche à rappuyer clignote lentement, comme les segments d'un magnétoscope qui attend ; la question, au-dessus,
+   reste allumée : le message se lit à tout instant. */
 .lcdBlink {
-  animation: lcdBlink 0.8s step-end infinite;
+  animation: lcdBlink 1.4s step-end infinite;
 }
 
 @keyframes lcdBlink {
   0% { opacity: 1; }
-  70% { opacity: 0.12; }
+  70% { opacity: 0.15; }
 }
 
 .lcdScroll {

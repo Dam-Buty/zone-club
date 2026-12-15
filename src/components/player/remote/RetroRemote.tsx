@@ -8,7 +8,7 @@ import { usePlayerVersion } from '../usePlayerVersion';
 import suivi from '../../../../public/telecommande/suivi.json';
 import {
   REMOTE_BLINK_MS, REMOTE_KEYS, REMOTE_LAMPS, REMOTE_MIN_HIT_PX, REMOTE_TRAVEL_MS, fitRemote, hereVariant, hitZone, keyLabel,
-  lampsOn, lcdLines, lcdMessage, lcdScroll,
+  lampsOn, lcdMessage, lcdScroll, lcdView,
 } from './remote-logic';
 import type { HereVariant, RemoteKey, RemoteRect } from './remote-logic';
 import { NIGHT_FADE_MS, nightAt, nightLayers, readNightChoice } from './night-mode';
@@ -26,6 +26,8 @@ import styles from './RetroRemote.module.css';
 // selon l'inclinaison du téléphone et peint lui-même la touche enfoncée ; sans mesure (PC), avec « moins de
 // mouvement », sur refus, sans WebGL ou à la perte du contexte, le rendu DOM reste seul ou reprend. Au-dessus de
 // tout, dessinés par la page : l'afficheur, les voyants, la diode, et une zone d'appui invisible sur chaque touche.
+// L'afficheur a ses trois lignes ; au premier appui sur TÉLÉPHONE ou RETOUR, la question de confirmation les efface et
+// s'écrit seule, en grand, sur toute sa largeur (§ 7, lcdView).
 //
 // La nuit (§ 8 bis, night-mode.ts et useNightMode.ts) : après le coucher du soleil à Paris, ou à la main avec LIGHT, la
 // paire d'images de nuit (relevée, et la touche enfoncée reprise dans l'image « enfoncée » de nuit) se pose en fondu
@@ -175,7 +177,8 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
   const lamps = lampsOn({ version, muted: cast.muted });
   // La ligne 3 : le message d'une touche ou d'un avis, sinon « CHARGEMENT DE LA … » pendant un changement de version (§ 6.5).
   const shown = lcdMessage({ message: keys.message, swap: cast.swap });
-  const lines = lcdLines({
+  // L'afficheur : la question de TÉLÉPHONE ou RETOUR seule, en grand, tant qu'elle est armée (§ 7) ; sinon ses trois lignes.
+  const view = lcdView({
     deviceName: cast.deviceName,
     title,
     position: keys.counter ?? cast.position,
@@ -187,7 +190,7 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
     volume: keys.volume,
     muted: cast.muted,
     message: shown?.text ?? null,
-  });
+  }, keys.ask, suivi.afficheur);
   const variant = suivi.images.telephone[here].fixe;
   const nightVariant = suivi.images.telephone[here].nuit;
   const rootStyle = {
@@ -261,30 +264,36 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
           {/* L'afficheur : lu par les lecteurs d'écran quand il change, sauf le compteur (consultable, jamais annoncé). */}
           <div className={`${styles.lcd}${layers.nightShown ? ` ${styles.lcdNight}` : ''}`} style={placed(suivi.afficheur)} aria-live="polite" aria-atomic="false">
             <div className={styles.lcdFace}>
-              <div className={styles.lcdTop}>
-                <span className={styles.lcdDevice}>{lines.top[0]}</span>
-                <LcdScroll className={styles.lcdTitle} text={lines.top[1]} loop />
-              </div>
-              <div className={styles.lcdMiddle} role="timer" aria-live="off">
-                <span className={styles.lcdTime}>{lines.time}</span>
-                <span className={styles.lcdTotal}>{lines.total}</span>
-              </div>
-              <div className={styles.lcdBottom}>
-                {shown !== null ? (
-                  <LcdScroll
-                    key={shown.key}
-                    className={`${styles.lcdMessage}${shown.blink ? ` ${styles.lcdBlink}` : ''}`}
-                    text={lines.bottom[0]}
-                    onNeed={keys.holdMessage}
-                  />
-                ) : (
-                  <>
-                    <span className={styles.lcdState}>{lines.bottom[0]}</span>
-                    <span className={styles.lcdVersion}>{lines.bottom[1]}</span>
-                    <span className={styles.lcdVolume}>{lines.bottom[2]}</span>
-                  </>
-                )}
-              </div>
+              {view.kind === 'ask' ? (
+                // La question efface les trois lignes. Un nœud neuf par question : le lecteur d'écran la lit en entier.
+                // La question reste fixe ; seule la touche à rappuyer clignote, lentement.
+                <div key={view.key} className={styles.lcdAsk}>
+                  <span className={styles.lcdAskLine} style={{ fontSize: `${view.questionCqh}cqh` }}>{view.question}</span>
+                  <span className={`${styles.lcdAskLine} ${styles.lcdBlink}`} style={{ fontSize: `${view.pressCqh}cqh` }}>{view.press}</span>
+                </div>
+              ) : (
+                <>
+                  <div className={styles.lcdTop}>
+                    <span className={styles.lcdDevice}>{view.lines.top[0]}</span>
+                    <LcdScroll className={styles.lcdTitle} text={view.lines.top[1]} loop />
+                  </div>
+                  <div className={styles.lcdMiddle} role="timer" aria-live="off">
+                    <span className={styles.lcdTime}>{view.lines.time}</span>
+                    <span className={styles.lcdTotal}>{view.lines.total}</span>
+                  </div>
+                  <div className={styles.lcdBottom}>
+                    {shown !== null ? (
+                      <LcdScroll key={shown.key} className={styles.lcdMessage} text={view.lines.bottom[0]} onNeed={keys.holdMessage} />
+                    ) : (
+                      <>
+                        <span className={styles.lcdState}>{view.lines.bottom[0]}</span>
+                        <span className={styles.lcdVersion}>{view.lines.bottom[1]}</span>
+                        <span className={styles.lcdVolume}>{view.lines.bottom[2]}</span>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

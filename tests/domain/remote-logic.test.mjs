@@ -186,13 +186,23 @@ test('TÉLÉCOMMANDE: lcdText — majuscules, espace insécable avant « ? », �
   assert.equal(lcdText('1:02:05'), '1:02:05');
 });
 
-test('TÉLÉCOMMANDE: les confirmations de l\'afficheur', () => {
-  const ctx = (here, from) => ({ here, from });
-  assert.equal(confirmLcd('retour', ctx('telephone', 'kiosk')), 'RETOUR À LA BORNE ? RAPPUYER');
-  assert.equal(confirmLcd('retour', ctx('telephone', 'store')), 'RETOUR AU VIDÉOCLUB ? RAPPUYER');
-  assert.equal(confirmLcd('telephone', ctx('telephone', 'store')), 'TÉLÉPHONE ? RAPPUYER');
-  assert.equal(confirmLcd('telephone', ctx('ordinateur', 'store')), 'ORDINATEUR ? RAPPUYER');
-  assert.equal(confirmLcd('telephone', ctx('tablette', 'kiosk')), 'TABLETTE ? RAPPUYER');
+// Tâche 13c (décision de Rusmir du 15/12, après l'essai sur le Pixel : « RETOUR À LA BORNE ? RAPPUYER » sur une ligne ne
+// se voyait pas) : la question, puis la touche à rappuyer, en deux lignes ; espace insécable avant « ? ».
+test('TÉLÉCOMMANDE: les confirmations de l\'afficheur — la question, puis la touche à rappuyer (§ 7)', () => {
+  const NB = '\u00a0';
+  for (const here of ['telephone', 'ordinateur', 'tablette']) {
+    assert.deepEqual(confirmLcd('retour', here), { question: `SORTIR${NB}?`, press: 'RÉAPPUYER SUR RETOUR' }, here);
+  }
+  assert.deepEqual(confirmLcd('telephone', 'telephone'), { question: `SUR LE TÉLÉPHONE${NB}?`, press: 'RÉAPPUYER SUR TÉLÉPHONE' });
+  assert.deepEqual(confirmLcd('telephone', 'ordinateur'), { question: `SUR L'ORDINATEUR${NB}?`, press: 'RÉAPPUYER SUR ORDINATEUR' });
+  assert.deepEqual(confirmLcd('telephone', 'tablette'), { question: `SUR LA TABLETTE${NB}?`, press: 'RÉAPPUYER SUR TABLETTE' });
+  // Les anciens textes d'une ligne (« … ? RAPPUYER ») ont disparu.
+  for (const key of ['retour', 'telephone']) {
+    for (const here of ['telephone', 'ordinateur', 'tablette']) {
+      const ask = confirmLcd(key, here);
+      assert.ok(!/RAPPUYER/.test(`${ask.question} ${ask.press}`), `${key} ${here}`);
+    }
+  }
 });
 
 test('TÉLÉCOMMANDE: hereVariant lit les libellés de watchHereLabel', () => {
@@ -255,6 +265,29 @@ test('TÉLÉCOMMANDE: l\'afficheur à l\'arrêt', () => {
   // Un message garde la priorité sur la ligne 3.
   assert.deepEqual(lcdLines({ ...base, halted: true, message: 'ST grand' }).bottom, ['ST GRAND', '', '']);
   assert.equal(lcdLines({ ...base, halted: false }).bottom[0], '▶ PLAY');
+});
+
+// Tâche 13c : la question efface tout l'afficheur (§ 7), puis il revient à son contenu.
+test('TÉLÉCOMMANDE: pendant la question, aucune des trois lignes ; après, l\'afficheur revient à son contenu', () => {
+  const glass = { l: 938, h: 231 };
+  const swap = { fallback: { url: 'x' }, labels: { asked: 'VOSTFR', kept: 'VF' } };
+  for (const [key, here] of [['retour', 'telephone'], ['telephone', 'telephone'], ['telephone', 'ordinateur'], ['telephone', 'tablette']]) {
+    const ask = { ...confirmLcd(key, here), seq: 4 };
+    // En lecture, avec un message sur la ligne 3, pendant un chargement, à l'arrêt : la question seule.
+    for (const input of [base, { ...base, message: 'DÉJÀ SUR LA TV' }, { ...base, message: RL.swapLcd(swap) }, { ...base, halted: true }]) {
+      const v = RL.lcdView(input, ask, glass);
+      assert.equal(v.kind, 'ask', `${key} ${here}`);
+      assert.equal(v.question, ask.question);
+      assert.equal(v.press, ask.press);
+      assert.equal(v.key, 'ask4', 'une nouvelle question est un nouveau nœud : le lecteur d\'écran la lit en entier');
+      for (const line of ['lines', 'top', 'time', 'total', 'bottom']) assert.equal(line in v, false, `${key} ${here} : ${line}`);
+      assert.ok(v.questionCqh > 0 && v.pressCqh > 0);
+    }
+  }
+  // Question tombée (délai écoulé, autre touche, confirmation) : exactement les trois lignes d'avant.
+  for (const input of [base, { ...base, message: 'DÉJÀ SUR LA TV' }, { ...base, halted: true, paused: true }]) {
+    assert.deepEqual(RL.lcdView(input, null, glass), { kind: 'lines', lines: lcdLines(input) });
+  }
 });
 
 test('TÉLÉCOMMANDE: fitRemote — la zone utile reste entière, la diode n\'est jamais rognée', () => {
@@ -323,13 +356,13 @@ test('TÉLÉCOMMANDE LECTEUR: « CHARGEMENT DE LA VF… » ou « … VO… » pe
 test('TÉLÉCOMMANDE LECTEUR: la ligne 3 — le message d\'une touche d\'abord, puis le chargement, sinon l\'état', () => {
   const swap = { fallback: { url: 'x' }, labels: { asked: 'VOSTFR', kept: 'VF' } };
   assert.equal(RL.lcdMessage({ message: null, swap: null }), null);
-  assert.deepEqual(RL.lcdMessage({ message: null, swap }), { text: 'CHARGEMENT DE LA VO…', blink: false, key: 'swap:CHARGEMENT DE LA VO…' });
-  // Une confirmation pendant le chargement se lit d'abord : TÉLÉPHONE et RETOUR restent actifs (§ 6.5).
-  const confirm = { text: 'TÉLÉPHONE ? RAPPUYER', blink: true, seq: 7 };
-  assert.deepEqual(RL.lcdMessage({ message: confirm, swap }), { text: confirm.text, blink: true, key: 'm7' });
+  assert.deepEqual(RL.lcdMessage({ message: null, swap }), { text: 'CHARGEMENT DE LA VO…', key: 'swap:CHARGEMENT DE LA VO…' });
+  // Un message pendant le chargement se lit d'abord. (Une confirmation n'est plus un message : elle prend tout l'afficheur,
+  // lcdView — tâche 13c.)
+  assert.deepEqual(RL.lcdMessage({ message: { text: 'ST GRAND', seq: 7 }, swap }), { text: 'ST GRAND', key: 'm7' });
   assert.deepEqual(
-    RL.lcdMessage({ message: { text: 'DÉJÀ SUR LA TV', blink: false, seq: 8 }, swap: null }),
-    { text: 'DÉJÀ SUR LA TV', blink: false, key: 'm8' },
+    RL.lcdMessage({ message: { text: 'DÉJÀ SUR LA TV', seq: 8 }, swap: null }),
+    { text: 'DÉJÀ SUR LA TV', key: 'm8' },
   );
 });
 
