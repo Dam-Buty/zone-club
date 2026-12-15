@@ -113,8 +113,8 @@ Décisions de Rusmir sur la disposition :
 - **Petite touche LIGHT** en haut à droite, dans la bande de la fenêtre infrarouge, comme le bouton de
   rétroéclairage des télécommandes de l'époque (§ 8 bis).
 
-Les inscriptions imprimées sont fixes (elles sont dans le rendu) : « RETOUR » seul, sans destination ; la destination
-s'écrit sur l'afficheur à la confirmation (§ 7).
+Les inscriptions imprimées sont fixes (elles sont dans le rendu) : « RETOUR » seul, sans destination ; à la
+confirmation, l'afficheur écrit en grand la question et la touche à rappuyer (§ 7).
 
 La télécommande existe aussi dans Chrome sur ordinateur et sur tablette Android, où « Sur ce téléphone » s'appelle
 aujourd'hui « Sur cet ordinateur » ou « Sur cette tablette » (`readHereLabel`, `CastPanels.tsx`). La touche
@@ -222,8 +222,8 @@ lignes :
 2. le compteur du magnétoscope, en grand, et la durée totale — pas de barre, pas de pourcentage (décision du 20/11) ;
 3. l'état (▶ PLAY, ❚❚ PAUSE, FF x2, REW x4…), la version jouée (VF, VOSTFR, VO, VO · ST EN…) et le volume.
 
-Les messages (confirmations, « PAS DE VF POUR CE FILM », « ST GRAND », repli de version) remplacent la ligne 3 le
-temps de les lire ; ceux de plus d'une ligne défilent. Majuscules, espace insécable avant « ? », « ! » et « : »
+Les messages (« PAS DE VF POUR CE FILM », « ST GRAND », repli de version) remplacent la ligne 3 le temps de les
+lire ; ceux de plus d'une ligne défilent. Les confirmations, elles, occupent tout l'afficheur, en grand (§ 7). Majuscules, espace insécable avant « ? », « ! » et « : »
 (règle des textes de la borne). Le contenu de l'afficheur est annoncé aux lecteurs d'écran.
 
 ## 8 bis. La lumière : relief selon l'inclinaison, et mode nuit
