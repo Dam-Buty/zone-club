@@ -1,0 +1,310 @@
+# Télécommande rétro du Cast — plan d'implémentation
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Pendant un Cast, le téléphone devient une télécommande de magnétoscope des années 90 photoréaliste, plein écran, avec VF/VO, sous-titres, retour au début, défilement, son coupé, taille des sous-titres, relief selon l'inclinaison et mode nuit.
+
+**Architecture:** La télécommande est rendue dans Blender (`tools/telecommande/`) : images « relevée » et « enfoncée » par couche de lumière (Light Groups de Cycles), paire de nuit, et un fichier de suivi qui place chaque touche. La page pose des zones d'appui sur l'image, dessine l'afficheur et les voyants en DOM, et mélange les couches dans un petit canevas WebGL selon l'inclinaison. Côté Cast, la machine pure (`castReduce`) gagne le changement de version, le défilement par sauts, le retour au début et le son coupé ; le service les exécute avec le récepteur standard.
+
+**Tech Stack:** Next.js 16, React 19, Zustand 5, SDK Google Cast (émetteur web, récepteur standard), WebGL nu, Blender 5.3 (Cycles, Metal) piloté par le MCP officiel, skills `blender-*` (EL4CTEO 2.0.0), tests `node --test`.
+
+**Spec:** `docs/superpowers/specs/2026-12-15-telecommande-retro-design.md` (approuvée le 15/12/2026, commit `6bc4ab7`) — à lire en entier, avec ses deux maquettes. Elle reprend sans les changer le § 4.3 c, le § 7.2, le § 7.3 et le § 10 de `docs/superpowers/specs/2026-11-19-versions-et-erreurs-de-lecture-design.md` (changement de version sur la télé, défilement par sauts et ses mesures du 21/11, taille des sous-titres).
+
+## Global Constraints
+
+- Worktree `~/projetsperso/video-club-webgpu-commandes`, branche `feat/telecommande-retro`. **Commits locaux seulement, jamais `git push`, jamais `git add -A`** (fichiers ajoutés un par un) ; jamais commités : `.env`, `zone.db`, `next-env.d.ts`, `*.blend1`, ni le bloc `nextjs-agent-rules` que `next dev` ajoute à la fin d'`AGENTS.md` (`git checkout -- AGENTS.md next-env.d.ts` avant chaque commit ; seule la tâche 14 commite `AGENTS.md`, avec nos lignes seulement). Message par `git commit -F <fichier>`, terminé par les deux lignes d'attribution de la session.
+- Ports **3004 et 3005** seulement (jamais 3000 ni 3001 ; 3002 et 3003 sont au worktree de la borne).
+- **Jamais de récepteur Chromecast maison.** Changer de piste audio = recharger l'autre fichier ; défiler = une suite de sauts. **Jamais l'adresse de diffusion d'une location dans une trace ou un journal.**
+- **Aucun attribut `disabled`** ; une touche qui ne peut rien faire le dit sur l'afficheur. **Zones d'appui d'au moins 48 px CSS.**
+- Textes de l'afficheur en majuscules, **espace insécable avant « ? », « ! », « : »**.
+- Toute décision vit dans de la **logique pure testée par `node --test`** (modules sans import de valeur, ou imports relatifs avec l'extension `.ts`, chargés tels quels par Node).
+- Fichiers de code ≤ 1 000 lignes. **`VHSPlayer.tsx` ne grossit pas** (1 640 lignes à `6bc4ab7`). `src/cast/cast-service.ts` passe sous 1 000 lignes à la tâche 1 et y reste.
+- **3D : uniquement dans Blender ouvert, piloté par le MCP**, page du manuel lue avant toute opération inconnue, chaque pose vérifiée à l'image ; **images clés montrées à Rusmir avant tout rendu long**. Skills à charger : `blender-core`, puis `blender-hardsurface-modeling`, `blender-pbr-materials`, `blender-lighting-lookdev`, `blender-rendering`, `blender-compositing`, `blender-camera-framing`, `blender-asset-qa` selon l'étape.
+- Toute capture qui diffère d'un visuel validé est **annoncée provisoire**. Le téléphone se juge sur le Pixel 9a : **jamais `adb screencap`** (captures de l'onglet par CDP), `svc power stayon false` en fin de séance. **Le réglage « Retour tactile » du Pixel reste à zéro : ne jamais demander à Rusmir de le changer** ; la vibration se vérifie par `dumpsys vibrator_manager`.
+- Sur cette machine `grep`, `rg` et `sed` par motif sont refusés dans le shell : outil Read, ou Python.
+- Base des tests à `6bc4ab7` : **1 248 tests, 1 239 OK, 9 échecs préexistants** (budget de taille des fichiers, 6 tests d'intégration de `http-headers`, `P-01`, île SF). Aucun nouvel échec ; ces 9 ne sont pas à corriger ici.
+- Valeurs : course **40 ms** (`REMOTE_TRAVEL_MS`), clac `navigator.vibrate(10)` au fond de course ; confirmation **3 000 ms** ; défilement ×2 puis ×4, `CAST_SCAN_END_MARGIN_S = 10`, `CAST_SCAN_MIN_STEP_S = 0.1`, `CAST_SCAN_MIN_INTERVAL_MS = 100` (mesures du 21/11) ; lissage de l'inclinaison **300 ms**, pose fixe **40°** ; fondu jour ↔ nuit **900 ms** ; Paris **48,8566 N, 2,3522 E**, heure `Europe/Paris`.
+- Textes exacts de l'afficheur : « DÉJÀ SUR LA TV » ; « TÉLÉPHONE ? RAPPUYER » (« ORDINATEUR ? RAPPUYER », « TABLETTE ? RAPPUYER ») ; « RETOUR À LA BORNE ? RAPPUYER », « RETOUR AU VIDÉOCLUB ? RAPPUYER » ; « PAS DE {VF|VO|ST FR|ST EN} POUR CE FILM » ; « ST NORMAL », « ST GRAND », « ST TRÈS GRAND » ; « CHARGEMENT DE LA {VF|VO}… » ; « ▶ PLAY », « ❚❚ PAUSE », « FF x2 », « FF x4 », « REW x2 », « REW x4 » ; « VOL 60 », « MUTE » ; versions « VF », « VOSTFR », « VO », « VO · ST EN », « VF · ST FR », « VF · ST EN ».
+
+## Review Focus
+
+1. **Double appui sur VF ou VO pendant que la télé recharge** → un seul chargement, jamais le sélecteur d'appareils → test « demande répétée pendant le changement » (tâche 2).
+2. **Accusé tardif d'un défilement arrêté** (◀◀ ▶▶ ▶ en rafale) → une seule chaîne de sauts → test « accusé périmé ignoré » (tâche 3).
+3. **Le doigt glisse hors de la touche avant 40 ms** (défilement de la page, geste) → rien n'est envoyé, aucune vibration → test « appui abandonné » (tâche 9).
+4. **Confirmation entamée puis la télécommande disparaît** (liaison perdue, fin du film) ou le second appui arrive après 3 s → rien n'est envoyé → test « confirmation périmée » (tâche 9).
+5. **Inclinaison absente, refusée ou illisible** (PC, autorisation refusée, `beta` nul ou `NaN`) → lumière fixe à 40°, jamais un poids `NaN` → test « angles illisibles » (tâche 12).
+
+## Ordre et parcage
+
+- **Partie A — le Cast, sans image ni appareil** (tâches 1 à 6). Écart assumé avec le § 11 de la spec : la logique du Cast est faite d'abord, parce qu'elle ne touche pas l'écran ; la télécommande branchée aura ainsi toutes ses touches. Ce que Rusmir voit suit l'ordre du § 11.
+- **Partie B — les images, dans Blender** (tâches 7 et 8). **Exécutée par le contrôleur lui-même, jamais par un sous-agent** (règle de la 3D). La tâche 7 se termine par un **ARRÊT** : images clés montrées à Rusmir, rien ne se rend ni ne se branche avant son accord.
+- **Partie C — la page** (tâches 9 à 13). Après l'accord de la tâche 7 pour les tâches 10 à 13 ; la tâche 9 (logique pure) peut passer avant.
+- **Partie D — l'appareil** (tâche 14) : Pixel 9a et vidéoprojecteur « Téléviseur Pièce à vivre », avec Rusmir.
+
+---
+
+## Partie A — le Cast, sans image ni appareil
+
+### Task 1: Découper le service du Cast
+
+**Files:**
+- Create: `src/cast/cast-tv.ts`
+- Modify: `src/cast/cast-service.ts` (`buildLoadRequest` l. 692-719, `sendCommand` l. 821-849, le corps de `setCastSubtitle` l. 195-219 en partent)
+- Test: `tests/domain/cast-service-wiring.test.mjs`
+
+**Interfaces — Produces :**
+- `interface TvTarget { media: CafMedia | null; session: CafCastSession | null; chromeCast: CafChromeCast | null }` ; `interface TvAck { done(): void; failed(): void }`.
+- `buildLoadRequest(chromeCast: CafChromeCast, data: CastLoadData): CafLoadRequest` (déplacée telle quelle).
+- `sendTvCommand(t: TvTarget, command: CastCommand, position: number, paused: boolean, duration: number, ack: TvAck): void` (le `switch` de `sendCommand`, sans état de module).
+- `editTvTracks(t: TvTarget, request: { trackIds: number[] | null; fontScale: number | null }, ack: TvAck): void` (la tâche 5 s'en sert pour le style).
+- `cast-tv.ts` n'a aucun état de module ; `commandAck`, `requestStatus` et l'état restent dans le service.
+
+- [ ] **Step 1: Test statique (rouge)** dans `cast-service-wiring.test.mjs` : `cast-service.ts` fait moins de 900 lignes ; `cast-tv.ts` exporte `sendTvCommand`, `editTvTracks`, `buildLoadRequest` et ne déclare aucun `let` au niveau du module.
+- [ ] **Step 2:** déplacer, sans changer aucun comportement. `node --test tests/domain/cast-service.test.mjs tests/domain/cast-service-wiring.test.mjs` : tout vert, **aucun cas existant modifié**.
+- [ ] **Step 3:** `npx tsc --noEmit` ; `npm run test:phase` → 9 échecs préexistants.
+- [ ] **Step 4: Commit** `refactor(cast): les ordres à la télé sortent du service (cast-tv.ts)`
+
+### Task 2: La machine — changer de version sur la télé
+
+**Files:**
+- Modify: `src/cast/cast-machine.ts`, `src/cast/cast-labels.ts`
+- Test: `tests/domain/cast-machine.test.mjs`, `tests/domain/cast-labels.test.mjs`
+
+**Interfaces — Produces :**
+- `CastNotice` gagne `'version_failed'` ; `CastState.notice` gagne `detail?: { failed: string; kept: string }`.
+- `CastState.swap: { fallback: CastMediaRequest | null; labels: { asked: string; kept: string } } | null` (null hors d'un changement de version ; `initialCastState.swap = null`).
+- Événement `{ type: 'REQUEST_VERSION'; filmId: number; media: CastMediaRequest; fallback: CastMediaRequest; labels: { asked: string; kept: string } }`.
+- `castNoticeView(code, deviceName, detail?)` : pour `version_failed`, « La {failed} ne se lance pas sur {télé}. Le film continue en {kept}. », sans « Réessayer ».
+
+Règles (spec du 19/11, § 4.3 c ; spec du 15/12, § 6.5) :
+- `REQUEST_VERSION` en `remote`, même film, sans commande en vol → `loading`, `swap` posé, `LOAD_MEDIA` + délai de chargement ; ni `OPEN_PICKER`, ni `SERVER_CLOSE`. Ignoré ailleurs, pour un autre film, et pendant un changement en cours.
+- Premier statut de lecture du film → `remote`, `swap` null ; l'effet serveur est `SERVER_REPORT` (la séance serveur reste la même).
+- `LOAD_FAILED` ou délai dépassé avec un repli → reste en `loading`, `LOAD_MEDIA` du repli, `swap.fallback = null`, message `version_failed` avec ses noms ; au statut de lecture suivant, `remote` **garde** ce message (aujourd'hui `enterRemote` efface le message du film).
+- Second échec → comme aujourd'hui `load_failed` en `loading` : repos, message, film oublié, et en plus `SERVER_CLOSE` (non fini, position connue) et reprise locale en pause. Un seul repli, jamais de boucle.
+- `USER_STOP` et `USER_TO_PHONE` pendant un changement (`loading` avec `swap`) → comme en `remote` (`leaveTv`), délai de chargement levé.
+
+- [ ] **Step 1: Tests (rouges)** : une règle par test ; « demande répétée pendant le changement » → un seul `LOAD_MEDIA` ; invariant sur tous les chemins existants : `swap` est null hors de `loading` ; `castNoticeView('version_failed', 'Salon', { failed: 'VO', kept: 'VF' })`.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit`.
+- [ ] **Step 3: Commit** `feat(cast): changer de version sur la télé, un seul repli sur l'ancienne`
+
+### Task 3: La machine — défilement, retour au début, son coupé
+
+**Files:**
+- Create: `src/cast/cast-scan.ts`
+- Modify: `src/cast/cast-machine.ts`, `src/cast/cast-labels.ts`, `src/cast/cast-wire.ts` (`mediaStatusEvent(media, volume, muted = false)` ; la tâche 4 passe la vraie valeur), `src/store/slices/cast.ts` et `src/components/player/CastPanels.tsx` (retrait de `seekBy`)
+- Test: `tests/domain/cast-scan.test.mjs` (nouveau), `tests/domain/cast-machine.test.mjs`, `tests/domain/cast-labels.test.mjs`, `tests/domain/cast-wire.test.mjs`
+
+**Interfaces — Produces :**
+- `cast-scan.ts` : `CAST_SCAN_END_MARGIN_S = 10`, `CAST_SCAN_MIN_STEP_S = 0.1`, `CAST_SCAN_MIN_INTERVAL_MS = 100` ; `nextScan(scan: CastScan | null, direction: 1 | -1): { direction: 1 | -1; speed: 2 | 4 } | null` (même sens : ×2 → ×4 → arrêt ; autre sens : ×2 dans ce sens) ; `scanStepSeconds(speed: 2 | 4, elapsedMs: number): number` (= vitesse × max(écoulé, 0,1 s)).
+- `CastState.scan: CastScan | null`, `type CastScan = { id: number; direction: 1 | -1; speed: 2 | 4; lastAt: number }` ; `CastState.muted: boolean` (lu sur la télé).
+- Événements `{ type: 'SCAN'; direction: 1 | -1; at: number }`, `{ type: 'SCAN_STEP_DONE'; id: number; at: number }`, `{ type: 'SCAN_STEP_FAILED'; id: number }` ; `MEDIA_STATUS` gagne `muted: boolean`.
+- Effet `{ type: 'SCAN_SEEK'; id: number; position: number; resume: 'pause' | 'play' }`.
+- `CastCommand = { kind: 'toggle' } | { kind: 'volume'; level: number } | { kind: 'restart' } | { kind: 'mute'; on: boolean }` — **`seekBy` disparaît**.
+- `castScanLabel(scan): string | null` → « FF x2 », « FF x4 », « REW x2 », « REW x4 ».
+
+Règles (spec du 19/11, § 7.2 et mesures du 21/11) : `SCAN` en `remote` suit `nextScan` ; chaque nouveau défilement prend un `id` neuf et part par un `SCAN_SEEK` en `pause`. `SCAN_STEP_DONE` du bon `id` → saut suivant de `scanStepSeconds` (la `position` de l'état avance). En arrière, arrivé à 0 → dernier saut à 0 en `pause`, `scan` null, `paused` vrai. En avant, arrivé à `duration − 10` (durée connue) → saut à cette position en `play`, `scan` null ; durée inconnue → pas de butée. Arrêt par le cycle, par `COMMAND toggle` pendant un défilement, ou par `PAGE_HIDDEN` → `SCAN_SEEK` à la position courante en `play`, `scan` null, puis `SERVER_REPORT`. `SCAN_STEP_FAILED` → `scan` null, `REQUEST_STATUS`. Pendant un défilement : `POSITION` ignoré, `TICK` sans `SERVER_REPORT`, `COMMAND volume` accepté, `busy` jamais posé par un saut ; `SCAN` et `COMMAND toggle` agissent même si `busy`. `COMMAND restart` et `mute` suivent la règle commune (une commande à la fois).
+
+- [ ] **Step 1: Tests (rouges)** : cycle des deux touches ; saut pour 0,5 s à ×4 (2 s) et pour 0 s (0,4 s, plancher) ; butée au début ; butée à 10 s de la fin ; durée inconnue ; **« accusé périmé ignoré »** (un `SCAN_STEP_DONE` d'un ancien `id` ne produit aucun effet) ; toggle pendant le défilement ; `PAGE_HIDDEN` ; échec d'un saut ; aucun `SERVER_REPORT` pendant, un à la fin ; invariant : `scan` null hors de `remote` (liaison perdue, fin, arrêt, « Sur ce téléphone », location disparue, changement de version) ; `muted` recopié du statut ; `mediaStatusEvent` porte `muted` ; `castScanLabel`.
+- [ ] **Step 2:** rouge, écrire, vert. Retirer aussi `castSeekBy` de la tranche et les boutons « −15s » / « +15s » de `RemotePanel` (l'ancienne télécommande vit jusqu'à la tâche 11 ; les sauts de 15 s ont été refusés par Rusmir le 20/11, § 2 de la spec), et adapter leurs gardes statiques dans `cast-panels.test.mjs`. La machine lit `muted` par `e.muted === true` (les statuts des tests existants ne le portent pas). `npx tsc --noEmit`.
+- [ ] **Step 3: Commit** `feat(cast): défilement par sauts, retour au début et son coupé dans la machine du Cast`
+
+### Task 4: Le service — exécuter le défilement, le retour au début et le son coupé
+
+**Files:**
+- Modify: `src/cast/cast-tv.ts`, `src/cast/cast-service.ts`, `src/cast/cast-sdk.ts`, `tests/helpers/fake-cast-sdk.mjs`
+- Test: `tests/domain/cast-service.test.mjs`
+
+**Interfaces:**
+- Consumes: tâche 3.
+- `cast-sdk.ts` : `CafCastSession` gagne `setMute(isMute: boolean): Promise<unknown>` et `isMute(): boolean | null` (documentés dans `cast.framework.CastSession`, lus le 15/12/2026) ; `CafSeekRequest.resumeState` et `chromeCast.media.ResumeState { PLAYBACK_START, PLAYBACK_PAUSE }`.
+- `SCAN_SEEK` → `media.seek` (`currentTime`, `resumeState`), accusé → `SCAN_STEP_DONE { id, at: Date.now() }`, refus ou silence au-delà de `CAST_ACK_TIMEOUT_MS` → `SCAN_STEP_FAILED`. Deux sauts jamais espacés de moins de `CAST_SCAN_MIN_INTERVAL_MS`.
+- `restart` → `SeekRequest` à 0 en `PLAYBACK_PAUSE` ; `mute` → `session.setMute(on)` ; `MEDIA_STATUS.muted` ← `session.isMute()` (faux si inconnu).
+
+- [ ] **Step 1: Tests (rouges)** devant le faux SDK : le second `seek` ne part qu'après l'accusé du premier et porte `PLAYBACK_PAUSE`, puis `PLAYBACK_START` à l'arrêt ; deux accusés immédiats → second saut retardé à 100 ms ; silence → `SCAN_STEP_FAILED` ; restart → `seek` à 0 en pause ; mute → `setMute(true)` puis statut `muted` ; aucune adresse dans la trace (`__castTrace`).
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `cast-service.ts` reste sous 900 lignes.
+- [ ] **Step 3: Commit** `feat(cast): le service défile par sauts, revient au début, coupe le son`
+
+### Task 5: La taille des sous-titres sur la télé
+
+**Files:**
+- Modify: `src/cast/cast-machine.ts` (`CastMediaRequest.subtitleScale: number`), `src/cast/cast-wire.ts` (`CastLoadData.textTrackStyle: { fontScale: number }`), `src/cast/cast-tv.ts` (`buildLoadRequest` pose `MediaInfo.textTrackStyle`), `src/cast/cast-service.ts`, `src/cast/cast-sdk.ts` (`media.TextTrackStyle`, second paramètre de `EditTracksInfoRequest`), `src/cast/cast-labels.ts`, `src/store/slices/cast.ts`, `src/store/index.ts` (`partialize`), `tests/helpers/fake-cast-sdk.mjs`
+- Test: `tests/domain/cast-wire.test.mjs`, `tests/domain/cast-labels.test.mjs`, `tests/domain/cast-service.test.mjs`, `tests/domain/cast-store.test.mjs`
+
+**Interfaces — Produces :**
+- `type CastSubtitleSize = 'normal' | 'grand' | 'tres-grand'` ; `castSubtitleScale(size): number` (1, 1,5, 2 ; à ajuster à la tâche 14) ; `castSubtitleSizeLcd(size)` → « ST NORMAL », « ST GRAND », « ST TRÈS GRAND » ; `nextSubtitleSize(size)` (normale → grande → très grande → normale).
+- Magasin : `castSubtitleSize: CastSubtitleSize` (**persisté**), `setCastSubtitleSize(size): Promise<boolean>` ; chaque chargement (Cast lancé, changement de version) porte l'échelle retenue.
+- Service : `setCastSubtitleScale(scale: number): Promise<boolean>` par `editTvTracks` (`new EditTracksInfoRequest(pistes actives, style)`, `style.fontScale` — documenté dans `chrome.cast.media.EditTracksInfoRequest` et `TextTrackStyle`, lus le 15/12/2026).
+
+- [ ] **Step 1: Tests (rouges)** : `loadRequestData` porte l'échelle ; libellés et cycle ; faux SDK : la demande d'édition porte les pistes actives **et** le style ; statique : `partialize` contient `castSubtitleSize`.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit`.
+- [ ] **Step 3: Commit** `feat(cast): taille des sous-titres sur la télé, retenue sur l'appareil`
+
+### Task 6: La tranche — les gestes de la télécommande
+
+**Files:**
+- Create: `src/cast/remote-keys.ts`
+- Modify: `src/store/slices/cast.ts`
+- Test: `tests/domain/remote-keys.test.mjs` (nouveau), `tests/domain/cast-store.test.mjs`
+
+**Interfaces — Produces :**
+- `remote-keys.ts` (pur) : `versionForKey(key: 'vf' | 'vo', offer: VersionOffer, current: VersionChoice): { kind: 'same' } | { kind: 'missing'; lcd: string } | { kind: 'play'; version: VersionChoice }` — **VF = VF sans sous-titres ; VO = VOSTFR si le film a des sous-titres français, sinon VO sans sous-titres** ; la langue déjà jouée → `same`. `subtitleForKey(key: 'fr' | 'en', offer, current)` : allume, ou coupe si déjà active ; absente → `missing` (« PAS DE ST FR POUR CE FILM »). `versionLcd(v: VersionChoice): string` (« VF », « VOSTFR », « VO », « VO · ST EN »…).
+- Tranche : `castVersion(filmId: number, next: VersionChoice): void` — `chooseFilmVersion` d'abord ; même piste audio → `castSubtitle` (sans coupure), en cas d'échec le choix revient à l'ancien ; autre piste → `REQUEST_VERSION` avec `media.startAt = cast.position` (**la même seconde**), `fallback` = la version en cours à la même position, `labels` = `versionLcd`. Sur `version_failed`, le choix du film revient à la version gardée. `castScan(direction: 1 | -1)`, `castRestart()`, `castMute()` (inverse `cast.muted`). La version jouée sur la télé se lit par `resolvedVersion(versionDecisionFor(s, filmId))` : aucun nouvel état.
+
+- [ ] **Step 1: Tests (rouges)** : les tables de `versionForKey` / `subtitleForKey` sur les quatre offres de la prod (VF+VO+FR+EN, VO seule avec FR, VO sans FR avec EN, VF seule) ; magasin : `castVersion` même piste → `castSubtitle`, pas de `REQUEST_VERSION` ; autre piste → un `REQUEST_VERSION` dont `startAt` vaut `cast.position` ; échec → choix du film restauré.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase` (9 échecs préexistants).
+- [ ] **Step 3: Commit** `feat(cast): les gestes de la télécommande dans la tranche (version, défilement, début, son)`
+
+---
+
+## Partie B — les images, dans Blender (contrôleur seul)
+
+### Task 7: Le modèle et les images clés — ARRÊT pour Rusmir
+
+**Files:**
+- Create: `tools/telecommande/README.md`, `tools/telecommande/geometrie.json`, `tools/telecommande/scene.py`, `tools/telecommande/.gitignore` (`travail/`)
+
+**Interfaces — Produces :** `geometrie.json` : cotes du boîtier et cases des touches (en mm), d'après la maquette v12 (`docs/superpowers/specs/2026-12-15-telecommande-retro/maquette-disposition.webp`), identifiants **`tv, telephone, retour, vf, vo, mute, st-fr, st-en, taille-st, rew, back, ff, stop, play, vol-plus, vol-moins, light`**, voyants `tv, telephone, vf, vo, mute, st-fr, st-en`, diode, fenêtre de l'afficheur, zone utile. `scene.py` : la scène reconstruite d'une commande, par parties (boîtier, touches, inscriptions, afficheur, aluminium, lumières par Light Group, caméra orthographique de face).
+
+- [ ] **Step 1:** Blender ouvert, extension MCP connectée ; charger `blender-core` puis les skills de modélisation et de matériaux ; lire dans le manuel fourni avec le MCP : `render/layers/passes.rst` (Light Groups), les pages Principled BSDF et Emission, la caméra orthographique.
+- [ ] **Step 2:** modéliser pièce par pièce dans la scène ouverte, en lançant les parties de `scene.py` par le MCP ; **capture du viewport après chaque pièce**, comparée à la photo de référence (`~/Downloads/il_fullxfull.6050089143_bjak.webp`, jamais commitée) et à la maquette v12. Touches peu arrondies, à 90 % de leur case ; RETOUR rouge ; touches grises du magnétoscope, noires des réglages ; plaque d'aluminium brossé en bandeau ; marque remplacée par « ZONE CLUB ».
+- [ ] **Step 3:** l'état « enfoncé » : course allongée de 20 % par rapport à la maquette, touche rentrée dans le boîtier (le bord du trou mange sa base, plus d'ombre portée, face un peu plus sombre).
+- [ ] **Step 4:** lumières en Light Groups : ambiance + trois lumières « télé » (rasante haut-gauche, rasante haut-droite, de face) ; nuit : encres émissives vert doux (inscriptions seulement), ■ de STOP et RETOUR rouge atténué, boîtier à peine éclairé, touches du magnétoscope un peu moins sombres que les noires (maquette `maquette-nuit.webp`).
+- [ ] **Step 5: Images clés** (rendus courts, faible échantillonnage) : télécommande entière relevée, puis enfoncée ; gros plan d'une touche relevée / enfoncée ; la nuit ; le jour téléphone à plat et téléphone redressé. Les déposer dans `tools/telecommande/travail/cles/`.
+- [ ] **Step 6: Sur le Pixel** : `typeof DeviceOrientationEvent.requestPermission` et réception d'un `deviceorientation` sans geste, par CDP sur un onglet du site (port 3004 par `adb reverse`) ; noter le résultat dans la spec (§ 8 bis).
+- [ ] **Step 7: ARRÊT — montrer les images clés à Rusmir** (SendUserFile) et attendre son accord. Ses corrections se refont ici ; rien ne se rend en définitif ni ne se branche avant son « ok » sur les images.
+- [ ] **Step 8: Commit** `feat(telecommande): modèle Blender et géométrie de la télécommande` (pas de `.blend` : `scene.py` est la source).
+
+### Task 8: Le rendu définitif et le fichier de suivi
+
+**Files:**
+- Create: `tools/telecommande/rendu.py`, `tools/telecommande/sorties.py`, `tools/telecommande/fabrique.sh`, `public/telecommande/*` (images, `suivi.json`)
+- Test: `tests/architecture/telecommande-images.test.mjs` (nouveau)
+
+**Interfaces — Produces :** `public/telecommande/suivi.json`, lu par la page :
+```json
+{ "version": 1, "taille": [1080, 0], "zoneUtile": { "haut": 0, "bas": 0 },
+  "touches": { "<id>": { "x": 0, "y": 0, "l": 0, "h": 0 } },
+  "voyants": { "<id>": { "x": 0, "y": 0, "r": 0 } }, "diode": { "x": 0, "y": 0, "r": 0 },
+  "afficheur": { "x": 0, "y": 0, "l": 0, "h": 0 },
+  "couches": ["ambiance", "haut-gauche", "haut-droite", "face"],
+  "images": { "jour": { "<couche>": { "releve": "", "enfonce": "" } }, "fixe": { "releve": "", "enfonce": "" },
+              "nuit": { "releve": "", "enfonce": "" },
+              "telephone": { "<telephone|ordinateur|tablette>": { "<couche|nuit|fixe>": { "releve": "", "enfonce": "" } } } } }
+```
+Pixels de l'image, origine en haut à gauche. `fixe` : les couches pré-mélangées à la pose de 40° (repli sans WebGL, tâche 10). Les variantes de la touche TÉLÉPHONE ne couvrent que le rectangle de cette touche.
+
+- [ ] **Step 1:** `rendu.py` rend la scène validée en tâche de fond (Cycles, Metal) : une passe par Light Group, relevée et enfoncée ; la paire de nuit ; les variantes de TÉLÉPHONE. Largeur 1 080 px (§ 9 de la spec), marge en haut et en bas pour le recadrage.
+- [ ] **Step 2:** `sorties.py` : couches en WebP, `fixe` composé en lumière linéaire, `suivi.json` projeté par la caméra de la scène (aucune position inventée par la page) ; mesurer le poids de chaque fichier et le total par mode, le noter dans le README.
+- [ ] **Step 3: Test (rouge puis vert)** : chaque image nommée par `suivi.json` existe ; les 17 touches et 7 voyants sont présents ; tout rectangle tient dans l'image ; la diode est dans la zone utile.
+- [ ] **Step 4:** montrer à Rusmir le rendu définitif jour, nuit et une touche enfoncée, avec les poids.
+- [ ] **Step 5: Commit** `feat(telecommande): rendu définitif et fichier de suivi`
+
+---
+
+## Partie C — la page
+
+### Task 9: La logique de la télécommande (pure)
+
+**Files:**
+- Create: `src/components/player/remote/remote-logic.ts`
+- Test: `tests/domain/remote-logic.test.mjs` (nouveau)
+
+**Interfaces — Produces :**
+- `REMOTE_TRAVEL_MS = 40`, `REMOTE_CONFIRM_MS = 3000`, `REMOTE_MESSAGE_MS = 1500`, `REMOTE_VOLUME_STEP = 0.05`, `REMOTE_REPEAT_DELAY_MS = 400`, `REMOTE_REPEAT_EVERY_MS = 120`.
+- Voyants : `lampsOn(i: { version: VersionChoice | null; muted: boolean }): Set<'tv' | 'vf' | 'vo' | 'mute' | 'st-fr' | 'st-en'>` — TV toujours allumé, TÉLÉPHONE jamais ; VF ou VO selon la piste jouée ; ST FR ou ST EN selon les sous-titres ; MUTE tant que le son est coupé.
+- `type RemoteKey` = les 17 identifiants de la tâche 7.
+- Appui : `pressReduce(p: PressState, e: { type: 'down' | 'bottom' | 'up' | 'leave'; key: RemoteKey }): { state: PressState; fire: boolean; click: boolean }` — `down` enfonce ; `bottom` (40 ms après, minuteur du composant) donne `fire` et `click` ; `up` ou `leave` avant `bottom` : ni l'un ni l'autre.
+- Confirmation : `confirmReduce(c: { key: 'telephone' | 'retour'; at: number } | null, e: { key: RemoteKey; at: number } | { type: 'reset' }): { state; act: 'ask' | 'confirm' | 'pass' }` — premier appui → `ask` ; même touche avant 3 s → `confirm` ; autre touche ou après 3 s → `pass` (la touche agit normalement, la demande tombe) ; `reset` quand la télécommande disparaît.
+- Attente de la télé (§ 6.4 de la spec) : `whileBusy(key: RemoteKey, cast: { busy: boolean; scan: unknown | null }): 'act' | 'queue' | 'blink'` — `stop`, `telephone`, `retour`, `tv`, `light` → `act` ; `vol-plus`, `vol-moins` → `queue` ; pendant un défilement `play`, `back`, `ff` → `act` ; le reste, occupé → `blink`.
+- Afficheur : `lcdText(s: string): string` (majuscules, espace insécable avant « ? », « ! », « : ») ; `lcdLines(i: { deviceName: string | null; title: string; position: number; duration: number; paused: boolean; scan: CastScan | null; version: VersionChoice | null; volume: number; muted: boolean; message: string | null }): { top: [string, string]; time: string; total: string; bottom: [string, string, string] }` — un message remplace la ligne 3.
+- `confirmLcd(key, ctx: { here: 'telephone' | 'ordinateur' | 'tablette'; from: 'kiosk' | 'store' }): string` ; `hereVariant(label: string)` (depuis `readHereLabel()`).
+- Écran : `fitRemote(img: { w: number; h: number; zoneTop: number; zoneBottom: number }, screen: { w: number; h: number }): { scale: number; cropTop: number; cropBottom: number; letterbox: boolean }` — largeur de l'écran ; rogner d'abord le bas (aluminium), puis le haut au-dessus de la zone utile, jamais la diode ; sinon réduire pour tenir en hauteur, centré (§ 9.1).
+
+- [ ] **Step 1: Tests (rouges)** : table de `lampsOn` ; **« appui abandonné »** (`down` puis `leave` à 20 ms : ni `fire` ni `click`) ; appui complet ; **« confirmation périmée »** (second appui à 3 001 ms → `pass` ; `reset` puis second appui → `ask`) ; autre touche pendant une demande → `pass` ; table de `whileBusy` ; `lcdText('RETOUR ? RAPPUYER')` contient `' ?'` ; `lcdLines` en lecture, en pause, en défilement, son coupé, message ; `fitRemote` à 360 × 780, 393 × 852, 412 × 915 et 1440 × 900 (paysage) : zone utile toujours entière, diode jamais rognée.
+- [ ] **Step 2:** rouge, écrire, vert.
+- [ ] **Step 3: Commit** `feat(telecommande): logique pure de l'appui, des confirmations et de l'afficheur`
+
+### Task 10: Le composant de la télécommande (lumière fixe)
+
+**Files:**
+- Create: `src/components/player/remote/RetroRemote.tsx`, `RetroRemote.module.css`, `remote-haptics.ts`, `useRemoteKeys.ts`
+- Test: `tests/domain/retro-remote.test.mjs` (nouveau, statique)
+
+**Interfaces:**
+- Consumes: tâches 6, 8, 9.
+- Produces: `<RetroRemote filmId title onBack />` (mêmes props que `RemotePanel`, sans `subtitles`) ; `remotePressClick(): void` dans `remote-haptics.ts` — **seul** appel à `navigator.vibrate` (10 ms), gardé (`try`, absence de l'API) : le jour où la Web Haptics API arrive, on ne change qu'elle.
+
+Rendu : image `fixe` relevée ; touche enfoncée = même rectangle de l'image `fixe` enfoncée, en fondu sur 40 ms ; zones d'appui = `<button>` transparents posés d'après `suivi.json` et `fitRemote`, agrandis à 48 px si besoin, `aria-label` de la touche ; afficheur et voyants en DOM sur leurs rectangles (police d'afficheur sous licence libre qui a les capitales accentuées, servie depuis `public/fonts/`) ; diode : s'allume au fond de course (sauf LIGHT), double clignotement pour `blink`. Touches qui répètent : VOL ▲ ▼ (`REMOTE_REPEAT_*`), le volume s'accumule par `volumeDragged` / `volumeSettle` existants ; ▲ avec le son coupé → `castMute()`. ⏮ REW : `castRestart()` et le compteur défile jusqu'à 0:00:00 sur l'afficheur. TV → « DÉJÀ SUR LA TV » ; TAILLE ST → `setCastSubtitleSize(nextSubtitleSize(…))` et « ST GRAND » ; VF, VO, ST FR, ST EN → `versionForKey` / `subtitleForKey` puis `castVersion`, ou le message « PAS DE … POUR CE FILM » ; chaque message reste `REMOTE_MESSAGE_MS` (plus long s'il défile). Le titre trop long défile sur la ligne 1. Hauteur de l'écran en `dvh`. Les images sont préchargées dès que le Cast démarre (`choosing`, `connecting`).
+
+- [ ] **Step 1: Tests statiques (rouges)** : pas de `disabled` ; `navigator.vibrate` n'apparaît que dans `remote-haptics.ts` ; les positions viennent de `suivi.json` (aucun nombre de pixel en dur dans le composant) ; chaque touche a un `aria-label` ; l'afficheur a `aria-live="polite"`.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit`.
+- [ ] **Step 3: Captures** (serveur de dev sur 3004, Playwright ; `__store.setState({ cast: … })` pour poser une télécommande en `remote` sans télé) à 360 × 780, 393 × 852, 412 × 915 et 1440 × 900 : relevée, une touche enfoncée, une confirmation, un message. **Annoncées provisoires.**
+- [ ] **Step 4: Commit** `feat(telecommande): la télécommande photographiée, ses touches et son afficheur`
+
+### Task 11: Brancher la télécommande dans le lecteur
+
+**Files:**
+- Modify: `src/components/player/CastPanels.tsx` (`RemotePanel` et `VolumeRow` remplacés par `RetroRemote` ; prop `subtitles` retirée), `src/components/player/VHSPlayer.tsx` (retirer `castSubtitleRow`, `subtitleToTv`, `TV_SUBTITLE_ERROR` et l'état `remoteError` qui ne sert qu'à eux ; clavier de la télécommande)
+- Test: `tests/domain/cast-panels.test.mjs`, `tests/domain/cast-player.test.mjs`
+
+Règles : `CastPanels` montre `RetroRemote` en `remote`, **et en `loading` quand `cast.swap` existe** (afficheur « CHARGEMENT DE LA VO… », § 6.5) ; `WaitingPanel` et `LostPanel` inchangés ; `useLockScreenControls` inchangé. Clavier pendant la télécommande : Échap et E referment, Espace = PLAY/PAUSE, T = ST FR puis ST EN puis coupé (par `subtitleForKey`), **← = BACK, → = FF, M = MUTE**. Le `castBackLabel(playerFrom)` donne la destination de RETOUR à la confirmation.
+
+- [ ] **Step 1: Tests statiques (rouges)** : `CastPanels.tsx` ne contient plus `STFR`, `castingBarFill`, `−15s`, contient `RetroRemote` et `cast.swap` ; `VHSPlayer.tsx` ne contient plus `castSubtitleRow` ni `TV_SUBTITLE_ERROR` et compte moins de 1 640 lignes ; les quatre touches clavier y sont branchées sur la tranche.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase` (9 échecs préexistants).
+- [ ] **Step 3: Sur le Pixel** (build de production sur 3004, `adb reverse`, film lancé sur le vidéoprojecteur) : PLAY/PAUSE, volume, STOP, TÉLÉPHONE et RETOUR avec confirmation, ST FR / ST EN, TV ; vibration lue dans `dumpsys vibrator_manager` (une par appui, au fond de course ; « ignorée » attendu sur ce Pixel) ; captures de l'onglet par CDP, **annoncées provisoires**, montrées à Rusmir.
+- [ ] **Step 4: Commit** `feat(telecommande): la télécommande rétro remplace l'ancienne pendant le Cast`
+
+### Task 12: La lumière du jour selon l'inclinaison
+
+**Files:**
+- Create: `src/components/player/remote/remote-light.ts`, `RemoteCanvas.tsx`, `useTiltLight.ts`
+- Modify: `RetroRemote.tsx`
+- Test: `tests/domain/remote-light.test.mjs` (nouveau)
+
+**Interfaces — Produces :**
+- `REST_POSE = { beta: 40, gamma: 0 }`, `TILT_SMOOTH_MS = 300`.
+- `lightWeights(pose: { beta: number; gamma: number }): Record<'ambiance' | 'haut-gauche' | 'haut-droite' | 'face', number>` — téléphone presque à plat (beta → 0) : rasantes fortes, face faible ; redressé (beta → 90) : face forte ; gamma décale entre gauche et droite ; poids bornés à [0, 1], ambiance jamais nulle ; angles illisibles → ceux de `REST_POSE`.
+- `smoothPose(prev, next, dtMs): pose` (lissage exponentiel de constante `TILT_SMOOTH_MS`).
+- `useTiltLight({ enabled }): pose` — `DeviceOrientationEvent.requestPermission()` s'il existe, au premier appui sur une touche ; écoute `deviceorientation` ; `REST_POSE` sans gyroscope, sur refus, avec `prefers-reduced-motion`, page cachée (écoute levée).
+- `RemoteCanvas` : canevas WebGL nu (comme `ExteriorScene.ts`, sans R3F), couches en sRGB → linéaire, somme pondérée, rectangles enfoncés lus dans les images « enfoncée », linéaire → sRGB ; ne redessine que si la pose ou une touche a changé ; sans WebGL ou sur perte du contexte → le rendu DOM de la tâche 10.
+
+- [ ] **Step 1: Tests (rouges)** : poids à plat, redressé, penché à gauche et à droite ; l'ambiance ne tombe jamais à 0 ; **« angles illisibles »** (`null`, `NaN`, hors bornes → mêmes poids que `REST_POSE`, aucun `NaN`) ; lissage (à 300 ms, environ 63 % du chemin).
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit`.
+- [ ] **Step 3: Sur le Pixel** : l'ombre suit l'inclinaison sans trembler ni saccader, ne remonte jamais vers le haut ; images par seconde du canevas mesurées par CDP pendant un mouvement et au repos (aucun redessin au repos) ; captures à plat et redressé, **annoncées provisoires**.
+- [ ] **Step 4: Commit** `feat(telecommande): le relief des touches suit l'inclinaison du téléphone`
+
+### Task 13: Le mode nuit et la touche LIGHT
+
+**Files:**
+- Create: `src/components/player/remote/night-mode.ts`
+- Modify: `RetroRemote.tsx`, `RetroRemote.module.css`
+- Test: `tests/domain/night-mode.test.mjs` (nouveau)
+
+**Interfaces — Produces :**
+- `sunTimes(day: Date, place = PARIS): { sunrise: Date; sunset: Date }` (formule astronomique courante, NOAA ou équivalente) ; `PARIS = { lat: 48.8566, lon: 2.3522 }`.
+- `nightAt(now: Date, manual: { night: boolean; until: number } | null): { night: boolean; manual: … | null }` — sans choix à la main : nuit entre le coucher et le lever ; avec un choix encore valable : le choix ; un choix échu (`until` dépassé) tombe.
+- `manualUntil(now: Date): number` — le prochain coucher ou lever du soleil après `now`.
+- Stockage local `telecommande-lumiere` (`{ night, until }`), lu et écrit sous `try` : illisible → aucun choix.
+
+Rendu : LIGHT inverse jour ↔ nuit (enfoncement et clac comme les autres touches, diode éteinte) ; fondu de 900 ms entre le canevas du jour et la paire de nuit ; la nuit, pas de relief ; l'afficheur prend son rétroéclairage vert atténué.
+
+- [ ] **Step 1: Tests (rouges)** : `sunTimes` à Paris pour quatre dates (solstices et équinoxes 2026), comparé à une table publique relevée par le constructeur (IMCCE ou timeanddate.com), **source et valeurs citées en commentaire**, tolérance ±2 min ; changement d'heure (29/03 et 25/10/2026) ; `nightAt` avant, pendant, après ; choix à la main tenu jusqu'au prochain coucher ou lever, puis automatique ; stockage illisible.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit`.
+- [ ] **Step 3: Sur le Pixel** : heure de l'appareil avancée après le coucher → mode nuit ; LIGHT inverse, puis l'automatique reprend ; dans une pièce sombre, rien n'éblouit ; capture **annoncée provisoire**.
+- [ ] **Step 4: Commit** `feat(telecommande): mode nuit au coucher du soleil et touche LIGHT`
+
+---
+
+## Partie D — l'appareil
+
+### Task 14: Recette sur le Pixel 9a et le vidéoprojecteur, documentation
+
+**Files:**
+- Modify: la spec (§ « Résultats de la recette », bandeau daté), `AGENTS.md` (§ « Player + Cast » : télécommande rétro, changement de version, défilement, son coupé, taille des sous-titres, retrait de `seekBy`), `tools/telecommande/README.md`
+
+- [ ] **Step 1:** build de production à jour sur 3004, compte de test, films loués couvrant VF + VO + sous-titres, VO seule, VO sans sous-titres français. Avant d'écrire dans `AGENTS.md` : `git checkout -- AGENTS.md` (le bloc de `next dev` n'est jamais commité).
+- [ ] **Step 2: Rejouer le § 12 de la spec**, chaque point avec attendu, observé, verdict : chaque touche sur la vraie télé ; VF ↔ VO (coupure chronométrée, reprise à ± 2 s de la même seconde, repli avec une adresse faussée, puis les deux adresses faussées) ; BACK / FF (cadence, vitesse ×2 et ×4 contre le compteur, reprise nette, téléphone verrouillé en plein défilement) ; taille des sous-titres sur le vidéoprojecteur ; vibrations dans `dumpsys vibrator_manager` ; écrans 360 × 780, 393 × 852, 412 × 915 et Chrome du Mac ; rien de la télécommande actuelle n'a régressé (§ 2 « À éviter »).
+- [ ] **Step 3: Taille des sous-titres qui ne change pas en cours de lecture** (si et seulement si l'essai le montre) : la tranche relance la version jouée par `REQUEST_VERSION` à la même seconde, une seconde après le dernier appui sur TAILLE ST, avec la nouvelle échelle (§ 5 de la spec) ; test ajouté à la tâche 6 avant de continuer.
+- [ ] **Step 4:** tout écart est un défaut corrigé dans sa tâche (test ajouté), pas une note. **Coupure VF ↔ VO de plus de 3 s : la montrer à Rusmir.**
+- [ ] **Step 5:** `npm run test:phase:full` — build vert, 9 échecs préexistants ; `svc power stayon false`.
+- [ ] **Step 6: Commit** `docs(telecommande): recette sur le Pixel et le vidéoprojecteur, AGENTS.md`
