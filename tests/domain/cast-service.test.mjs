@@ -992,3 +992,21 @@ test('CAST SERVICE 13b: STOP pendant un défilement → le saut en attente est j
   assert.equal(state().scan, null); assert.equal(state().halted, true);
   assert.deepEqual(fake.calls.seeks.map((x) => x.currentTime), [10], 'rien ne repart après l\'arrêt');
 });
+
+// Correction, tour 1 : le récepteur standard ferme de lui-même la séance restée à l'arrêt. Sortie calme, pas « liaison perdue ».
+test('CAST SERVICE 13b: la télé ferme la séance pendant l\'arrêt → repos, reprise en pause ici, sans message ni seconde clôture', async (t) => {
+  const { fake, tv, ports, state, playing } = await remoteOn(t);
+  service.sendCast({ type: 'USER_HALT' });
+  playing.update({ playerState: 'IDLE', idleReason: 'CANCELLED', currentTime: 0 }, false);
+  await flush();
+  assert.equal(state().halted, true);
+  fake.context.emitSession('SESSION_ENDED', tv);
+  await flush();
+  const s = state();
+  assert.equal(s.phase, 'idle'); assert.equal(s.connected, false); assert.equal(s.notice, null);
+  assert.deepEqual(s.resume, { filmId: 7, position: 10, play: false });
+  assert.deepEqual(named(ports, 'serverClose'), [[7, 10, false]], 'la seule clôture : celle de l\'arrêt');
+  // Le film n'est plus mémorisé : une page rechargée n'a ni film à relire, ni message à dire.
+  assert.equal(ports.rememberedId, null);
+  assert.deepEqual(fake.calls.endCurrentSession, []);
+});

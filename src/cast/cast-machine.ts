@@ -547,6 +547,13 @@ function onSessionEnded(state: CastState): Step {
   switch (state.phase) {
     case 'remote': case 'lost':
       if (state.filmId === null) return unchanged(state);
+      // À l'arrêt (STOP), le récepteur standard se ferme de lui-même quelque temps après la fin de la lecture
+      // (CastReceiverOptions.disableIdleTimeout est réservé aux applications non média) : ce n'est pas une liaison perdue.
+      // Sortie calme : le film reprend ici en pause à la position gardée ; la séance serveur est déjà close (onHalt).
+      if (state.halted) {
+        const resume = { filmId: state.filmId, position: knownPosition(state), play: false };
+        return { state: toIdle(state, { connected: false, stopping: false, resume }), effects: ifTracked(state, { type: 'REMEMBER_FILM', filmId: null }) };
+      }
       // La TV n'a pas dit d'arrêt (elle l'aurait fait par un IDLE, voir onTvIdle) : c'est la liaison qui manque.
       // Wi-Fi coupé, recette du 25/11 : la TV jouait encore une minute — « s'est arrêtée » aurait été faux.
       return interrupted({ ...state, connected: false }, state.filmId, 'link_lost', knownPosition(state));

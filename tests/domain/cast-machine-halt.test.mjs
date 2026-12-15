@@ -200,11 +200,7 @@ test('STOP MAGNÉTOSCOPE: fin de location et déconnexion à l\'arrêt, comme au
   assert.equal(gone.state.notice.code, 'rental_over');
 });
 
-test('STOP MAGNÉTOSCOPE: liaison perdue à l\'arrêt, comme aujourd\'hui ; revenue, la télé à l\'accueil rend l\'arrêt', () => {
-  const ended = step(halted(), { type: 'SESSION_ENDED' });
-  assert.equal(ended.state.phase, 'idle'); assert.equal(ended.state.halted, false);
-  assert.deepEqual(ended.state.notice, { code: 'link_lost', filmId: 7, deviceName: 'Salon' });
-  assert.deepEqual(ended.state.resume, { filmId: 7, position: 300, play: false });
+test('STOP MAGNÉTOSCOPE: liaison muette à l\'arrêt, comme aujourd\'hui ; revenue, la télé à l\'accueil rend l\'arrêt', () => {
   const lost = step(halted(), { type: 'STATUS_FAILED' }).state;
   assert.equal(lost.phase, 'lost'); assert.equal(castView(lost, 7), 'lost');
   // La télé répond de nouveau, sans film : c'est l'arrêt demandé ici, la télécommande revient à l'arrêt.
@@ -216,6 +212,57 @@ test('STOP MAGNÉTOSCOPE: liaison perdue à l\'arrêt, comme aujourd\'hui ; reve
   // Elle joue ce film : la télécommande suit la télé.
   const plays = step(lost, playing({ position: 420 }));
   assert.equal(plays.state.phase, 'remote'); assert.equal(plays.state.halted, false); assert.equal(plays.state.position, 420);
+});
+
+// Correction, tour 1 (relecture de la tâche 13b) : le récepteur standard se ferme de lui-même quelque temps après l'arrêt
+// de la lecture (CastReceiverOptions.disableIdleTimeout, réservé aux applications non média). La séance qui tombe
+// pendant l'arrêt n'est pas une liaison perdue : sortie calme, le film reprend ici en pause à la position gardée.
+test('STOP MAGNÉTOSCOPE: la séance qui se ferme pendant l\'arrêt — repos, reprise en pause à la position gardée, sans message', () => {
+  const lost = step(halted(), { type: 'STATUS_FAILED' }).state;
+  const waiting = step(remote(), HALT).state;                     // l'accusé de l'arrêt pas encore là
+  const rewound = step(halted(), { type: 'COMMAND', command: { kind: 'restart' } }).state;
+  for (const [label, before, position] of [['arrêt', halted(), 300], ['arrêt, liaison muette', lost, 300], ['arrêt non accusé', waiting, 300], ['après ⏮ REW', rewound, 0]]) {
+    const { state, effects } = step(before, { type: 'SESSION_ENDED' });
+    assert.equal(state.phase, 'idle', label); assert.equal(state.halted, false, label);
+    assert.equal(state.connected, false, label); assert.equal(state.busy, false, label);
+    assert.equal(state.notice, null, `${label} : aucun message de liaison perdue`);
+    assert.deepEqual(state.resume, { filmId: 7, position, play: false }, label);
+    assert.equal(castView(state, 7), 'local', label);
+    // La séance serveur est déjà close à l'arrêt : elle ne l'est pas deux fois. Le film est oublié.
+    assert.deepEqual(effects, [{ type: 'REMEMBER_FILM', filmId: null }], label);
+  }
+  // Une prévisualisation /admin ne parle pas au serveur.
+  const preview = runFrom(run([ready, { ...ask, tracked: false }, started, playing()]).state, [HALT, { type: 'HALT_DONE' }]).state;
+  assert.deepEqual(step(preview, { type: 'SESSION_ENDED' }).effects, []);
+});
+
+test('STOP MAGNÉTOSCOPE: la séance qui tombe pendant le rechargement de PLAY — l\'échec d\'avant, inchangé', () => {
+  const loading = step(halted(), reload()).state;
+  const ended = step(loading, { type: 'SESSION_ENDED' });
+  assert.equal(ended.state.phase, 'loading'); assert.equal(ended.state.connected, false); assert.deepEqual(ended.effects, []);
+  // Le service envoie LOAD_FAILED après SESSION_ENDED pendant un chargement : le rechargement sans repli échoue.
+  const { state, effects } = step(ended.state, { type: 'LOAD_FAILED' });
+  assert.equal(state.phase, 'idle');
+  assert.deepEqual(state.notice, { code: 'load_failed', filmId: 7, deviceName: 'Salon' });
+  assert.deepEqual(state.resume, { filmId: 7, position: 300, play: false });
+  assert.deepEqual(effects, [
+    { type: 'CLEAR_TIMER', timer: 'load' },
+    { type: 'SERVER_CLOSE', filmId: 7, position: 300, finished: false },
+    { type: 'REMEMBER_FILM', filmId: null },
+  ]);
+});
+
+test('STOP MAGNÉTOSCOPE: sans arrêt, la séance qui tombe en télécommande reste une liaison perdue (non-régression)', () => {
+  for (const before of [remote(), step(remote(), { type: 'STATUS_FAILED' }).state]) {
+    const { state, effects } = step(before, { type: 'SESSION_ENDED' });
+    assert.equal(state.phase, 'idle');
+    assert.deepEqual(state.notice, { code: 'link_lost', filmId: 7, deviceName: 'Salon' });
+    assert.deepEqual(state.resume, { filmId: 7, position: 300, play: false });
+    assert.deepEqual(effects, [
+      { type: 'SERVER_CLOSE', filmId: 7, position: 300, finished: false },
+      { type: 'REMEMBER_FILM', filmId: null },
+    ]);
+  }
 });
 
 test('STOP MAGNÉTOSCOPE: STOP pendant un changement de version — l\'arrêt attend que l\'autre fichier joue', () => {
