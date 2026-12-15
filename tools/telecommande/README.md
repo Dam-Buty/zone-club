@@ -45,7 +45,9 @@ image que la scène de travail (écart moyen nul).
   du plan (90 W), face 48 W pour que le téléphone redressé soit aussi lisible qu'à plat.
 - **Nuit** calée sur `maquette-nuit.webp` : seules les inscriptions luisent d'un vert doux, l'aluminium s'éteint, et un
   **liseré infime** s'échappe autour de chaque touche (`fuites()`, émission 0,042, choisie au même cadrage contre 0,051
-  et 0,06 ; 0,12 et 0,3 « trop vus »).
+  et 0,06 ; 0,12 et 0,3 « trop vus »). **La télé éclaire encore la nuit**, faiblement : ses trois lumières restent à
+  `NUIT_TELE` = 0,10 de leur force du jour (dosage A choisi par Rusmir le 15/12 au soir sur images clés, contre B 0,20,
+  C 0,35 et D 0,6 avec moins de pièce), pour que l'ombre suive l'inclinaison la nuit aussi (§ 8 bis).
 - **Cadrage** : caméra orthographique inclinée de 15° depuis le bas (une touche enfoncée descend à l'image), 1 080 px de
   large, 2 mm de marge en haut, 0,6 mm sous la face (vu d'en dessous, le bout du boîtier ferait une bande noire).
 
@@ -58,13 +60,17 @@ tools/telecommande/fabrique.sh          # 128 échantillons par défaut
 ```
 
 1. `rendu.py` (Blender en tâche de fond, `--factory-startup`, GPU Metal) reconstruit la scène et rend **une image par
-   couche de lumière** (`ambiance`, `haut-gauche`, `haut-droite`, `face`), relevée et enfoncée, plus la paire de nuit
-   et les variantes ORDINATEUR / TABLETTE de la touche TÉLÉPHONE (son seul rectangle). Une image par couche plutôt que
+   couche de lumière** (`ambiance`, `haut-gauche`, `haut-droite`, `face`), relevée et enfoncée, **de jour et de nuit**,
+   et les variantes ORDINATEUR / TABLETTE de la touche TÉLÉPHONE (son seul rectangle). Ce qui luit de soi-même (encres de
+   nuit, afficheur, liseré) appartient à la couche `ambiance` : `lumieres_seules()` l'éteint le temps des trois couches
+   de la télé, sinon la page le compterait plusieurs fois. Un rendu que Metal abandonne (« victim of GPU
+   error/recovery ») est refait, deux fois au plus. Une image par couche plutôt que
    les passes de Light Group : Cycles ne débruite pas ces passes. Vérifié le 15/12 : la somme des quatre couches
    redonne le rendu complet de Blender (écart moyen 1,7 sur 255). Il écrit aussi `projections.json` : chaque position
    projetée par la caméra de la scène — **la page n'en invente aucune**.
-2. `sorties.py` passe chaque rendu en WebP sRGB (la courbe de la vue « Standard »), compose `fixe-*` (les couches
-   mélangées en lumière linéaire à la pose de repos, téléphone tenu à 40°) et écrit `public/telecommande/suivi.json`.
+2. `sorties.py` passe chaque rendu en WebP sRGB (la courbe de la vue « Standard »), compose `fixe-*` et `nuit-*` (les
+   couches du jour, ou de la nuit, mélangées en lumière linéaire à la pose de repos, téléphone tenu à 40°) et écrit
+   `public/telecommande/suivi.json`.
 
 Les images sont **opaques, sur fond noir** : la page pose la télécommande sur `#000` (champ `fond` du suivi).
 
@@ -80,7 +86,7 @@ Pixels de l'image (origine en haut à gauche) ; `taille` : 1 080 de large, la ha
 | `afficheur` | `{x, y, l, h}` : la vitre de l'afficheur, où la page écrit |
 | `varianteTelephone` | le rectangle que couvrent les images `telephone-*` |
 | `couches`, `poseFixe` | l'ordre des couches ; la pose de repos (`beta` 40, `gamma` 0) et ses poids |
-| `images` | `jour.<couche>.<état>`, `fixe.<état>`, `nuit.<état>`, `telephone.<variante>.<couche\|nuit\|fixe>.<état>` |
+| `images` | `jour.<couche>.<état>`, `fixe.<état>`, `nuit.<état>` (la nuit fixe, à 40°), `nuitCouches.<couche>.<état>`, `telephone.<variante>.<couche\|nuit\|fixe>.<état>`, `telephone.<variante>.nuitCouches.<couche>.<état>` |
 
 ### Les poids des couches (`poids()` de `sorties.py`)
 
@@ -99,7 +105,8 @@ chaque couche.
 |---|---|---|
 | Jour (relief selon l'inclinaison) | 4 couches × relevée et enfoncée | 474 Ko |
 | Repli sans WebGL | `fixe` relevée et enfoncée | 142 Ko |
-| Nuit | relevée et enfoncée | 86 Ko |
+| Nuit (relief selon l'inclinaison) | 4 couches × relevée et enfoncée | 157 Ko |
+| Repli de nuit sans WebGL | `nuit` relevée et enfoncée | 83 Ko |
 | Variantes de TÉLÉPHONE | 3 appareils × 6 images × 2 états (un visiteur n'en charge qu'une, ~30 Ko) | 90 Ko |
 
 **Qualité WebP 90**, choisie sur ce que la page affiche vraiment, la somme des quatre couches décodées (pose de 40°,

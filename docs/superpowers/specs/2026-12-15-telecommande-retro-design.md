@@ -280,8 +280,14 @@ le noir « sans éclairer tout le téléphone ».
   inscriptions luisent d'un vert phosphorescent doux** ; le ■ de STOP et RETOUR luisent d'un rouge atténué ;
   l'afficheur a un rétroéclairage vert atténué ; les petits voyants verts ne changent pas. Rusmir a refusé les
   touches grises entièrement phosphorescentes (v11) et demandé une lueur plus faible : halo court et discret.
-- Rendue dans Blender (encres émissives, boîtier à peine éclairé), en deux images : relevée et enfoncée. Pas de
-  relief selon l'inclinaison la nuit : ce sont les touches qui éclairent.
+- **Relief la nuit aussi** (décision de Rusmir du 15/12 au soir, après l'essai sur le Pixel, qui remplace « pas de
+  relief la nuit ») : même la nuit, **la télé allumée éclaire la télécommande de face**, faiblement, et c'est cette
+  lumière que l'inclinaison doit faire bouger. Blender rend donc les couches de nuit sur le même principe que le
+  jour : une couche **« nuit » sans la télé** (encres émissives, boîtier à peine éclairé, liseré) qui tient le rôle de
+  l'ambiance, et **les trois lumières de la télé** (rasante haut gauche, rasante haut droite, face) à intensité de
+  nuit, d'une teinte d'écran ; chacune relevée et enfoncée. La page les mélange en lumière linéaire avec les mêmes
+  poids que le jour (§ ci-dessus) ; le passage jour ↔ nuit change de jeu de couches sans saut. Intensité et teinte
+  réglées à l'image avec Rusmir (images clés : téléphone à plat, à 40°, redressé) avant le rendu complet.
 - Passage du jour à la nuit et retour : fondu d'environ 0,9 s.
 - **Déclencheur** (choix de Rusmir, 15/12) : **l'heure du coucher et du lever du soleil**. La page calcule elle-même,
   pour chaque date, le coucher et le lever du soleil à Paris, à l'heure de Paris : ni autorisation ni réglage. Après

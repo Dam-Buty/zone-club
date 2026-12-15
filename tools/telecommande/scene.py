@@ -727,11 +727,14 @@ def mathutils_vector(t):
 @contextlib.contextmanager
 def lumieres_seules(groupes):
     """Le temps d'un rendu, ne garder que ces Light Groups : les autres lumières éteintes, l'ambiance (le monde) à 0 si
-    elle n'en fait pas partie. `None` : tout reste comme avant. Tout est rétabli à la sortie."""
+    elle n'en fait pas partie. `None` : tout reste comme avant. Tout est rétabli à la sortie.
+    Ce qui luit de soi-même (encres de nuit, afficheur, liseré) appartient à l'ambiance : sans elle, ces émissions sont
+    éteintes le temps du rendu — sinon chaque couche de la télé les compterait une fois de plus (la page additionne les
+    couches). Le jour, rien ne luit : les couches du jour n'en changent pas."""
     sc = bpy.context.scene
     fond = sc.world.node_tree.nodes['Background'].inputs['Strength']
     force = fond.default_value
-    eteints = []
+    eteints, emissions = [], []
     if groupes is not None:
         for ob in bpy.data.objects:
             if ob.type == 'LIGHT' and ob.lightgroup not in groupes and not ob.hide_render:
@@ -739,11 +742,22 @@ def lumieres_seules(groupes):
                 eteints.append(ob)
         if 'ambiance' not in groupes:
             fond.default_value = 0.0
+            for ob in bpy.data.objects:
+                if ob.name.startswith('TC_Fuite_') and not ob.hide_render:
+                    ob.hide_render = True
+                    eteints.append(ob)
+            for m in bpy.data.materials:
+                p = m.node_tree.nodes.get('Principled BSDF') if m.node_tree else None
+                if p is not None and p.inputs['Emission Strength'].default_value > 0:
+                    emissions.append((p, p.inputs['Emission Strength'].default_value))
+                    p.inputs['Emission Strength'].default_value = 0.0
     try:
         yield
     finally:
         for ob in eteints:
             ob.hide_render = False
+        for p, f in emissions:
+            p.inputs['Emission Strength'].default_value = f
         fond.default_value = force
 
 
@@ -771,7 +785,9 @@ def poser(etat):
 
 # La nuit (maquette v12, § 8 bis) : boîtier presque noir, toutes les touches sombres (celles du magnétoscope un peu
 # moins), seules leurs inscriptions luisent d'un vert doux ; ■ de STOP et RETOUR d'un rouge atténué ; afficheur
-# rétroéclairé vert atténué ; le reste imprimé à peine visible. Pas de lumière de télé : ce sont les touches qui éclairent.
+# rétroéclairé vert atténué ; le reste imprimé à peine visible. La télé allumée éclaire encore de face, faiblement :
+# ses trois lumières restent, à NUIT_TELE de leur force du jour (dosage A choisi par Rusmir le 15/12 au soir sur
+# images clés), et l'inclinaison les fait bouger comme le jour.
 VERT_NUIT = '#86cfa2'
 ROUGE_NUIT = '#d9796d'
 NUIT = {
@@ -821,7 +837,8 @@ def nuit(active=True):
             p.inputs['Emission Strength'].default_value = j['force']
     for ob in bpy.data.objects:
         if ob.name.startswith('TC_Lumiere_'):
-            ob.hide_render = active
+            ob.hide_render = False
+            ob.data.energy = LUMIERES[ob.lightgroup]['force'] * (NUIT_TELE if active else 1.0)
         elif ob.name.startswith('TC_Fuite_'):
             ob.hide_render = not active
     w = bpy.context.scene.world
@@ -832,6 +849,8 @@ def nuit(active=True):
 FORCE_AMBIANCE = 0.15
 FORCE_FUITE = 0.042       # liseré infime, choisi par Rusmir le 15/12 au même cadrage que 0,051 et 0,06 (0,12 et 0,3 trop vus)
 AMBIANCE_NUIT = 0.8      # calée sur la maquette de nuit v12 : boîtier ~12, touches grises ~24, afficheur (20,89,63)
+NUIT_TELE = 0.10         # la nuit, la télé éclaire à 10 % de sa force du jour (dosage A, Rusmir, 15/12 au soir ;
+                         # B 0,20, C 0,35 et D 0,6 avec moins de pièce étaient plus marqués)
 
 
 PIECES = {'reglages': reglages, 'boitier': boitier, 'touches': touches, 'bande_ir': bande_ir, 'afficheur': afficheur,

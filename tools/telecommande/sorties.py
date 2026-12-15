@@ -64,8 +64,11 @@ def principal():
     p = poids(**POSE_FIXE)
     v = proj['varianteTelephone']
     decoupe = lambda im: im[v['y']:v['y'] + v['h'], v['x']:v['x'] + v['l']]
-    images = {'jour': {c: {} for c in COUCHES}, 'fixe': {}, 'nuit': {},
-              'telephone': {var: {c: {} for c in COUCHES + ['nuit', 'fixe']} for var in VARIANTES}}
+    # « nuit » reste l'image fixe de la nuit (à la pose de 40°, comme « fixe » le jour) ; « nuitCouches » porte les
+    # quatre couches de la nuit, que la page mélange selon l'inclinaison avec les mêmes poids que le jour (§ 8 bis).
+    images = {'jour': {c: {} for c in COUCHES}, 'fixe': {}, 'nuit': {}, 'nuitCouches': {c: {} for c in COUCHES},
+              'telephone': {var: {**{c: {} for c in COUCHES + ['nuit', 'fixe']},
+                                  'nuitCouches': {c: {} for c in COUCHES}} for var in VARIANTES}}
     poids_fichiers = {}
 
     def garder(nom, lineaire):
@@ -75,21 +78,25 @@ def principal():
 
     for etat in ETATS:
         couches = {c: lire('jour-%s-%s' % (c, etat)) for c in COUCHES}
-        nuit = lire('nuit-%s' % etat)
+        nuits = {c: lire('nuit-%s-%s' % (c, etat)) for c in COUCHES}
         fixe = sum(p[c] * couches[c] for c in COUCHES)
+        nuit = sum(p[c] * nuits[c] for c in COUCHES)
         for c in COUCHES:
             images['jour'][c][etat] = garder('jour-%s-%s' % (c, etat), couches[c])
+            images['nuitCouches'][c][etat] = garder('nuit-%s-%s' % (c, etat), nuits[c])
         images['fixe'][etat] = garder('fixe-%s' % etat, fixe)
         images['nuit'][etat] = garder('nuit-%s' % etat, nuit)
         for var in VARIANTES:
             if var == 'telephone':
                 vc = {c: decoupe(couches[c]) for c in COUCHES}
-                vn = decoupe(nuit)
+                vnc = {c: decoupe(nuits[c]) for c in COUCHES}
             else:
                 vc = {c: lire('telephone-%s-%s-%s' % (var, c, etat)) for c in COUCHES}
-                vn = lire('telephone-%s-nuit-%s' % (var, etat))
+                vnc = {c: lire('telephone-%s-nuit-%s-%s' % (var, c, etat)) for c in COUCHES}
+            vn = sum(p[c] * vnc[c] for c in COUCHES)
             for c in COUCHES:
                 images['telephone'][var][c][etat] = garder('telephone-%s-%s-%s' % (var, c, etat), vc[c])
+                images['telephone'][var]['nuitCouches'][c][etat] = garder('telephone-%s-nuit-%s-%s' % (var, c, etat), vnc[c])
             images['telephone'][var]['nuit'][etat] = garder('telephone-%s-nuit-%s' % (var, etat), vn)
             images['telephone'][var]['fixe'][etat] = garder('telephone-%s-fixe-%s' % (var, etat),
                                                              sum(p[c] * vc[c] for c in COUCHES))
@@ -114,7 +121,9 @@ def principal():
     bilan = {
         'jour (4 couches × 2 états)': mode('jour-'),
         'fixe (2 états)': mode('fixe-'),
-        'nuit (2 états)': mode('nuit-'),
+        'nuit fixe (2 états)': sum(o for n, o in poids_fichiers.items() if n in ('nuit-releve', 'nuit-enfonce')),
+        'nuit (4 couches × 2 états)': sum(o for n, o in poids_fichiers.items()
+                                         if n.startswith('nuit-') and n not in ('nuit-releve', 'nuit-enfonce')),
         'variantes TÉLÉPHONE (toutes)': mode('telephone-'),
         'total': sum(poids_fichiers.values()),
     }

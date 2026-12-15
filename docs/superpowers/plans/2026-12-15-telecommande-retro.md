@@ -343,6 +343,34 @@ anciens textes « … ? RAPPUYER » disparaissent. Le message tient dans l'affic
 - [ ] **Step 3: Captures** (provisoires) aux quatre tailles, montrées à Rusmir.
 - [ ] **Step 4: Commit** `feat(telecommande): la question de confirmation en grand sur l'afficheur`
 
+### Task 13d: Le relief la nuit aussi, éclairé par la télé (décision de Rusmir du 15/12 au soir, après l'essai)
+
+**Files:**
+- Modify: `src/components/player/remote/remote-light.ts`, `RemoteCanvas.tsx`, `useTiltLight.ts`, `night-mode.ts` (ou là où vit la règle « pas de relief la nuit »), `RetroRemote.tsx`
+- Test: `tests/domain/remote-light.test.mjs`, `tests/domain/night-mode.test.mjs`, `tests/domain/retro-remote.test.mjs`
+
+Spec § 8 bis (« Relief la nuit aussi »). Le suivi porte désormais `images.nuitCouches.<couche>.<état>` et
+`images.telephone.<variante>.nuitCouches.<couche>.<état>` (les quatre couches de la nuit, mêmes noms que le jour) ;
+`images.nuit.<état>` reste l'image FIXE de la nuit, mélangée à la pose de repos (repli DOM inchangé).
+
+- La nuit, le canevas mélange les quatre couches de nuit avec **les mêmes poids** `lightWeights(pose)` que le jour ;
+  l'écoute de l'inclinaison reste active la nuit ; la règle « pas de relief la nuit » disparaît.
+- Mêmes règles de démarrage que le jour : le canevas et ses couches ne démarrent qu'à la première mesure valable ;
+  sans mesure, avec `prefers-reduced-motion`, sur refus ou perte du contexte → l'image fixe (`fixe` le jour, `nuit` la
+  nuit) en DOM.
+- Passage jour ↔ nuit (900 ms, instantané sous `prefers-reduced-motion`) : sans saut, à la pose courante. Mémoire :
+  un seul jeu de couches chargé hors fondu ; les deux pendant le fondu au plus ; l'ancien jeu libéré ensuite.
+- Touche enfoncée la nuit : couches `nuitCouches.*.enfonce` sur `repeint` ; TÉLÉPHONE : variante de nuit.
+- Au repos (aucune mesure qui change), 0 dessin, la nuit comme le jour.
+
+- [ ] **Step 1: Tests (rouges)** : à la nuit, le mode de l'inclinaison n'est plus `rest` ; la surface est le canevas
+  dès une mesure ; le jeu de couches suit le mode (jour/nuit) ; pendant le fondu, les deux ; hors fondu, un seul ;
+  reduced motion → DOM la nuit aussi.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase`.
+- [ ] **Step 3:** Chrome du Mac (provisoire) : nuit + inclinaison simulée → l'ombre bouge ; fondu sans saut ; 0 dessin
+  au repos ; captures. Puis Pixel (contrôleur).
+- [ ] **Step 4: Commit** `feat(telecommande): le relief la nuit aussi, éclairé par la télé`
+
 ## Partie D — l'appareil
 
 ### Task 14: Recette sur le Pixel 9a et le vidéoprojecteur, documentation

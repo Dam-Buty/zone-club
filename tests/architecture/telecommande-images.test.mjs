@@ -29,8 +29,13 @@ function images(s) {
   const toutes = [], entiere = s.taille, tel = [s.varianteTelephone.l, s.varianteTelephone.h];
   for (const c of COUCHES) for (const e of ETATS) toutes.push([`jour.${c}.${e}`, s.images.jour[c][e], entiere]);
   for (const m of ['fixe', 'nuit']) for (const e of ETATS) toutes.push([`${m}.${e}`, s.images[m][e], entiere]);
+  // La nuit a ses quatre couches, éclairées faiblement par la télé (§ 8 bis, décision du 15/12 au soir).
+  for (const c of COUCHES) for (const e of ETATS) toutes.push([`nuitCouches.${c}.${e}`, s.images.nuitCouches[c][e], entiere]);
   for (const v of VARIANTES) for (const c of [...COUCHES, 'nuit', 'fixe']) for (const e of ETATS) {
     toutes.push([`telephone.${v}.${c}.${e}`, s.images.telephone[v][c][e], tel]);
+  }
+  for (const v of VARIANTES) for (const c of COUCHES) for (const e of ETATS) {
+    toutes.push([`telephone.${v}.nuitCouches.${c}.${e}`, s.images.telephone[v].nuitCouches[c][e], tel]);
   }
   return toutes;
 }
@@ -86,10 +91,14 @@ test('TÉLÉCOMMANDE: la zone utile va de la diode au bas du magnétoscope, la d
 test('TÉLÉCOMMANDE: chaque image nommée existe, en WebP, à la bonne taille', () => {
   const s = lis();
   // Les clés mêmes du suivi : ni série manquante, ni image en trop que la page ignorerait.
-  assert.deepEqual(Object.keys(s.images).sort(), ['fixe', 'jour', 'nuit', 'telephone']);
+  assert.deepEqual(Object.keys(s.images).sort(), ['fixe', 'jour', 'nuit', 'nuitCouches', 'telephone']);
   assert.deepEqual(Object.keys(s.images.jour).sort(), [...COUCHES].sort());
+  assert.deepEqual(Object.keys(s.images.nuitCouches).sort(), [...COUCHES].sort());
   assert.deepEqual(Object.keys(s.images.telephone).sort(), [...VARIANTES].sort());
-  for (const v of VARIANTES) assert.deepEqual(Object.keys(s.images.telephone[v]).sort(), [...COUCHES, 'nuit', 'fixe'].sort());
+  for (const v of VARIANTES) {
+    assert.deepEqual(Object.keys(s.images.telephone[v]).sort(), [...COUCHES, 'nuit', 'fixe', 'nuitCouches'].sort());
+    assert.deepEqual(Object.keys(s.images.telephone[v].nuitCouches).sort(), [...COUCHES].sort());
+  }
   const liste = images(s);
   for (const [nom, src, [L, H]] of liste) {
     assert.match(src, /^\/telecommande\/[a-z0-9-]+\.webp$/, nom);

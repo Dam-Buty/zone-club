@@ -167,7 +167,17 @@ def rendre(dossier, nom, groupes=None, cadre=None):
     sc.render.image_settings.color_depth = '32'
     debut = time.time()
     with S['lumieres_seules'](groupes):
-        bpy.ops.render.render(write_still=True)
+        # Metal abandonne parfois un rendu (« victim of GPU error/recovery », vu deux fois le 15/12) : on le refait,
+        # deux fois au plus, plutôt que de perdre toute la fabrique.
+        for essai in range(3):
+            try:
+                bpy.ops.render.render(write_still=True)
+                break
+            except RuntimeError as e:
+                if essai == 2:
+                    raise
+                print('REPRISE %s après une erreur du GPU : %s' % (nom, str(e).splitlines()[0][:120]), flush=True)
+                time.sleep(5)
     im = bpy.data.images.load(exr)
     w, h = im.size
     px = np.empty(w * h * 4, dtype=np.float32)
@@ -186,14 +196,16 @@ def travaux(dossier, cadre_tel):
     for etat in ETATS:
         for couche, groupe in COUCHES.items():
             liste.append(('jour-%s-%s' % (couche, etat), ('jour', etat, 'TÉLÉPHONE'), [groupe], None))
-        liste.append(('nuit-%s' % etat, ('nuit', etat, 'TÉLÉPHONE'), None, None))
+        for couche, groupe in COUCHES.items():       # la nuit aussi, par couche : la télé éclaire faiblement (§ 8 bis)
+            liste.append(('nuit-%s-%s' % (couche, etat), ('nuit', etat, 'TÉLÉPHONE'), [groupe], None))
     for cle, texte in VARIANTES.items():
         if cle == 'telephone':
             continue                                   # l'image entière porte déjà TÉLÉPHONE ; sorties.py la découpe
         for etat in ETATS:
             for couche, groupe in COUCHES.items():
                 liste.append(('telephone-%s-%s-%s' % (cle, couche, etat), ('jour', etat, texte), [groupe], cadre_tel))
-            liste.append(('telephone-%s-nuit-%s' % (cle, etat), ('nuit', etat, texte), None, cadre_tel))
+            for couche, groupe in COUCHES.items():
+                liste.append(('telephone-%s-nuit-%s-%s' % (cle, couche, etat), ('nuit', etat, texte), [groupe], cadre_tel))
     return liste
 
 

@@ -329,6 +329,24 @@
    "releve": "/telecommande/nuit-releve.webp",
    "enfonce": "/telecommande/nuit-enfonce.webp"
   },
+  "nuitCouches": {
+   "ambiance": {
+    "releve": "/telecommande/nuit-ambiance-releve.webp",
+    "enfonce": "/telecommande/nuit-ambiance-enfonce.webp"
+   },
+   "haut-gauche": {
+    "releve": "/telecommande/nuit-haut-gauche-releve.webp",
+    "enfonce": "/telecommande/nuit-haut-gauche-enfonce.webp"
+   },
+   "haut-droite": {
+    "releve": "/telecommande/nuit-haut-droite-releve.webp",
+    "enfonce": "/telecommande/nuit-haut-droite-enfonce.webp"
+   },
+   "face": {
+    "releve": "/telecommande/nuit-face-releve.webp",
+    "enfonce": "/telecommande/nuit-face-enfonce.webp"
+   }
+  },
   "telephone": {
    "telephone": {
     "ambiance": {
@@ -354,6 +372,24 @@
     "fixe": {
      "releve": "/telecommande/telephone-telephone-fixe-releve.webp",
      "enfonce": "/telecommande/telephone-telephone-fixe-enfonce.webp"
+    },
+    "nuitCouches": {
+     "ambiance": {
+      "releve": "/telecommande/telephone-telephone-nuit-ambiance-releve.webp",
+      "enfonce": "/telecommande/telephone-telephone-nuit-ambiance-enfonce.webp"
+     },
+     "haut-gauche": {
+      "releve": "/telecommande/telephone-telephone-nuit-haut-gauche-releve.webp",
+      "enfonce": "/telecommande/telephone-telephone-nuit-haut-gauche-enfonce.webp"
+     },
+     "haut-droite": {
+      "releve": "/telecommande/telephone-telephone-nuit-haut-droite-releve.webp",
+      "enfonce": "/telecommande/telephone-telephone-nuit-haut-droite-enfonce.webp"
+     },
+     "face": {
+      "releve": "/telecommande/telephone-telephone-nuit-face-releve.webp",
+      "enfonce": "/telecommande/telephone-telephone-nuit-face-enfonce.webp"
+     }
     }
    },
    "ordinateur": {
@@ -380,6 +416,24 @@
     "fixe": {
      "releve": "/telecommande/telephone-ordinateur-fixe-releve.webp",
      "enfonce": "/telecommande/telephone-ordinateur-fixe-enfonce.webp"
+    },
+    "nuitCouches": {
+     "ambiance": {
+      "releve": "/telecommande/telephone-ordinateur-nuit-ambiance-releve.webp",
+      "enfonce": "/telecommande/telephone-ordinateur-nuit-ambiance-enfonce.webp"
+     },
+     "haut-gauche": {
+      "releve": "/telecommande/telephone-ordinateur-nuit-haut-gauche-releve.webp",
+      "enfonce": "/telecommande/telephone-ordinateur-nuit-haut-gauche-enfonce.webp"
+     },
+     "haut-droite": {
+      "releve": "/telecommande/telephone-ordinateur-nuit-haut-droite-releve.webp",
+      "enfonce": "/telecommande/telephone-ordinateur-nuit-haut-droite-enfonce.webp"
+     },
+     "face": {
+      "releve": "/telecommande/telephone-ordinateur-nuit-face-releve.webp",
+      "enfonce": "/telecommande/telephone-ordinateur-nuit-face-enfonce.webp"
+     }
     }
    },
    "tablette": {
@@ -406,6 +460,24 @@
     "fixe": {
      "releve": "/telecommande/telephone-tablette-fixe-releve.webp",
      "enfonce": "/telecommande/telephone-tablette-fixe-enfonce.webp"
+    },
+    "nuitCouches": {
+     "ambiance": {
+      "releve": "/telecommande/telephone-tablette-nuit-ambiance-releve.webp",
+      "enfonce": "/telecommande/telephone-tablette-nuit-ambiance-enfonce.webp"
+     },
+     "haut-gauche": {
+      "releve": "/telecommande/telephone-tablette-nuit-haut-gauche-releve.webp",
+      "enfonce": "/telecommande/telephone-tablette-nuit-haut-gauche-enfonce.webp"
+     },
+     "haut-droite": {
+      "releve": "/telecommande/telephone-tablette-nuit-haut-droite-releve.webp",
+      "enfonce": "/telecommande/telephone-tablette-nuit-haut-droite-enfonce.webp"
+     },
+     "face": {
+      "releve": "/telecommande/telephone-tablette-nuit-face-releve.webp",
+      "enfonce": "/telecommande/telephone-tablette-nuit-face-enfonce.webp"
+     }
     }
    }
   }
