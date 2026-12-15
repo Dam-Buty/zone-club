@@ -24,14 +24,13 @@ test('VHSEffects: la boucle s\'arrête page cachée et reprend au retour', () =>
   assert.ok(src.includes('cancelAnimationFrame'), 'la boucle en cours est annulée');
 });
 
-test('VHSEffects: le grain n\'est plus calculé par pixel à chaque image', () => {
+test('VHSEffects: ni grain ni balayage, aucune lecture de pixels, canevas monté seulement quand il sert', () => {
   const src = read('src/components/player/VHSEffects.tsx');
-  assert.ok(!src.includes('getImageData'), 'aucune lecture de pixels');
-  assert.ok(src.includes('function makeGrainTile'), 'la tuile de bruit est fabriquée une fois, hors de la boucle');
-  const render = src.slice(src.indexOf('const render'));
-  assert.ok(!render.includes('getImageData') && !render.includes('putImageData'), 'la boucle de rendu ne lit ni n\'écrit de pixels');
+  assert.ok(!src.includes('getImageData') && !src.includes('putImageData'), 'aucune lecture ni écriture de pixels');
+  assert.ok(!src.includes('toDataURL') && !src.includes('createImageData'), 'aucune tuile de bruit');
+  assert.ok(src.includes('needsLoop(') && src.includes('canvasShown('), 'les décisions viennent de la logique pure');
+  assert.ok(!src.includes('mode.loop ||'), 'la décision de boucle n\'est pas recopiée dans le composant');
   const css = read('src/components/player/VHSEffects.module.css');
-  assert.ok(css.includes('repeating-linear-gradient'), 'lignes de balayage en CSS');
-  assert.ok(css.includes('steps('), 'grain animé par le compositeur');
-  assert.ok(css.includes('prefers-reduced-motion'), 'grain fixe si le visiteur le demande');
+  assert.ok(!css.includes('will-change') && !css.includes('@keyframes'), 'aucune animation ni calque promu en continu');
+  assert.ok(!css.includes('repeating-linear-gradient'), 'aucun dégradé de balayage');
 });

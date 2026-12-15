@@ -1,41 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PlayerState } from '../../types';
-import { vhsEffectsMode } from './vhs-effects-logic';
+import { canvasShown, needsLoop, vhsEffectsMode } from './vhs-effects-logic';
 import styles from './VHSEffects.module.css';
 
 interface VHSEffectsProps {
   playerState: PlayerState;
-  intensity?: number;
 }
 
-const GRAIN_TILE = 256;
-let grainTileUrl: string | null = null;
-
-/** La tuile de bruit (niveaux de gris opaques, le calque en règle l'opacité) : fabriquée UNE fois pour tout le site. */
-function makeGrainTile(): string {
-  if (grainTileUrl) return grainTileUrl;
-  const tile = document.createElement('canvas');
-  tile.width = tile.height = GRAIN_TILE;
-  const ctx = tile.getContext('2d');
-  if (!ctx) return '';
-  const image = ctx.createImageData(GRAIN_TILE, GRAIN_TILE);
-  for (let i = 0; i < image.data.length; i += 4) {
-    const v = Math.random() * 255;
-    image.data[i] = image.data[i + 1] = image.data[i + 2] = v;
-    image.data[i + 3] = 255;
-  }
-  ctx.putImageData(image, 0, 0);
-  grainTileUrl = tile.toDataURL('image/png');
-  return grainTileUrl;
-}
-
-export function VHSEffects({ playerState, intensity = 1 }: VHSEffectsProps) {
+export function VHSEffects({ playerState }: VHSEffectsProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Track distortion intensity for fade transition
   const distortionRef = useRef(0);
-  const [tile, setTile] = useState('');
-  useEffect(() => setTile(makeGrainTile()), []);
   const mode = vhsEffectsMode(playerState);
+  // La distorsion d'un FF/RW fini retombe en ~300 ms : le canevas reste monté jusque-là, la boucle l'efface et le démonte.
+  const [fading, setFading] = useState(false);
+  if (mode.distortion && !fading) setFading(true);
+  const shown = canvasShown(mode, fading);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -94,34 +74,30 @@ export function VHSEffects({ playerState, intensity = 1 }: VHSEffectsProps) {
         }
       }
 
-      if (mode.loop || distortionRef.current > 0) animationId = requestAnimationFrame(render);
+      if (needsLoop(mode, distortionRef.current)) animationId = requestAnimationFrame(render);
+      else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        setFading(false);
+      }
     };
 
     // Page cachée : la boucle s'arrête (rien n'est vu) et reprend au retour.
     const onVisibility = () => {
       cancelAnimationFrame(animationId);
       if (document.visibilityState === 'hidden') return;
-      if (mode.loop || distortionRef.current > 0) animationId = requestAnimationFrame(render);
+      if (needsLoop(mode, distortionRef.current)) animationId = requestAnimationFrame(render);
     };
     document.addEventListener('visibilitychange', onVisibility);
 
-    if (document.visibilityState !== 'hidden' && (mode.loop || distortionRef.current > 0)) render();
+    if (document.visibilityState !== 'hidden' && needsLoop(mode, distortionRef.current)) render();
     else ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       cancelAnimationFrame(animationId);
     };
-  }, [mode.loop, mode.trackingLines, mode.distortion]);
+  }, [shown, mode.loop, mode.trackingLines, mode.distortion]);
 
-  return (
-    <div className={styles.overlay} style={intensity === 1 ? undefined : { opacity: 0.7 * intensity }}>
-      <div className={styles.scanlines} />
-      <div
-        className={styles.grain}
-        style={{ opacity: mode.grainOpacity, backgroundImage: tile ? `url(${tile})` : undefined }}
-      />
-      <canvas ref={canvasRef} className={styles.canvas} width={1920} height={1080} />
-    </div>
-  );
+  if (!shown) return null;
+  return <canvas ref={canvasRef} className={styles.overlay} width={1920} height={1080} />;
 }
