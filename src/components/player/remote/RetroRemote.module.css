@@ -1,0 +1,252 @@
+/* La télécommande rétro du Cast (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md). Aucune position ici :
+   toutes viennent de public/telecommande/suivi.json, posées en style par RetroRemote.tsx, en pixels de l'image, dans
+   une plaque qu'une seule transformation met à l'échelle de l'écran. Les tailles de l'afficheur sont relatives à sa
+   vitre (unités de conteneur), donc à l'image elle aussi. */
+
+.remote {
+  /* La police de l'afficheur, à un seul endroit. Provisoire : celle de la maquette v12 validée, en attendant la police
+     d'afficheur sous licence libre (servie depuis public/fonts/). */
+  --remote-lcd-font: 'Courier New', monospace;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* La hauteur réelle de l'écran, barre d'adresse mobile comprise ou non. */
+  height: 100dvh;
+  overflow: hidden;
+  /* Au-dessus de l'en-tête du lecteur : la télécommande prend tout l'écran. */
+  z-index: 20;
+  /* Pas de défilement, de zoom ni de sélection sous le doigt : c'est un objet, pas une page. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.stage {
+  position: absolute;
+  overflow: hidden;
+}
+
+.plate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.photo,
+.layer {
+  position: absolute;
+  display: block;
+  max-width: none;
+  pointer-events: none;
+}
+
+.photo {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* La touche enfoncée : son rectangle de l'image « enfoncée », en fondu. Elle remonte en ~60 ms (§ 6.1). */
+.press {
+  position: absolute;
+  background-repeat: no-repeat;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 60ms ease-out;
+}
+
+/* Elle descend en REMOTE_TRAVEL_MS (40 ms), la durée de la course. */
+.pressDown {
+  opacity: 1;
+  transition: opacity var(--remote-travel) linear;
+}
+
+/* Les petits voyants verts : éteints, c'est la photo qui les montre ; allumés, la page les fait luire. */
+.lamp {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform var(--remote-travel) linear;
+}
+
+.lampOn {
+  background: radial-gradient(circle at 42% 38%, #f4ffe9 0%, #b4ff8c 26%, #4fd845 56%, rgba(46, 176, 46, 0) 100%);
+  box-shadow: 0 0 calc(var(--r) * 1.6) calc(var(--r) * 0.25) rgba(122, 255, 104, 0.5);
+}
+
+/* La diode de la fenêtre infrarouge : allumée au fond de course, deux éclats pour un appui qui n'envoie rien. */
+.diode {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 45% 40%, #fff0e6 0%, #ff8a66 24%, #ff2a12 55%, rgba(255, 30, 10, 0) 100%);
+  box-shadow: 0 0 calc(var(--r) * 2.2) calc(var(--r) * 0.5) rgba(255, 60, 30, 0.55);
+}
+
+.diodeOn {
+  opacity: 1;
+}
+
+.diodeBlink {
+  animation: diodeBlink var(--remote-blink) step-end both;
+}
+
+@keyframes diodeBlink {
+  0% { opacity: 1; }
+  25% { opacity: 0; }
+  50% { opacity: 1; }
+  75% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+/* L'afficheur : du texte vivant posé sur la vitre rendue dans l'image. La boîte de la vitre est le conteneur (sans
+   marge intérieure : les unités cqh / cqw de tout ce qu'elle contient se rapportent à sa taille entière) ; sa face
+   porte les marges, l'encre et l'ombre. */
+.lcd {
+  position: absolute;
+  container-type: size;
+  pointer-events: none;
+}
+
+.lcdFace {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 7cqh 3.6cqw 6cqh;
+  font-family: var(--remote-lcd-font);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  color: rgba(20, 25, 18, 0.88);
+  /* L'ombre des segments sur le fond de l'écran, comme sur un vrai afficheur à cristaux liquides. */
+  text-shadow: 0.4cqh 0.7cqh 0 rgba(0, 0, 0, 0.13);
+}
+
+.lcdTop,
+.lcdBottom {
+  font-size: 12cqh;
+  letter-spacing: 0.08em;
+}
+
+.lcdTop {
+  display: flex;
+  align-items: baseline;
+  gap: 4cqw;
+}
+
+/* Le nom de la télé ne prend jamais toute la ligne : le titre garde de quoi défiler. */
+.lcdDevice {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+}
+
+.lcdTitle {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.lcdMiddle {
+  display: flex;
+  align-items: baseline;
+  gap: 2.5cqw;
+}
+
+.lcdTime {
+  font-size: 42cqh;
+  letter-spacing: 0.02em;
+}
+
+.lcdTotal {
+  font-size: 16cqh;
+  letter-spacing: 0.06em;
+}
+
+.lcdBottom {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  gap: 3cqw;
+}
+
+.lcdState {
+  justify-self: start;
+}
+
+.lcdVersion {
+  justify-self: center;
+}
+
+.lcdVolume {
+  justify-self: end;
+}
+
+.lcdMessage {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* Une confirmation clignote, comme les segments d'un magnétoscope qui attend. */
+.lcdBlink {
+  animation: lcdBlink 0.8s step-end infinite;
+}
+
+@keyframes lcdBlink {
+  0% { opacity: 1; }
+  70% { opacity: 0.12; }
+}
+
+.lcdScroll {
+  display: block;
+  overflow: hidden;
+}
+
+.lcdScrollText {
+  display: inline-block;
+}
+
+/* Le titre trop long va et vient ; un message trop long défile une fois et s'arrête sur sa fin. */
+.lcdLoop {
+  animation: lcdLoop var(--lcd-total) linear infinite alternate;
+}
+
+.lcdOnce {
+  animation: lcdOnce var(--lcd-travel) linear var(--lcd-lead) both;
+}
+
+@keyframes lcdLoop {
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--lcd-shift)); }
+}
+
+@keyframes lcdOnce {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--lcd-shift)); }
+}
+
+/* Les zones d'appui : invisibles, posées sur les touches de la photo. */
+.key {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8%;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+/* Au clavier (PC), la touche sous le focus se voit. */
+.key:focus-visible {
+  box-shadow: 0 0 0 0.4em rgba(255, 255, 255, 0.55);
+}

@@ -1,0 +1,357 @@
+'use client';
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { useStore } from '../../../store';
+import { CAST_ACK_TIMEOUT_MS } from '../../../cast/cast-machine';
+import { NO_VOLUME_GESTURE, readableSubtitleSize, volumeDragged, volumeSettle, volumeShown } from '../../../cast/cast-labels';
+import type { VolumeGesture } from '../../../cast/cast-labels';
+import type { VersionChoice, VersionOffer } from '../../../utils/version-choice';
+import { remotePressClick } from './remote-haptics';
+import {
+  IDLE_PRESS, REMOTE_BLINK_MS, REMOTE_CONFIRM_MS, REMOTE_DIODE_MS, REMOTE_MESSAGE_MS, REMOTE_REPEAT_DELAY_MS,
+  REMOTE_REPEAT_EVERY_MS, REMOTE_REWIND_MS, REMOTE_TRAVEL_MS, confirmLcd, confirmReduce, keyAction, pressReduce,
+  rewindShown, volumeStep,
+} from './remote-logic';
+import type { ConfirmState, HereVariant, PressState, RemoteAction, RemoteKey } from './remote-logic';
+
+// Les gestes de la télécommande rétro (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 5 à 7) : la
+// course de chaque touche, le clac, la diode, les confirmations, la répétition du volume, les messages de l'afficheur.
+// Toutes les décisions sont celles, testées, de remote-logic.ts (pressReduce, confirmReduce, keyAction…) ; ce crochet ne
+// fait que les brancher sur le pointeur, les minuteurs et la tranche `cast` du magasin, qu'il LIT et à qui il DEMANDE.
+//
+// L'état des gestes vit hors de React, dans un moteur créé une fois : les minuteurs (fond de course à 40 ms, répétition,
+// messages) le lisent sans attendre un rendu. Ce que voit la page (touche enfoncée, diode, message, compteur, volume)
+// passe par l'état React.
+
+export type DiodeState = { mode: 'off' | 'on' | 'blink'; seq: number };
+/** Un message de l'afficheur : il remplace la ligne 3. `blink` : une confirmation, qui clignote. */
+export type LcdMessage = { text: string; blink: boolean; seq: number };
+
+export interface RemoteKeyHandlers {
+  onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerUp: () => void;
+  onPointerLeave: () => void;
+  onPointerCancel: () => void;
+  onClick: (e: ReactMouseEvent<HTMLButtonElement>) => void;
+  onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => void;
+}
+
+export interface RemoteKeys {
+  /** La touche enfoncée à l'image (de l'appui au relâchement). */
+  pressed: RemoteKey | null;
+  diode: DiodeState;
+  message: LcdMessage | null;
+  /** Le compteur imposé pendant ⏮ REW ; null : celui de la télé. */
+  counter: number | null;
+  /** Le volume à afficher : celui du doigt tant que la télé n'a pas répondu, sinon le sien. */
+  volume: number;
+  /** Le message affiché défile : il reste `ms` (au moins REMOTE_MESSAGE_MS). Sans effet sur une confirmation. */
+  holdMessage: (ms: number) => void;
+  handlers: (key: RemoteKey) => RemoteKeyHandlers;
+}
+
+type TimerName = 'bottom' | 'repeat' | 'message' | 'diode' | 'giveUp' | 'tap';
+
+export function useRemoteKeys(i: {
+  filmId: number;
+  onBack: () => void;
+  here: HereVariant;
+  /** La version que joue la télé (décision unique) et ce que la location offre. */
+  version: VersionChoice | null;
+  offer: VersionOffer;
+}): RemoteKeys {
+  const cast = useStore((s) => s.cast);
+  const from = useStore((s) => s.playerFrom);
+  const subtitleSize = useStore((s) => s.castSubtitleSize);
+  const castToggle = useStore((s) => s.castToggle);
+  const castStop = useStore((s) => s.castStop);
+  const castToPhone = useStore((s) => s.castToPhone);
+  const castVolume = useStore((s) => s.castVolume);
+  const castScan = useStore((s) => s.castScan);
+  const castRestart = useStore((s) => s.castRestart);
+  const castMute = useStore((s) => s.castMute);
+  const castVersion = useStore((s) => s.castVersion);
+  const setCastSubtitleSize = useStore((s) => s.setCastSubtitleSize);
+
+  const [pressed, setPressed] = useState<RemoteKey | null>(null);
+  const [diode, setDiode] = useState<DiodeState>({ mode: 'off', seq: 0 });
+  const [message, setMessage] = useState<LcdMessage | null>(null);
+  const [draft, setDraft] = useState<{ level: number; base: number } | null>(null);
+  const [rewind, setRewind] = useState<{ from: number; at: number } | null>(null);
+  const [now, setNow] = useState(0);
+
+  // Le dernier rendu, pour les minuteurs et les rappels : jamais une valeur d'un rendu passé.
+  const latest = {
+    ...i, cast, from, subtitleSize, castToggle, castStop, castToPhone, castVolume, castScan, castRestart, castMute,
+    castVersion, setCastSubtitleSize,
+  };
+  const live = useRef(latest);
+  useLayoutEffect(() => {
+    live.current = latest;
+  });
+
+  // Créé une fois : ses fonctions ne lisent que `live`, leur propre état (`g`) et des setters d'état (stables).
+  const engine = useMemo(() => {
+    // L'état des gestes : lu et écrit par les gestionnaires et les minuteurs, jamais par le rendu.
+    const g: {
+      press: PressState;
+      confirm: ConfirmState;
+      gesture: VolumeGesture;
+      draft: { level: number; base: number } | null;
+      message: LcdMessage | null;
+      diode: DiodeState['mode'];
+      diodeAt: number;
+      seq: number;
+    } = { press: IDLE_PRESS, confirm: null, gesture: NO_VOLUME_GESTURE, draft: null, message: null, diode: 'off', diodeAt: 0, seq: 0 };
+    const timers: Partial<Record<TimerName, number>> = {};
+
+    const stop = (name: TimerName) => {
+      const id = timers[name];
+      if (id === undefined) return;
+      window.clearTimeout(id);
+      window.clearInterval(id);
+      delete timers[name];
+    };
+    const after = (name: TimerName, ms: number, run: () => void) => {
+      stop(name);
+      timers[name] = window.setTimeout(() => {
+        delete timers[name];
+        run();
+      }, ms);
+    };
+
+    // ----- L'afficheur -----
+    const showMessage = (text: string, blink: boolean, ms: number) => {
+      g.seq += 1;
+      g.message = { text, blink, seq: g.seq };
+      setMessage(g.message);
+      after('message', ms, dropMessage);
+    };
+    const dropMessage = () => {
+      stop('message');
+      g.message = null;
+      setMessage(null);
+    };
+    const holdMessage = (ms: number) => {
+      // Une confirmation dure le temps de la confirmation (REMOTE_CONFIRM_MS), qu'elle défile ou non.
+      if (g.message === null || g.message.blink) return;
+      after('message', ms, dropMessage);
+    };
+
+    // ----- La diode : allumée au fond de course, au moins REMOTE_DIODE_MS ; double clignotement pour un refus -----
+    const setDiodeMode = (mode: DiodeState['mode'], restart = false) => {
+      g.diode = mode;
+      setDiode((d) => ({ mode, seq: restart ? d.seq + 1 : d.seq }));
+    };
+    const lightDiode = () => {
+      stop('diode');
+      g.diodeAt = performance.now();
+      setDiodeMode('on');
+    };
+    const releaseDiode = () => {
+      if (g.diode !== 'on') return;
+      const left = Math.max(0, REMOTE_DIODE_MS - (performance.now() - g.diodeAt));
+      after('diode', left, () => setDiodeMode('off'));
+    };
+    const blinkDiode = () => {
+      setDiodeMode('blink', true);
+      after('diode', REMOTE_BLINK_MS, () => setDiodeMode('off'));
+    };
+
+    // ----- Le volume : il s'accumule sous le doigt et part au relâchement, comme le curseur d'avant -----
+    const setDraftNow = (d: { level: number; base: number } | null) => {
+      g.draft = d;
+      setDraft(d);
+    };
+    const stepVolume = (direction: 1 | -1) => {
+      const tv = live.current.cast.volume;
+      const level = volumeStep(volumeShown(g.draft, tv), direction);
+      stop('giveUp');
+      g.gesture = volumeDragged(level);
+      setDraftNow({ level, base: tv });
+    };
+    /** `release` : le doigt s'est levé. Une télé occupée (commande en vol, changement de version) garde la valeur. */
+    const settleVolume = (release: boolean) => {
+      const l = live.current;
+      const step = volumeSettle(g.gesture, { release, busy: l.cast.busy || l.cast.swap !== null, tvVolume: l.cast.volume });
+      g.gesture = step.gesture;
+      if (step.clear) setDraftNow(null);
+      if (step.send === null) return;
+      l.castVolume(step.send);
+      // Sans réponse, l'afficheur revient au volume de la télé : il ne reste jamais sur une valeur qu'elle n'a pas.
+      after('giveUp', CAST_ACK_TIMEOUT_MS, () => setDraftNow(null));
+    };
+    const startRepeat = (key: RemoteKey, direction: 1 | -1) => {
+      const tick = () => {
+        if (g.press.key !== key) return stop('repeat');
+        stepVolume(direction);
+        lightDiode();
+      };
+      after('repeat', REMOTE_REPEAT_DELAY_MS, () => {
+        tick();
+        if (g.press.key === key) timers.repeat = window.setInterval(tick, REMOTE_REPEAT_EVERY_MS);
+      });
+    };
+
+    // ----- Ce que fait la touche -----
+    const run = (key: RemoteKey, action: RemoteAction) => {
+      const l = live.current;
+      switch (action.kind) {
+        case 'blink': return blinkDiode();
+        case 'none': return;
+        case 'message': return showMessage(action.text, false, REMOTE_MESSAGE_MS);
+        case 'toggle': return l.castToggle();
+        case 'stop': return l.castStop();
+        case 'mute': return l.castMute();
+        case 'scan': return l.castScan(action.direction);
+        case 'restart':
+          setRewind({ from: l.cast.position, at: performance.now() });
+          return l.castRestart();
+        case 'volume':
+          stepVolume(action.direction);
+          return startRepeat(key, action.direction);
+        case 'version':
+          if (!l.castVersion(l.filmId, action.version)) blinkDiode();
+          return;
+        case 'subtitle-size':
+          showMessage(action.text, false, REMOTE_MESSAGE_MS);
+          // La taille est retenue sur l'appareil ; une télé qui n'accuse pas réception le dit par la diode.
+          void l.setCastSubtitleSize(action.size).then((ok) => {
+            if (!ok) blinkDiode();
+          });
+          return;
+      }
+    };
+
+    /** Le fond de course : le clac, la diode, puis la confirmation ou l'action. */
+    const fire = (key: RemoteKey) => {
+      const l = live.current;
+      if (key !== 'light') lightDiode();
+      const c = confirmReduce(g.confirm, { key, at: Date.now() });
+      g.confirm = c.state;
+      if (key === 'telephone' || key === 'retour') {
+        // Jamais `pass` pour elles : sans confirmation, rien ne part (le second appui dans les 3 s confirme).
+        if (c.act === 'confirm') {
+          dropMessage();
+          if (key === 'telephone') l.castToPhone();
+          else l.onBack();
+        } else {
+          showMessage(confirmLcd(key, { here: l.here, from: l.from }), true, REMOTE_CONFIRM_MS);
+        }
+        return;
+      }
+      // Une autre touche fait tomber la demande en cours : la confirmation quitte l'afficheur.
+      if (g.message?.blink) dropMessage();
+      run(key, keyAction(key, {
+        busy: l.cast.busy,
+        scan: l.cast.scan,
+        swapping: l.cast.swap !== null,
+        muted: l.cast.muted,
+        offer: l.offer,
+        current: l.version,
+        subtitleSize: readableSubtitleSize(l.subtitleSize),
+      }));
+    };
+
+    // ----- La course de la touche -----
+    const release = (key: RemoteKey, type: 'up' | 'leave') => {
+      // Le pointeur quitte une touche qui n'est pas enfoncée (souris qui passe) : rien à faire.
+      if (g.press.key !== key) return;
+      g.press = pressReduce(g.press, { type, key }).state;
+      stop('bottom');
+      stop('repeat');
+      setPressed(null);
+      releaseDiode();
+      if (key === 'vol-plus' || key === 'vol-moins') settleVolume(true);
+    };
+    const down = (key: RemoteKey) => {
+      // Un second doigt sur une autre touche : la première remonte d'abord.
+      if (g.press.key !== null && g.press.key !== key) release(g.press.key, 'leave');
+      g.press = pressReduce(g.press, { type: 'down', key }).state;
+      setPressed(key);
+      after('bottom', REMOTE_TRAVEL_MS, () => {
+        const step = pressReduce(g.press, { type: 'bottom', key });
+        g.press = step.state;
+        if (step.click) remotePressClick();
+        if (step.fire) fire(key);
+      });
+    };
+    /** Clavier ou lecteur d'écran (un clic sans pointeur) : un appui complet, course comprise. */
+    const tap = (key: RemoteKey) => {
+      down(key);
+      after('tap', REMOTE_TRAVEL_MS * 3, () => release(key, 'up'));
+    };
+
+    const handlers = (key: RemoteKey): RemoteKeyHandlers => ({
+      onPointerDown: (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        // Le toucher capture d'office le pointeur sur la touche : relâché ici, un doigt qui glisse dehors la fait
+        // remonter (pointerleave) avant le fond de course, et rien n'est envoyé.
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+        down(key);
+      },
+      onPointerUp: () => release(key, 'up'),
+      onPointerLeave: () => release(key, 'leave'),
+      onPointerCancel: () => release(key, 'leave'),
+      onClick: (e) => {
+        if (e.detail === 0) tap(key);
+      },
+      // Une touche maintenue (VOL ▲ ▼) n'ouvre pas le menu de l'appui long.
+      onContextMenu: (e) => e.preventDefault(),
+    });
+
+    /** La télécommande disparaît : plus aucun minuteur (la demande de confirmation part avec elle). */
+    const dispose = () => {
+      for (const name of Object.keys(timers) as TimerName[]) stop(name);
+    };
+
+    return { handlers, holdMessage, settleVolume, dispose };
+  }, []);
+
+  useEffect(() => () => engine.dispose(), [engine]);
+
+  // Une commande en vol qui retombe, ou un changement de version fini : le volume relâché pendant ce temps part.
+  const tvBusy = cast.busy || cast.swap !== null;
+  useEffect(() => {
+    if (!tvBusy) engine.settleVolume(false);
+  }, [tvBusy, cast.volume, engine]);
+
+  // ⏮ REW : le compteur défile image par image jusqu'à 0, puis rend la main dès que la télé a dit être au début (ou à
+  // l'échéance des accusés). La plus petite position qu'elle a donnée depuis l'appui est suivie sur le magasin.
+  useEffect(() => {
+    if (rewind === null) return;
+    let lowest = Number.POSITIVE_INFINITY;
+    const settle = () => {
+      if (rewindShown(rewind, performance.now(), lowest).over) setRewind(null);
+    };
+    let frame = 0;
+    const loop = () => {
+      const t = performance.now();
+      setNow(t);
+      if (t - rewind.at < REMOTE_REWIND_MS) frame = requestAnimationFrame(loop);
+      else settle();
+    };
+    frame = requestAnimationFrame(loop);
+    const unsubscribe = useStore.subscribe((s) => {
+      lowest = Math.min(lowest, s.cast.position);
+      settle();
+    });
+    const giveUp = window.setTimeout(settle, REMOTE_REWIND_MS + CAST_ACK_TIMEOUT_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      unsubscribe();
+      window.clearTimeout(giveUp);
+    };
+  }, [rewind]);
+
+  return {
+    pressed,
+    diode,
+    message,
+    counter: rewind === null ? null : rewindShown(rewind, now, Number.POSITIVE_INFINITY).position,
+    volume: volumeShown(draft, cast.volume),
+    holdMessage: engine.holdMessage,
+    handlers: engine.handlers,
+  };
+}

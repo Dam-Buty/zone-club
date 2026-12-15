@@ -1,13 +1,16 @@
-// La logique pure de la télécommande rétro du Cast : l'appui, les confirmations, l'attente de la télé, l'afficheur et
-// l'adaptation aux écrans. Aucun React ici : tout se teste tel quel (tests/domain/remote-logic.test.mjs). Spec :
+// La logique pure de la télécommande rétro du Cast : l'appui, les confirmations, l'attente de la télé, ce que fait
+// chaque touche, l'afficheur, les zones d'appui et l'adaptation aux écrans. Aucun React ici : tout se teste tel quel
+// (tests/domain/remote-logic.test.mjs, tests/domain/retro-remote.test.mjs). Spec :
 // docs/superpowers/specs/2026-12-15-telecommande-retro-design.md (§ 5 à 9.1).
 //
 // Imports de valeur avec leur extension et vers des modules eux-mêmes chargeables : Node charge ce fichier sans transformation.
 
 import type { CastScan } from '../../../cast/cast-machine';
-import { castScanLabel, formatCastTime } from '../../../cast/cast-labels.ts';
-import { versionLcd } from '../../../cast/remote-keys.ts';
-import type { VersionChoice } from '../../../utils/version-choice';
+import { CAST_ACK_TIMEOUT_MS } from '../../../cast/cast-machine.ts';
+import { castScanLabel, castSubtitleSizeLcd, formatCastTime, nextSubtitleSize } from '../../../cast/cast-labels.ts';
+import type { CastSubtitleSize } from '../../../cast/cast-labels';
+import { subtitleForKey, versionForKey, versionLcd } from '../../../cast/remote-keys.ts';
+import type { VersionChoice, VersionOffer } from '../../../utils/version-choice';
 
 /** Course d'une touche : à ce moment la commande part, la diode s'allume, le téléphone fait son clac (§ 6.1). */
 export const REMOTE_TRAVEL_MS = 40;
@@ -209,4 +212,161 @@ export function fitRemote(
   }
   const shownH = img.h * scale - cropTop - cropBottom;
   return { scale, cropTop, cropBottom, letterbox: img.w * scale < screen.w - 1e-9 || shownH < screen.h - 1e-9 };
+}
+
+// ===== La télécommande à l'écran : touches, zones d'appui, compteur, défilement de l'afficheur =====
+
+/** Zone d'appui minimale, en pixels CSS (spec § 2 et AGENTS.md : jamais sous 48 px). */
+export const REMOTE_MIN_HIT_PX = 48;
+/** ⏮ REW : le compteur de l'afficheur défile jusqu'au début en ce temps (§ 13 : pas l'animation de deux minutes du PC). */
+export const REMOTE_REWIND_MS = 900;
+/** Sous cette position (secondes), la télé est au début : le compteur lui rend la main. */
+const REWIND_AT_START_S = 1;
+/** La diode reste allumée au moins ce temps, même pour un appui bref : sans cela elle ne se verrait pas. */
+export const REMOTE_DIODE_MS = 120;
+/** Le double clignotement de la diode (un appui qui n'envoie rien, § 6.4) : deux éclats et deux noirs. */
+export const REMOTE_BLINK_MS = 480;
+/** Défilement d'un texte trop long sur l'afficheur, en pixels de l'image par seconde, et ses attentes au début et à la fin. */
+export const REMOTE_LCD_SCROLL_PX_PER_S = 100;
+export const REMOTE_LCD_SCROLL_LEAD_MS = 600;
+export const REMOTE_LCD_SCROLL_TAIL_MS = 900;
+
+/** Les dix-sept touches dans l'ordre de lecture (de haut en bas, de gauche à droite) : celui des boutons, donc du clavier. */
+export const REMOTE_KEYS: readonly RemoteKey[] = [
+  'light', 'tv', 'telephone', 'retour', 'vf', 'vo', 'mute', 'st-fr', 'st-en', 'taille-st',
+  'rew', 'back', 'ff', 'vol-plus', 'stop', 'play', 'vol-moins',
+];
+
+/** Les voyants que la page allume (celui de TÉLÉPHONE ne s'allume jamais : `lampsOn`). */
+export const REMOTE_LAMPS: readonly RemoteLamp[] = ['tv', 'vf', 'vo', 'mute', 'st-fr', 'st-en'];
+
+const KEY_LABELS: Record<Exclude<RemoteKey, ConfirmKey>, string> = {
+  tv: 'TV', vf: 'VF', vo: 'VO', mute: 'Couper le son', 'st-fr': 'Sous-titres français', 'st-en': 'Sous-titres anglais',
+  'taille-st': 'Taille des sous-titres', light: 'Lumière', rew: 'Retour au début', back: 'Retour rapide', ff: 'Avance rapide',
+  stop: 'Arrêt', play: 'Lecture ou pause', 'vol-plus': 'Monter le volume', 'vol-moins': 'Baisser le volume',
+};
+
+/** Le nom d'une touche pour les lecteurs d'écran : TÉLÉPHONE porte le nom de l'appareil, RETOUR dit où il ramène. */
+export function keyLabel(key: RemoteKey, ctx: { here: HereVariant; from: 'kiosk' | 'store' }): string {
+  if (key === 'telephone') return ctx.here === 'telephone' ? 'Téléphone' : ctx.here === 'tablette' ? 'Tablette' : 'Ordinateur';
+  if (key === 'retour') return ctx.from === 'kiosk' ? 'Retour à la borne' : 'Retour au vidéoclub';
+  return KEY_LABELS[key];
+}
+
+/** Un rectangle du fichier de suivi (public/telecommande/suivi.json), en pixels de l'image. */
+export type RemoteRect = { x: number; y: number; l: number; h: number };
+
+/**
+ * La zone d'appui d'une touche : son trou, agrandi autour de son centre jusqu'à `min` (pixels de l'image) dans le sens où
+ * il est plus petit, puis poussé dans la partie visible `bounds` sans en sortir (une zone rognée ne se toucherait pas).
+ * Elle couvre toujours la touche entière quand celle-ci est visible. `min` vaut REMOTE_MIN_HIT_PX / l'échelle rendue.
+ */
+export function hitZone(r: RemoteRect, min: number, bounds: { x0: number; y0: number; x1: number; y1: number }): RemoteRect {
+  const axis = (start: number, size: number, lo: number, hi: number): [number, number] => {
+    const want = Math.max(size, min);
+    if (want >= hi - lo) return [lo, hi - lo];
+    return [Math.min(Math.max(start - (want - size) / 2, lo), hi - want), want];
+  };
+  const [x, l] = axis(r.x, r.l, bounds.x0, bounds.x1);
+  const [y, h] = axis(r.y, r.h, bounds.y0, bounds.y1);
+  return { x, y, l, h };
+}
+
+const VOLUME_STEPS = Math.round(1 / REMOTE_VOLUME_STEP);
+
+/** VOL ▲ / ▼ : le cran suivant ou précédent de la grille de REMOTE_VOLUME_STEP, sans en sauter un, borné à [0, 1]. */
+export function volumeStep(level: number, direction: 1 | -1): number {
+  const at = (Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0) * VOLUME_STEPS;
+  const n = direction === 1 ? Math.floor(at + 1e-6) + 1 : Math.ceil(at - 1e-6) - 1;
+  return Math.min(VOLUME_STEPS, Math.max(0, n)) / VOLUME_STEPS;
+}
+
+/**
+ * ⏮ REW : ce que montre le compteur. Il défile de `from` à 0 en REMOTE_REWIND_MS (vite d'abord, puis il ralentit, comme
+ * un compteur de bande) et reste à 0 ; il rend la main à la télé (`over`) une fois arrivé, dès qu'elle a dit être au
+ * début — `lowest` : la plus petite position qu'elle a donnée depuis l'appui, pour qu'une lecture relancée aussitôt ne
+ * le retienne pas — ou, sans nouvelle d'elle, à l'échéance des accusés. `at`, `now` : en ms.
+ */
+export function rewindShown(r: { from: number; at: number }, now: number, lowest: number): { position: number; over: boolean } {
+  const elapsed = now - r.at;
+  const from = Number.isFinite(r.from) && r.from > 0 ? r.from : 0;
+  const t = Math.min(1, Math.max(0, elapsed / REMOTE_REWIND_MS));
+  const over = elapsed >= REMOTE_REWIND_MS && (lowest < REWIND_AT_START_S || elapsed >= REMOTE_REWIND_MS + CAST_ACK_TIMEOUT_MS);
+  return { position: from * (1 - t) ** 2, over };
+}
+
+/**
+ * Un texte plus large que sa ligne de `overflow` pixels de l'image défile : une attente pour lire le début, le trajet,
+ * une attente à la fin. La mise en page se fait avant la mise à l'échelle : la vitesse est la même sur tous les écrans.
+ * `totalMs` : le temps qu'un message reste affiché, jamais moins que REMOTE_MESSAGE_MS.
+ */
+export function lcdScroll(overflow: number): { leadMs: number; travelMs: number; totalMs: number } {
+  if (!Number.isFinite(overflow) || overflow <= 0) return { leadMs: 0, travelMs: 0, totalMs: REMOTE_MESSAGE_MS };
+  const travelMs = (overflow / REMOTE_LCD_SCROLL_PX_PER_S) * 1000;
+  const totalMs = Math.max(REMOTE_MESSAGE_MS, REMOTE_LCD_SCROLL_LEAD_MS + travelMs + REMOTE_LCD_SCROLL_TAIL_MS);
+  return { leadMs: REMOTE_LCD_SCROLL_LEAD_MS, travelMs, totalMs };
+}
+
+export type RemoteAction =
+  /** La diode clignote deux fois et rien ne part : jamais un appui perdu sans signe (§ 6.4). */
+  | { kind: 'blink' }
+  | { kind: 'none' }
+  /** Remplace la ligne 3 de l'afficheur le temps de le lire. */
+  | { kind: 'message'; text: string }
+  | { kind: 'toggle' } | { kind: 'restart' } | { kind: 'stop' } | { kind: 'mute' }
+  | { kind: 'scan'; direction: 1 | -1 }
+  /** Un cran de volume : il s'accumule et part au relâchement (volumeDragged / volumeSettle). */
+  | { kind: 'volume'; direction: 1 | -1 }
+  /** À demander par `castVersion` ; un refus fait clignoter la diode. */
+  | { kind: 'version'; version: VersionChoice }
+  | { kind: 'subtitle-size'; size: CastSubtitleSize; text: string };
+
+/** Ce qu'il faut savoir de la télé et du film au fond de course. `scan` : le défilement en cours ; `swapping` : `cast.swap` non nul. */
+export type KeyContext = {
+  busy: boolean;
+  scan: unknown | null;
+  swapping: boolean;
+  muted: boolean;
+  offer: VersionOffer;
+  current: VersionChoice | null;
+  subtitleSize: CastSubtitleSize;
+};
+
+/**
+ * Ce que fait une touche sans confirmation au fond de course (§ 5), après la règle de l'attente (`whileBusy`, § 6.4 et
+ * 6.5). TÉLÉPHONE et RETOUR n'y passent jamais : ils n'agissent que sur le `confirm` de `confirmReduce`.
+ */
+export function keyAction(key: Exclude<RemoteKey, ConfirmKey>, ctx: KeyContext): RemoteAction {
+  if (whileBusy(key, ctx) === 'blink') return { kind: 'blink' };
+  switch (key) {
+    case 'tv': return { kind: 'message', text: 'DÉJÀ SUR LA TV' };
+    // Le mode nuit arrive avec la tâche 13 : d'ici là LIGHT s'enfonce et fait son clac, rien d'autre.
+    case 'light': return { kind: 'none' };
+    case 'stop': return { kind: 'stop' };
+    case 'play': return { kind: 'toggle' };
+    case 'back': return { kind: 'scan', direction: -1 };
+    case 'ff': return { kind: 'scan', direction: 1 };
+    case 'rew': return { kind: 'restart' };
+    case 'mute': return { kind: 'mute' };
+    case 'vol-plus':
+      if (!ctx.muted) return { kind: 'volume', direction: 1 };
+      // ▲ rétablit le son coupé (§ 13) : c'est une commande, que la machine ignorerait pendant une attente.
+      return ctx.busy || ctx.swapping ? { kind: 'blink' } : { kind: 'mute' };
+    case 'vol-moins': return { kind: 'volume', direction: -1 };
+    case 'taille-st': {
+      const size = nextSubtitleSize(ctx.subtitleSize);
+      return { kind: 'subtitle-size', size, text: castSubtitleSizeLcd(size) };
+    }
+    case 'vf': case 'vo': {
+      if (ctx.current === null) return { kind: 'blink' };
+      const r = versionForKey(key, ctx.offer, ctx.current);
+      if (r.kind === 'missing') return { kind: 'message', text: r.lcd };
+      return r.kind === 'same' ? { kind: 'none' } : { kind: 'version', version: r.version };
+    }
+    case 'st-fr': case 'st-en': {
+      if (ctx.current === null) return { kind: 'blink' };
+      const r = subtitleForKey(key === 'st-fr' ? 'fr' : 'en', ctx.offer, ctx.current);
+      return r.kind === 'missing' ? { kind: 'message', text: r.lcd } : { kind: 'version', version: r.version };
+    }
+  }
 }
