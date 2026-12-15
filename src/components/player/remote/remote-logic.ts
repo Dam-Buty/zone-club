@@ -76,8 +76,10 @@ function needsConfirm(key: RemoteKey): key is ConfirmKey {
 }
 
 /**
- * Premier appui → `ask` (la demande est posée) ; même touche dans les REMOTE_CONFIRM_MS → `confirm` ; une autre touche
- * ou une demande périmée → `pass` (la demande tombe). L'autre touche à confirmer pose la sienne (`ask`) plutôt que de
+ * Pour TÉLÉPHONE et RETOUR : jamais `pass`, donc jamais d'action sans confirmation. Premier appui, demande échue
+ * (≥ REMOTE_CONFIRM_MS) ou autre touche à confirmer → `ask` (nouvelle demande) ; même touche avant l'échéance →
+ * `confirm`. `pass` est réservé aux touches qui ne demandent rien : elles agissent normalement et font tomber la demande.
+ * `reset` : la télécommande disparaît, plus de demande. Une autre touche à confirmer pose sa propre demande plutôt que de
  * confirmer l'ancienne. `reset` : la télécommande disparaît, plus de demande.
  */
 export function confirmReduce(
@@ -88,7 +90,7 @@ export function confirmReduce(
   if (!needsConfirm(e.key)) return { state: null, act: 'pass' };
   if (c === null) return { state: { key: e.key, at: e.at }, act: 'ask' };
   if (c.key !== e.key) return { state: { key: e.key, at: e.at }, act: 'ask' };
-  if (e.at - c.at > REMOTE_CONFIRM_MS) return { state: null, act: 'pass' };
+  if (e.at - c.at >= REMOTE_CONFIRM_MS) return { state: { key: e.key, at: e.at }, act: 'ask' };
   return { state: null, act: 'confirm' };
 }
 

@@ -71,19 +71,27 @@ test('TÉLÉCOMMANDE: confirmation — ask, puis confirm sur la même touche dan
   let r = confirmReduce(null, { key: 'retour', at: 1000 });
   assert.equal(r.act, 'ask');
   assert.deepEqual(r.state, { key: 'retour', at: 1000 });
-  const ok = confirmReduce(r.state, { key: 'retour', at: 4000 });
+  const ok = confirmReduce(r.state, { key: 'retour', at: 3999 });
   assert.equal(ok.act, 'confirm');
   assert.equal(ok.state, null);
 });
 
-test('TÉLÉCOMMANDE: confirmation périmée — 3 001 ms → pass ; reset puis second appui → ask', () => {
+test('TÉLÉCOMMANDE: confirmation périmée — 3 001 ms → ask ; reset puis second appui → ask', () => {
   const asked = confirmReduce(null, { key: 'telephone', at: 0 }).state;
   const stale = confirmReduce(asked, { key: 'telephone', at: 3001 });
-  assert.equal(stale.act, 'pass');
-  assert.equal(stale.state, null);
+  assert.equal(stale.act, 'ask');
+  assert.deepEqual(stale.state, { key: 'telephone', at: 3001 });
   const reset = confirmReduce(asked, { type: 'reset' });
   assert.equal(reset.state, null);
   assert.equal(confirmReduce(reset.state, { key: 'telephone', at: 500 }).act, 'ask');
+});
+
+test('TÉLÉCOMMANDE: confirmation — bornes : 2 999 ms confirme, 3 000 ms redemande', () => {
+  const asked = confirmReduce(null, { key: 'retour', at: 0 }).state;
+  assert.equal(confirmReduce(asked, { key: 'retour', at: 2999 }).act, 'confirm');
+  const edge = confirmReduce(asked, { key: 'retour', at: 3000 });
+  assert.equal(edge.act, 'ask');
+  assert.deepEqual(edge.state, { key: 'retour', at: 3000 });
 });
 
 test('TÉLÉCOMMANDE: confirmation — une autre touche annule la demande et agit normalement', () => {
@@ -96,6 +104,12 @@ test('TÉLÉCOMMANDE: confirmation — une autre touche annule la demande et agi
   // L'autre touche à confirmer demande la sienne, au lieu de confirmer l'ancienne.
   const swap = confirmReduce(asked, { key: 'telephone', at: 100 });
   assert.equal(swap.act, 'ask');
+  // Jamais d'action sans confirmation : TÉLÉPHONE et RETOUR ne rendent jamais `pass`, quels que soient l'état et le temps.
+  for (const key of ['telephone', 'retour']) {
+    for (const state of [null, { key: 'telephone', at: 0 }, { key: 'retour', at: 0 }]) {
+      for (const at of [0, 1, 2999, 3000, 3001, 99999]) assert.notEqual(confirmReduce(state, { key, at }).act, 'pass', `${key} ${at}`);
+    }
+  }
   assert.deepEqual(swap.state, { key: 'telephone', at: 100 });
 });
 
