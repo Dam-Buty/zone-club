@@ -445,6 +445,51 @@ test('CAST SERVICE T4: la trace ne porte aucune adresse de diffusion', async (t)
   }
 });
 
+test('CAST SERVICE T4 (relecture): retour au début pendant un défilement → le saut en attente est jeté', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);                                          // retardé
+  service.sendCast({ type: 'COMMAND', command: { kind: 'restart' } });
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS * 2);
+  assert.equal(state().scan, null);
+  assert.deepEqual(fake.calls.seeks.map((x) => x.currentTime), [10, 0], 'rien ne repart après le retour au début');
+});
+
+test('CAST SERVICE T4 (relecture): liaison perdue pendant l\'attente → le saut en attente n\'est pas envoyé', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);                                          // retardé
+  service.sendCast({ type: 'STATUS_FAILED' });
+  assert.equal(state().phase, 'lost');
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS * 2);
+  assert.equal(fake.calls.seeks.length, 1);
+});
+
+test('CAST SERVICE T4 (relecture): lecture/pause juste après l\'arrêt du défilement → l\'ordre du visiteur reste le dernier', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);
+  scanKey(1);                                          // arrêt : saut PLAYBACK_START retardé
+  playing.answer = 'ok';
+  service.sendCast({ type: 'COMMAND', command: { kind: 'toggle' } });
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS * 2);
+  assert.ok(!fake.calls.seeks.some((x) => x.resumeState === 'PLAYBACK_START'), 'le saut de reprise n\'est pas parti après la pause');
+});
+
+test('CAST SERVICE T4 (relecture): son coupé, TICK, réponse au statut → `muted` reste vrai', async (t) => {
+  const { fake, tv, playing, state } = await remoteOn(t);
+  service.sendCast({ type: 'COMMAND', command: { kind: 'mute', on: true } });
+  await flush();
+  assert.equal(state().muted, true);
+  service.sendCast({ type: 'TICK' });
+  const sent = fake.calls.sendMessage.at(-1).data;
+  tv.reply({ type: 'MEDIA_STATUS', requestId: sent.requestId, status: [{ mediaSessionId: playing.mediaSessionId, playerState: 'PLAYING', currentTime: 12 }] });
+  assert.equal(state().muted, true);
+});
+
 // Relecture finale, A1 : la séance d'une page rechargée revient APRÈS le délai de reprise (500 ms). SDK_READY est
 // parti sans elle et a relu la location du film mémorisé ; la TV répond ensuite qu'elle joue ; la location (40 %)
 // arrive après coup. La télécommande doit rester, la séance serveur ouverte, le film mémorisé.

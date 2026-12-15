@@ -182,7 +182,7 @@ export function loadRequestData(filmId: number, media: CastMediaRequest, tracked
  * média). En fin de film le SDK remet sa durée à zéro au même instant (D4) : il faut donc lire l'objet média
  * lui-même, dont la durée reste lisible, et une durée absente vaut 0 (« inconnue » pour la machine).
  */
-export function mediaStatusEvent(media: CastMediaLike | null, volume: number, muted = false): CastEvent {
+export function mediaStatusEvent(media: CastMediaLike | null, volume: number, muted: boolean): CastEvent {
   if (!media) return { type: 'NO_MEDIA' };
   const custom = media.media?.customData;
   const playerState = playerStateOf(media.playerState);
@@ -194,7 +194,7 @@ export function mediaStatusEvent(media: CastMediaLike | null, volume: number, mu
     position: finiteOrZero(typeof media.getEstimatedTime === 'function' ? media.getEstimatedTime() : media.currentTime),
     duration: finiteOrZero(media.media?.duration),
     volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1,
-    muted,
+    muted: muted === true,                           // les appelants JS des tests peuvent l'omettre
     preview: isRecord(custom) && custom.preview === true,
   };
 }

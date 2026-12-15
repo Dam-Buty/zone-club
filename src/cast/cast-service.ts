@@ -531,7 +531,7 @@ function onMediaMessage(session: CafCastSession, message: unknown): void {
   }
   const entry = statusEntry(status[0], media);
   if (entry === null) return;                        // entrée illisible : l'échéance tranchera
-  fromTv(mediaStatusEvent(entry, receiverVolume()));
+  fromTv(mediaStatusEvent(entry, receiverVolume(), sessionMuted(session)));
   setTimeout(() => adoptSessionMedia(session), 0);
 }
 
@@ -741,6 +741,8 @@ function statusFailed(): void {
  * COMMAND_DONE ; refus, exception ou silence au-delà de CAST_ACK_TIMEOUT_MS → COMMAND_FAILED.
  */
 function sendCommand(command: CastCommand, position: number, paused: boolean): void {
+  // Le défilement est fini (retour au début) ou n'est plus : un saut encore en attente écraserait cet ordre.
+  if (command.kind === 'restart' || command.kind === 'toggle') pendingScan = null;
   const ack = commandAck();
   // Le récepteur est à jour quand la promesse de setMute se règle : le statut dit alors `muted` (le SDK n'en parle pas seul).
   const done = command.kind === 'mute' ? () => { ack.done(); if (media) reportMedia(media); } : ack.done;
@@ -771,7 +773,8 @@ function releaseScanGate(): void {
   scanHot = null;
   const waiting = pendingScan;
   pendingScan = null;
-  if (waiting) scanSeek(waiting);
+  // La machine a pu quitter la télécommande (liaison perdue, autre version) : un saut vers l'ancien objet média n'a plus de sens.
+  if (waiting && state.phase === 'remote') scanSeek(waiting);
 }
 
 function sendScanSeek({ id, position, resume }: Extract<CastEffect, { type: 'SCAN_SEEK' }>): void {
