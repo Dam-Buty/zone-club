@@ -3,10 +3,21 @@
    une plaque qu'une seule transformation met à l'échelle de l'écran. Les tailles de l'afficheur sont relatives à sa
    vitre (unités de conteneur), donc à l'image elle aussi. */
 
+/* La police de l'afficheur : Courier Prime (choix de Rusmir, 15/12/2026), graisse 700, sous-ensemble latin — capitales
+   accentuées comprises. Licence : SIL Open Font License 1.1. Provenance : le paquet @fontsource/courier-prime 5.3.0
+   (fichier courier-prime-latin-700-normal.woff2), servi par le site depuis public/fonts/, sans service tiers. Elle n'a
+   pas ▶ ni ❚ : le navigateur les prend dans la police suivante de --remote-lcd-font. */
+@font-face {
+  font-family: 'Courier Prime';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/courier-prime-latin-700-normal.woff2') format('woff2');
+}
+
 .remote {
-  /* La police de l'afficheur, à un seul endroit. Provisoire : celle de la maquette v12 validée, en attendant la police
-     d'afficheur sous licence libre (servie depuis public/fonts/). */
-  --remote-lcd-font: 'Courier New', monospace;
+  /* La police de l'afficheur, à un seul endroit. */
+  --remote-lcd-font: 'Courier Prime', 'Courier New', monospace;
   position: fixed;
   top: 0;
   left: 0;

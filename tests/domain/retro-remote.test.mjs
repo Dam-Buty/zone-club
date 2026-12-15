@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readText, walkFiles } from '../helpers/repo.mjs';
 import {
   REMOTE_KEYS, REMOTE_LAMPS, REMOTE_MESSAGE_MS, REMOTE_MIN_HIT_PX, REMOTE_REWIND_MS, REMOTE_LCD_SCROLL_LEAD_MS,
@@ -283,9 +283,18 @@ test('TÉLÉCOMMANDE PHOTO: chaque touche a un nom, l\'afficheur est annoncé po
 
 test('TÉLÉCOMMANDE PHOTO: police de l\'afficheur en une seule propriété, hauteur en dvh, fondu de la course', () => {
   const css = read(CSS);
-  assert.ok(/--remote-lcd-font:\s*'Courier New', monospace;/.test(css), 'la police provisoire de la maquette, à un seul endroit');
+  assert.ok(/--remote-lcd-font:\s*'Courier Prime', 'Courier New', monospace;/.test(css), 'Courier Prime, à un seul endroit');
   assert.equal((css.match(/--remote-lcd-font:/g) ?? []).length, 1, 'une seule définition');
   assert.ok(/font-family:\s*var\(--remote-lcd-font\)/.test(css));
+  // Courier Prime (choix de Rusmir), servie par le site depuis public/fonts/, licence et provenance écrites.
+  const face = css.match(/@font-face\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.ok(/font-family:\s*'Courier Prime'/.test(face), '@font-face de Courier Prime');
+  assert.ok(/font-weight:\s*700/.test(face) && /font-display:\s*swap/.test(face), 'graisse 700, font-display: swap');
+  assert.ok(face.includes("url('/fonts/courier-prime-latin-700-normal.woff2') format('woff2')"), 'servie depuis public/fonts/');
+  const file = path.join(ROOT, 'public/fonts/courier-prime-latin-700-normal.woff2');
+  assert.ok(existsSync(file), 'le fichier de police est dans le dépôt');
+  assert.equal(readFileSync(file).subarray(0, 4).toString('latin1'), 'wOF2', 'un vrai WOFF2');
+  assert.ok(css.includes('SIL Open Font License 1.1') && css.includes('@fontsource/courier-prime 5.3.0'), 'licence et provenance');
   for (const rel of [COMPONENT, CSS]) assert.ok(!read(rel).includes('fonts.googleapis'), `${rel} : pas de Google Fonts`);
   assert.ok(css.includes('100dvh'), 'la hauteur suit la barre d\'adresse mobile');
   assert.ok(/var\(--remote-travel\)/.test(css) && read(COMPONENT).includes('REMOTE_TRAVEL_MS'), 'la course (40 ms) vient de la constante');
@@ -333,4 +342,8 @@ test('TÉLÉCOMMANDE PHOTO: les images sont préchargées dès que le Cast déma
   assert.ok(/export function useRetroRemotePreload\(/.test(src));
   const hook = src.slice(src.indexOf('export function useRetroRemotePreload('));
   assert.ok(hook.includes("'choosing'") && hook.includes("'connecting'"), 'au sélecteur et à la connexion');
+  // La police de l'afficheur part avec les images : le texte ne change pas de forme à l'apparition.
+  const preload = src.slice(src.indexOf('export function preloadRetroRemote('), src.indexOf('export function useRetroRemotePreload('));
+  assert.ok(/document\.fonts[^\n]*\.load\('700 1em "Courier Prime"'\)/.test(preload), 'document.fonts.load de Courier Prime');
+  assert.ok(/try \{[\s\S]*document\.fonts[\s\S]*\} catch/.test(preload), 'sous try');
 });

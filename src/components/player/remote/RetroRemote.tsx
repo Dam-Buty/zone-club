@@ -251,11 +251,19 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
 const preloaded: HTMLImageElement[] = [];
 
 /**
- * Charge et décode d'avance l'image fixe (relevée, enfoncée) et la variante de TÉLÉPHONE de cet appareil : la télécommande
- * apparaît d'un coup quand la télé prend le film. Idempotent.
+ * Charge et décode d'avance l'image fixe (relevée, enfoncée), la variante de TÉLÉPHONE de cet appareil et la police de
+ * l'afficheur : la télécommande apparaît d'un coup, texte compris, quand la télé prend le film. Idempotent.
  */
 export function preloadRetroRemote(): void {
   if (typeof window === 'undefined' || preloaded.length > 0) return;
+  try {
+    // La face est déclarée par RetroRemote.module.css (@font-face) ; sans elle, la promesse rend une liste vide.
+    void document.fonts?.load('700 1em "Courier Prime"').catch(() => {
+      // Police introuvable : l'afficheur prend la suivante de --remote-lcd-font.
+    });
+  } catch {
+    // Navigateur sans FontFaceSet : la police se chargera à l'affichage.
+  }
   const variant = suivi.images.telephone[hereVariant(readHereLabel())].fixe;
   for (const src of [suivi.images.fixe.releve, suivi.images.fixe.enfonce, variant.releve, variant.enfonce]) {
     const img = new Image();

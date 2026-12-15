@@ -7,7 +7,7 @@
 
 import type { CastScan } from '../../../cast/cast-machine';
 import { CAST_ACK_TIMEOUT_MS } from '../../../cast/cast-machine.ts';
-import { castScanLabel, castSubtitleSizeLcd, formatCastTime, nextSubtitleSize } from '../../../cast/cast-labels.ts';
+import { castScanLabel, castSubtitleSizeLcd, nextSubtitleSize } from '../../../cast/cast-labels.ts';
 import type { CastSubtitleSize } from '../../../cast/cast-labels';
 import { subtitleForKey, versionForKey, versionLcd } from '../../../cast/remote-keys.ts';
 import type { VersionChoice, VersionOffer } from '../../../utils/version-choice';
@@ -147,12 +147,28 @@ export type LcdInput = {
 
 export type LcdLines = { top: [string, string]; time: string; total: string; bottom: [string, string, string] };
 
-/** Les trois lignes de l'afficheur ; un `message` remplace la ligne 3 entière. */
+/**
+ * Le compteur d'un magnétoscope : toujours H:MM:SS, heures comprises (« 0:42:10 », « 0:00:00 », « 10:01:01 ») — la
+ * maquette validée et la spec (§ 13, ⏮ REW « jusqu'à 0:00:00 »). Un temps que la télé n'a pas donné (NaN, négatif) : 0:00:00.
+ */
+function vcrTime(seconds: number): string {
+  const whole = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = whole % 60;
+  return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+}
+
+/**
+ * Les trois lignes de l'afficheur : `top` (nom de la télé, titre), `time` et `total` (le compteur et la durée, en H:MM:SS,
+ * `total` précédé de « / » et vide quand la durée est inconnue), `bottom` (état, version, volume) ; un `message` remplace
+ * la ligne 3 entière.
+ */
 export function lcdLines(i: LcdInput): LcdLines {
   const name = i.deviceName !== null && i.deviceName.trim() !== '' ? i.deviceName : 'TV';
   const top: [string, string] = [lcdText(name), lcdText(i.title)];
-  const time = formatCastTime(i.position);
-  const total = Number.isFinite(i.duration) && i.duration > 0 ? `/${formatCastTime(i.duration)}` : '';
+  const time = vcrTime(i.position);
+  const total = Number.isFinite(i.duration) && i.duration > 0 ? `/${vcrTime(i.duration)}` : '';
   const bottom: [string, string, string] = i.message !== null
     ? [lcdText(i.message), '', '']
     : [

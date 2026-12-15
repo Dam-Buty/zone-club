@@ -165,8 +165,23 @@ const base = {
 
 test('TÉLÉCOMMANDE: l\'afficheur en lecture', () => {
   assert.deepEqual(lcdLines(base), {
-    top: ['SALON', 'LE GRAND BLEU'], time: '4:07', total: '/2:02:05', bottom: ['▶ PLAY', 'VOSTFR', 'VOL 60'],
+    top: ['SALON', 'LE GRAND BLEU'], time: '0:04:07', total: '/2:02:05', bottom: ['▶ PLAY', 'VOSTFR', 'VOL 60'],
   });
+});
+
+test('TÉLÉCOMMANDE: le compteur d\'un magnétoscope, toujours H:MM:SS (maquette validée, spec § 13)', () => {
+  const at = (position, duration = 9360) => lcdLines({ ...base, position, duration });
+  assert.equal(at(2530).time, '0:42:10');
+  assert.equal(at(2530).total, '/2:36:00');
+  assert.equal(at(0).time, '0:00:00');
+  assert.equal(at(59.9).time, '0:00:59');
+  assert.equal(at(3600).time, '1:00:00');
+  // Au-delà de 10 h, les heures prennent deux chiffres.
+  assert.equal(at(36061, 40000).time, '10:01:01');
+  assert.equal(at(36061, 40000).total, '/11:06:40');
+  // Un temps que la télé n'a pas donné : le compteur à zéro, jamais « NaN ».
+  assert.equal(at(Number.NaN).time, '0:00:00');
+  assert.equal(at(-5).time, '0:00:00');
 });
 
 test('TÉLÉCOMMANDE: l\'afficheur en pause, nom ou version ou durée inconnus', () => {
@@ -184,7 +199,7 @@ test('TÉLÉCOMMANDE: l\'afficheur en défilement, son coupé, avec un message',
   assert.equal(lcdLines({ ...base, volume: 0.05 }).bottom[2], 'VOL 5');
   const msg = lcdLines({ ...base, message: 'Pas de VF pour ce film' });
   assert.deepEqual(msg.bottom, ['PAS DE VF POUR CE FILM', '', '']);
-  assert.equal(msg.time, '4:07');
+  assert.equal(msg.time, '0:04:07');
 });
 
 test('TÉLÉCOMMANDE: fitRemote — la zone utile reste entière, la diode n\'est jamais rognée', () => {
