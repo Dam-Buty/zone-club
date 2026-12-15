@@ -736,6 +736,9 @@ function onScan(state: CastState, direction: 1 | -1, at: number): Step {
   if (state.phase !== 'remote' || state.filmId === null) return unchanged(state);
   const next = nextScan(state.scan, direction);
   if (next === null) return stopScan(state);
+  // Déjà à la butée (10 s de la fin, ou vidéo de 10 s ou moins) : l'avance rapide n'a rien à faire, jamais un saut en arrière.
+  const limit = scanLimit(state);
+  if (state.scan === null && direction === 1 && limit !== null && state.position >= limit) return unchanged(state);
   // Chaque vitesse ou sens neuf a son id : l'accusé du saut précédent, encore en route, est alors périmé.
   const id = state.scanSeq + 1;
   return {
@@ -750,16 +753,19 @@ function onScanStepDone(state: CastState, id: number, at: number): Step {
   const target = state.position + scan.direction * scanStepSeconds(scan.speed, at - scan.lastAt);
   if (scan.direction === -1 && target <= 0) return endScan(state, id, 0, 'pause');
   const limit = scanLimit(state);
-  if (scan.direction === 1 && limit !== null && target >= limit) return endScan(state, id, limit, 'play');
+  if (scan.direction === 1 && limit !== null && target >= limit) return endScan(state, id, Math.max(limit, state.position), 'play');
   return {
     state: { ...state, position: target, scan: { ...scan, lastAt: at } },
     effects: [{ type: 'SCAN_SEEK', id, position: target, resume: 'pause' }],
   };
 }
 
-/** Un saut a échoué : on ne devine pas où en est la télé, on la lui redemande. Un échec d'un ancien saut est périmé. */
+/** Un saut a échoué : on ne devine pas où en est la télé, on la lui redemande. Un échec d'un ancien défilement est périmé. */
 function onScanStepFailed(state: CastState, id: number): Step {
-  if (state.phase !== 'remote' || state.scan === null || state.scan.id !== id) return unchanged(state);
+  if (state.phase !== 'remote') return unchanged(state);
+  // Le dernier saut (celui qui relance la lecture ou pose la télé à 0) garde l'id du défilement, déjà fini : son échec
+  // laisserait la télé dans un état que la machine ignore. Un id plus ancien que le dernier donné est périmé.
+  if (state.scan === null ? id !== state.scanSeq : state.scan.id !== id) return unchanged(state);
   return { state: { ...state, scan: null }, effects: [{ type: 'REQUEST_STATUS' }] };
 }
 

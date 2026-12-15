@@ -1332,8 +1332,8 @@ test('CAST MACHINE SCAN: l\'échec d\'un saut arrête le défilement et redemand
   const { state } = scanning(1);
   const r = step(state, { type: 'SCAN_STEP_FAILED', id: state.scan.id });
   assert.equal(r.state.scan, null); assert.deepEqual(r.effects, [{ type: 'REQUEST_STATUS' }]);
-  const stale = step(r.state, { type: 'SCAN_STEP_FAILED', id: state.scan.id });
-  assert.equal(stale.state, r.state); assert.deepEqual(stale.effects, []);
+  const older = step(step(state, scanFwd(1200)).state, { type: 'SCAN_STEP_FAILED', id: state.scan.id - 1 });
+  assert.deepEqual(older.effects, [], 'un id plus ancien que le dernier est périmé');
   const old = step(step(state, scanFwd(1200)).state, { type: 'SCAN_STEP_FAILED', id: state.scan.id });
   assert.notEqual(old.state.scan, null, 'l\'échec d\'un ancien saut ne coupe pas le défilement courant');
 });
@@ -1410,4 +1410,21 @@ test('CAST MACHINE: scan est null hors de la télécommande, sur tous les chemin
     }
     assert.equal(state.scan, null, events.map((e) => e.type).join(' > '));
   }
+});
+test('CAST MACHINE SCAN: ▶▶ à moins de 10 s de la fin ne recule pas', () => {
+  const remote = runFrom(initialCastState, [ready, ask, started, playing({ position: 593, duration: 600 })]).state;
+  const r = step(remote, scanFwd());
+  assert.equal(r.state, remote); assert.deepEqual(r.effects, []);
+  const short = runFrom(initialCastState, [ready, ask, started, playing({ position: 3, duration: 8 })]).state;
+  assert.deepEqual(step(short, scanFwd()).effects, []);
+  // Un défilement en arrière parti d'au-delà de la butée, puis ▶▶ : la fin ne ramène jamais avant la position.
+  const back = step(step(remote, scanBack()).state, scanFwd(1100)).state;
+  const end = step(back, done(back.scan.id, 3000));
+  assert.deepEqual(SCAN_EFFECTS(end.effects), [{ type: 'SCAN_SEEK', id: back.scan.id, position: 593, resume: 'play' }]);
+});
+test('CAST MACHINE SCAN: l\'échec du dernier saut redemande la télé', () => {
+  const { state } = scanning(1);
+  const hidden = step(state, { type: 'PAGE_HIDDEN' });
+  const r = step(hidden.state, { type: 'SCAN_STEP_FAILED', id: state.scan.id });
+  assert.deepEqual(r.effects, [{ type: 'REQUEST_STATUS' }]); assert.equal(r.state.scan, null);
 });
