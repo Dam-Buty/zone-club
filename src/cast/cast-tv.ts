@@ -97,14 +97,8 @@ export function sendTvCommand(
         if (paused) current.play(null, ack.done, ack.failed);
         else current.pause(null, ack.done, ack.failed);
         return;
-      case 'seekBy': {
-        if (!current || !t.chromeCast) return ack.failed();
-        const seek = new t.chromeCast.media.SeekRequest();
-        const target = Math.max(0, position + command.seconds);
-        seek.currentTime = duration > 0 ? Math.min(target, duration) : target;
-        current.seek(seek, ack.done, ack.failed);
-        return;
-      }
+      // Bouchons de la tâche 3 : la tâche 4 donne à `restart` et `mute` leur vraie exécution.
+      case 'restart': case 'mute': return ack.failed();
       case 'volume': {
         const session = t.session;
         if (!session) return ack.failed();

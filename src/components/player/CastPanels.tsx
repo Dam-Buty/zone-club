@@ -178,7 +178,6 @@ function RemotePanel({ title, onBack, subtitles }: Pick<CastPanelsProps, 'title'
   const cast = useStore((s) => s.cast);
   const playerFrom = useStore((s) => s.playerFrom);
   const castToggle = useStore((s) => s.castToggle);
-  const castSeekBy = useStore((s) => s.castSeekBy);
   const castStop = useStore((s) => s.castStop);
   const castToPhone = useStore((s) => s.castToPhone);
   const [here] = useState(readHereLabel);
@@ -215,30 +214,12 @@ function RemotePanel({ title, onBack, subtitles }: Pick<CastPanelsProps, 'title'
       <div className={styles.nowPlayingTransport}>
         <button
           type="button"
-          className={`${styles.nowPlayingBtn}${dim}`}
-          aria-busy={busy}
-          onClick={press(() => castSeekBy(-15))}
-          aria-label="Reculer de 15 secondes"
-        >
-          −15s
-        </button>
-        <button
-          type="button"
           className={`${styles.nowPlayingBtn} ${styles.nowPlayingBtnPrimary}${dim}`}
           aria-busy={busy}
           onClick={press(castToggle)}
           aria-label={cast.paused ? 'Lecture' : 'Pause'}
         >
           {cast.paused ? '▶' : '⏸'}
-        </button>
-        <button
-          type="button"
-          className={`${styles.nowPlayingBtn}${dim}`}
-          aria-busy={busy}
-          onClick={press(() => castSeekBy(15))}
-          aria-label="Avancer de 15 secondes"
-        >
-          +15s
         </button>
       </div>
 

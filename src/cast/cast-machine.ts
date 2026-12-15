@@ -8,6 +8,10 @@
 //
 // Aucun import de valeur : Node la charge telle quelle dans les tests (tests/domain/cast-machine.test.mjs).
 
+import type { CastScan } from './cast-scan.ts';
+import { CAST_SCAN_END_MARGIN_S, nextScan, scanStepSeconds } from './cast-scan.ts';
+export type { CastScan } from './cast-scan.ts';
+
 /** Délais (ms). Aucun pendant le choix de l'appareil : le visiteur y prend le temps qu'il veut (D3). */
 export const CAST_CONNECT_TIMEOUT_MS = 20000;
 export const CAST_LOAD_TIMEOUT_MS = 20000;
@@ -40,6 +44,7 @@ export interface CastState {
   filmId: number | null;
   tracked: boolean;               // faux pour une prévisualisation /admin : aucun appel serveur
   position: number; duration: number; paused: boolean; volume: number;
+  muted: boolean;                 // son coupé sur la télé, lu sur son statut
   /**
    * Vrai dès que `position` a été lue sur la TV (statut) ou donnée par le serveur pour ce film. Faux après un
    * rechargement tant que ni l'une ni l'autre n'est arrivée : 0 n'y veut rien dire, et la machine n'envoie
@@ -67,8 +72,15 @@ export interface CastState {
    * jamais posé ailleurs qu'en `loading`.
    */
   swap: { fallback: CastMediaRequest | null; labels: { asked: string; kept: string } } | null;
+  /**
+   * Avance ou retour rapide en cours : une suite de sauts, la télé restant en pause entre deux (voir cast-scan.ts).
+   * Null hors de `remote` — chaque sortie de la télécommande le remet à null. `scanSeq` : le dernier `id` donné, pour
+   * qu'un défilement neuf n'en reprenne jamais un ancien (un accusé périmé ne doit pas être pris pour le bon).
+   */
+  scan: CastScan | null;
+  scanSeq: number;
 }
-export type CastCommand = { kind: 'toggle' } | { kind: 'seekBy'; seconds: number } | { kind: 'volume'; level: number };
+export type CastCommand = { kind: 'toggle' } | { kind: 'volume'; level: number } | { kind: 'restart' } | { kind: 'mute'; on: boolean };
 export type CastEvent =
   // `deviceName` : celui de la séance reprise avant SDK_READY (page rechargée), que la machine n'a pas entendue.
   | { type: 'SDK_READY'; hasSession: boolean; deviceName: string | null; rememberedFilmId: number | null } | { type: 'SDK_UNAVAILABLE' }
@@ -81,7 +93,7 @@ export type CastEvent =
   | { type: 'SESSION_ENDED' }
   | { type: 'LOAD_FAILED' }
   // `preview` : lu dans customData.preview — le média a été lancé par une prévisualisation /admin.
-  | { type: 'MEDIA_STATUS'; filmId: number | null; playerState: 'PLAYING' | 'PAUSED' | 'BUFFERING' | 'IDLE'; idleReason: 'FINISHED' | 'CANCELLED' | 'INTERRUPTED' | 'ERROR' | null; position: number; duration: number; volume: number; preview: boolean }
+  | { type: 'MEDIA_STATUS'; filmId: number | null; playerState: 'PLAYING' | 'PAUSED' | 'BUFFERING' | 'IDLE'; idleReason: 'FINISHED' | 'CANCELLED' | 'INTERRUPTED' | 'ERROR' | null; position: number; duration: number; volume: number; muted: boolean; preview: boolean }
   | { type: 'NO_MEDIA' } | { type: 'STATUS_FAILED' }
   | { type: 'POSITION'; position: number }
   // `watchPosition` : la position notée par le serveur sur la location.
@@ -92,6 +104,9 @@ export type CastEvent =
   // Le compte se déconnecte : la location de `filmId` n'est plus à lui ici, mais elle continue.
   | { type: 'LOGGED_OUT'; filmId: number }
   | { type: 'COMMAND'; command: CastCommand }
+  // Touche d'avance (1) ou de retour (-1) rapide ; `at` : l'horloge (ms) donnée par le service, la machine ne la lit jamais.
+  | { type: 'SCAN'; direction: 1 | -1; at: number }
+  | { type: 'SCAN_STEP_DONE'; id: number; at: number } | { type: 'SCAN_STEP_FAILED'; id: number }
   | { type: 'COMMAND_DONE' } | { type: 'COMMAND_FAILED' }
   | { type: 'TIMEOUT'; timer: 'connect' | 'load' }
   | { type: 'TICK' } | { type: 'PAGE_VISIBLE' } | { type: 'PAGE_HIDDEN' }
@@ -101,6 +116,8 @@ export type CastEffect =
   | { type: 'OPEN_PICKER' } | { type: 'LOAD_MEDIA'; filmId: number; media: CastMediaRequest }
   | { type: 'REQUEST_STATUS' } | { type: 'SEND_COMMAND'; command: CastCommand; position: number; paused: boolean }
   | { type: 'STOP_AND_END_SESSION' }
+  // Un saut du défilement : `pause` entre deux sauts, `play` au dernier.
+  | { type: 'SCAN_SEEK'; id: number; position: number; resume: 'pause' | 'play' }
   | { type: 'START_TIMER'; timer: 'connect' | 'load'; ms: number } | { type: 'CLEAR_TIMER'; timer: 'connect' | 'load' }
   | { type: 'SERVER_OPEN'; filmId: number; position: number; duration: number | null }
   | { type: 'SERVER_REPORT'; filmId: number; position: number; duration: number | null }
@@ -113,8 +130,8 @@ export const initialCastState: CastState = {
   // Le suivi est fixé par la demande faite ici, ou, pour un film retrouvé sur la TV, par son média
   // (`preview`). Un film mémorisé est toujours suivi : seul un film suivi est mémorisé.
   tracked: true,
-  position: 0, duration: 0, paused: false, volume: 1, positionKnown: false, busy: false, stopping: false,
-  rentalAsked: false, notice: null, resume: null, media: null, swap: null,
+  position: 0, duration: 0, paused: false, volume: 1, muted: false, positionKnown: false, busy: false, stopping: false,
+  rentalAsked: false, notice: null, resume: null, media: null, swap: null, scan: null, scanSeq: 0,
 };
 
 type Step = { state: CastState; effects: CastEffect[] };
@@ -140,12 +157,16 @@ export function castReduce(state: CastState, event: CastEvent): Step {
     case 'MEDIA_STATUS': return onMediaStatus(state, event);
     case 'NO_MEDIA': return onNoMedia(state);
     case 'STATUS_FAILED': return onStatusFailed(state);
-    case 'POSITION': return state.phase === 'remote' ? { state: { ...state, position: event.position }, effects: [] } : unchanged(state);
+    // Pendant un défilement, la position est celle du saut en cours : celle du téléphone ne la ramène pas en arrière.
+    case 'POSITION': return state.phase === 'remote' && state.scan === null ? { state: { ...state, position: event.position }, effects: [] } : unchanged(state);
     case 'RENTAL_STATE': return onRentalState(state, event);
     case 'RENTAL_UNREAD': return onRentalUnread(state, event.filmId);
     case 'RENTAL_GONE': return onRentalGone(state, event.filmId, 'rental_over');
     case 'LOGGED_OUT': return onRentalGone(state, event.filmId, 'logged_out');
     case 'COMMAND': case 'COMMAND_DONE': case 'COMMAND_FAILED': return onCommand(state, event);
+    case 'SCAN': return onScan(state, event.direction, event.at);
+    case 'SCAN_STEP_DONE': return onScanStepDone(state, event.id, event.at);
+    case 'SCAN_STEP_FAILED': return onScanStepFailed(state, event.id);
     case 'TICK': case 'PAGE_VISIBLE': case 'PAGE_HIDDEN': case 'USER_RETRY': return onWatch(state, event);
     case 'USER_CANCEL': return onCancel(state);
     case 'USER_STOP': return leaveTv(state, false);
@@ -223,7 +244,7 @@ function clearTimerOf(phase: CastPhase): CastEffect[] {
 
 /** Retour au repos : le film y est oublié (voir `CastState.filmId`), aucune commande ni relecture n'attend plus. */
 function toIdle(state: CastState, patch: Partial<CastState> = {}): CastState {
-  return { ...state, phase: 'idle', filmId: null, media: null, busy: false, rentalAsked: false, swap: null, ...patch };
+  return { ...state, phase: 'idle', filmId: null, media: null, busy: false, rentalAsked: false, swap: null, scan: null, ...patch };
 }
 
 function load(filmId: number, media: CastMediaRequest): CastEffect[] {
@@ -231,13 +252,14 @@ function load(filmId: number, media: CastMediaRequest): CastEffect[] {
 }
 
 /** Ce que dit un statut de lecture. Une durée absente (0) ne remplace pas la dernière connue du même film. */
-function tvFields(state: CastState, e: MediaStatus, sameFilm: boolean): Pick<CastState, 'position' | 'positionKnown' | 'duration' | 'paused' | 'volume'> {
+function tvFields(state: CastState, e: MediaStatus, sameFilm: boolean): Pick<CastState, 'position' | 'positionKnown' | 'duration' | 'paused' | 'volume' | 'muted'> {
   return {
     position: e.position,
     positionKnown: true,
     duration: e.duration > 0 ? e.duration : sameFilm ? state.duration : 0,
     paused: e.playerState === 'PAUSED',
     volume: e.volume,
+    muted: e.muted === true,                                      // les statuts d'avant ne le portent pas
   };
 }
 
@@ -294,7 +316,7 @@ function enterRemote(state: CastState, e: MediaStatus, filmId: number, opening: 
     ...state,
     ...tvFields(state, e, filmId === state.filmId),
     // La TV joue : une relecture de la location en route n'a plus rien à conclure (A1).
-    phase: 'remote', filmId, media: null, busy: false, rentalAsked: false, swap: null,
+    phase: 'remote', filmId, media: null, busy: false, rentalAsked: false, swap: null, scan: null,
     tracked: ours ? state.tracked : !e.preview,
     // Un échec annoncé ou une reprise locale de CE film ne sont plus vrais : jamais le film sur les deux écrans. Sauf le
     // repli d'un changement de version : « Le film continue en … » se lit justement une fois la télécommande revenue.
@@ -315,7 +337,7 @@ function enterRemote(state: CastState, e: MediaStatus, filmId: number, opening: 
  */
 function finish(state: CastState, filmId: number): Step {
   return {
-    state: { ...state, phase: 'ended', position: 0, busy: false, media: null, rentalAsked: false },
+    state: { ...state, phase: 'ended', position: 0, busy: false, media: null, rentalAsked: false, scan: null },
     effects: ifTracked(state, { type: 'SERVER_CLOSE', filmId, position: null, finished: true }),
   };
 }
@@ -398,7 +420,8 @@ function onRequestVersion(state: CastState, e: Extract<CastEvent, { type: 'REQUE
     // Un message ancien de ce film (repli d'un changement précédent, erreur de la télé) n'est plus vrai : seul le repli de
     // CE changement, s'il a lieu, en posera un.
     state: {
-      ...state, phase: 'loading', media: e.media, swap: { fallback: e.fallback, labels: e.labels }, stopping: false,
+      // Le nouveau fichier part de son `startAt` : un défilement en cours n'a plus d'objet.
+      ...state, phase: 'loading', media: e.media, swap: { fallback: e.fallback, labels: e.labels }, stopping: false, scan: null,
       notice: state.notice?.filmId === e.filmId ? null : state.notice,
     },
     effects: load(e.filmId, e.media),
@@ -415,7 +438,7 @@ function startRequest(state: CastState, e: Extract<CastEvent, { type: 'REQUEST_C
     filmId: e.filmId, tracked: e.tracked, media: e.media,
     // Position demandée, pas encore confirmée par la TV.
     position: e.media.startAt, positionKnown: false, duration: 0, paused: false, busy: false,
-    stopping: false, rentalAsked: false, notice: null, resume: null,
+    stopping: false, rentalAsked: false, notice: null, resume: null, scan: null,
   };
   // Séance déjà ouverte : chargement direct. Jamais le sélecteur sur une séance existante (fenêtre native, D7).
   if (state.connected) return { state: { ...next, phase: 'loading' }, effects: [...released, ...load(e.filmId, e.media)] };
@@ -510,7 +533,8 @@ function onMediaStatus(state: CastState, e: MediaStatus): Step {
       if (filmId !== state.filmId) return idle ? unchanged(state) : replacedOnTv(state, e, filmId);
       if (idle) return onTvIdle(state, filmId, e.idleReason);
       if (state.phase === 'lost') return enterRemote(state, e, filmId, false);
-      return { state: { ...state, ...tvFields(state, e, true), busy: false, rentalAsked: false }, effects: [] };
+      // Défilement : la position et la pause sont celles du saut en cours, pas celles d'un statut qui peut dater d'avant lui.
+      return { state: { ...state, ...tvFields(state, e, true), ...(state.scan === null ? {} : { position: state.position, paused: true }), busy: false, rentalAsked: false }, effects: [] };
     case 'choosing': case 'connecting': case 'ended':
       return unchanged(state);
   }
@@ -566,7 +590,7 @@ function onStatusFailed(state: CastState): Step {
   switch (state.phase) {
     case 'remote':
       // La TV ne répond plus : on le dit, sans clore la séance serveur — elle joue sans doute encore (D1).
-      return { state: { ...state, phase: 'lost' }, effects: [] };
+      return { state: { ...state, phase: 'lost', scan: null }, effects: [] };
     case 'idle':
       // Page rechargée, film mémorisé, et la TV ne répond pas : même écran, plutôt que de laisser le lecteur
       // repartir en local pendant que la TV joue peut-être.
@@ -602,7 +626,7 @@ function onRentalState(state: CastState, e: Extract<CastEvent, { type: 'RENTAL_S
 function concludeFromRental(state: CastState, e: Extract<CastEvent, { type: 'RENTAL_STATE' }>): Step {
   // Vue jusqu'au bout : fin vue par la TV avant un gel de la page, ou fin estimée par le serveur.
   if (e.watchProgress >= 100) {
-    return { state: { ...state, phase: 'ended', position: 0, busy: false, media: null, rentalAsked: false }, effects: [] };
+    return { state: { ...state, phase: 'ended', position: 0, busy: false, media: null, rentalAsked: false, scan: null }, effects: [] };
   }
   // Arrêtée en route pendant notre absence. La reprise locale part de la dernière position non nulle que la machine
   // a lue sur la TV ; sinon (page rechargée) de celle du serveur, désormais connue. La séance serveur est close sans
@@ -644,10 +668,13 @@ function onCommand(state: CastState, e: CommandEvent): Step {
   if (state.phase !== 'remote') return unchanged(state);
   switch (e.type) {
     case 'COMMAND':
+      // Pendant un défilement, lecture/pause est l'arrêt du défilement, même si une commande est en vol.
+      if (state.scan !== null && e.command.kind === 'toggle') return stopScan(state);
       // Une commande à la fois : tant que la TV n'a pas accusé réception, les appuis sont ignorés.
       if (state.busy) return unchanged(state);
       return {
-        state: { ...state, busy: true },
+        // Revenir au début coupe le défilement : ses sauts se disputeraient la position avec la commande.
+        state: { ...state, busy: true, scan: e.command.kind === 'restart' ? null : state.scan },
         effects: [{ type: 'SEND_COMMAND', command: e.command, position: state.position, paused: state.paused }],
       };
     case 'COMMAND_DONE':
@@ -668,12 +695,72 @@ function onWatch(state: CastState, e: WatchEvent): Step {
   if (state.phase !== 'remote') return unchanged(state);
   const report: CastEffect = { type: 'SERVER_REPORT', filmId, position: state.position, duration: durationOrNull(state.duration) };
   switch (e.type) {
-    case 'TICK': return { state, effects: [{ type: 'REQUEST_STATUS' }, ...ifTracked(state, report)] };
+    // Pendant un défilement, la position n'est pas encore celle de la télé : rien n'est rapporté avant la fin.
+    case 'TICK': return { state, effects: [{ type: 'REQUEST_STATUS' }, ...(state.scan === null ? ifTracked(state, report) : [])] };
     // Chrome gèle la page 60 s après son passage en arrière-plan : la position part avant.
-    case 'PAGE_HIDDEN': return { state, effects: ifTracked(state, report) };
+    case 'PAGE_HIDDEN': return state.scan !== null ? stopScan(state) : { state, effects: ifTracked(state, report) };
     case 'PAGE_VISIBLE': return { state, effects: [{ type: 'REQUEST_STATUS' }] };
     case 'USER_RETRY': return unchanged(state);
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Défilement : avance et retour rapides par sauts (voir cast-scan.ts)
+// ---------------------------------------------------------------------------------------------------------
+
+/** Dernière position où l'avance rapide s'arrête : 10 s avant la fin (durée connue), sinon aucune butée. */
+const scanLimit = (state: CastState): number | null => (state.duration > 0 ? Math.max(0, state.duration - CAST_SCAN_END_MARGIN_S) : null);
+
+/**
+ * Fin d'un défilement : un dernier saut à `position`, la lecture reprend (`play`) ou reste en pause (butée au début), et la
+ * position est enfin rapportée au serveur — la seule fois du défilement.
+ */
+function endScan(state: CastState, id: number, position: number, resume: 'pause' | 'play'): Step {
+  const next: CastState = { ...state, scan: null, position, paused: resume === 'pause' };
+  const filmId = state.filmId;
+  return {
+    state: next,
+    effects: [
+      { type: 'SCAN_SEEK', id, position, resume },
+      ...(filmId === null ? [] : ifTracked(next, { type: 'SERVER_REPORT', filmId, position, duration: durationOrNull(next.duration) })),
+    ],
+  };
+}
+
+/** Arrêt par le visiteur (cycle des touches, lecture/pause, page cachée) : la lecture reprend là où le défilement est arrivé. */
+function stopScan(state: CastState): Step {
+  return state.scan === null ? unchanged(state) : endScan(state, state.scan.id, state.position, 'play');
+}
+
+function onScan(state: CastState, direction: 1 | -1, at: number): Step {
+  if (state.phase !== 'remote' || state.filmId === null) return unchanged(state);
+  const next = nextScan(state.scan, direction);
+  if (next === null) return stopScan(state);
+  // Chaque vitesse ou sens neuf a son id : l'accusé du saut précédent, encore en route, est alors périmé.
+  const id = state.scanSeq + 1;
+  return {
+    state: { ...state, scan: { id, ...next, lastAt: at }, scanSeq: id, paused: true },
+    effects: [{ type: 'SCAN_SEEK', id, position: state.position, resume: 'pause' }],
+  };
+}
+
+function onScanStepDone(state: CastState, id: number, at: number): Step {
+  const scan = state.scan;
+  if (state.phase !== 'remote' || scan === null || scan.id !== id) return unchanged(state);   // accusé périmé
+  const target = state.position + scan.direction * scanStepSeconds(scan.speed, at - scan.lastAt);
+  if (scan.direction === -1 && target <= 0) return endScan(state, id, 0, 'pause');
+  const limit = scanLimit(state);
+  if (scan.direction === 1 && limit !== null && target >= limit) return endScan(state, id, limit, 'play');
+  return {
+    state: { ...state, position: target, scan: { ...scan, lastAt: at } },
+    effects: [{ type: 'SCAN_SEEK', id, position: target, resume: 'pause' }],
+  };
+}
+
+/** Un saut a échoué : on ne devine pas où en est la télé, on la lui redemande. Un échec d'un ancien saut est périmé. */
+function onScanStepFailed(state: CastState, id: number): Step {
+  if (state.phase !== 'remote' || state.scan === null || state.scan.id !== id) return unchanged(state);
+  return { state: { ...state, scan: null }, effects: [{ type: 'REQUEST_STATUS' }] };
 }
 
 // ---------------------------------------------------------------------------------------------------------

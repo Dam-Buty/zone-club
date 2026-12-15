@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CAST_CHOOSING_TEXT, CAST_UNAVAILABLE_TEXT, NO_VOLUME_GESTURE, castBackLabel, castChipLabel, castChipLook, castDeviceLabel,
-  castNoticeView, castOtherFilmText, castWaitingParts, continueHereLabel, formatCastTime, volumeDragged, volumeSettle,
+  castNoticeView, castOtherFilmText, castScanLabel, castWaitingParts, continueHereLabel, formatCastTime, volumeDragged, volumeSettle,
   volumeShown,
 } from '../../src/cast/cast-labels.ts';
 import { castOwnsFilm, initialCastState } from '../../src/cast/cast-machine.ts';
@@ -203,4 +203,12 @@ test('CAST LIBELLÉS: une version qui ne se lance pas dit laquelle, et que le fi
   // Les autres messages ne changent pas, avec ou sans détail.
   assert.equal(castNoticeView('load_failed', 'Salon').text, "Le film n'a pas pu démarrer sur Salon");
   assert.equal(castNoticeView('load_failed', 'Salon', { failed: 'VO', kept: 'VF' }).retry, true);
+});
+
+test('CAST LIBELLÉS: le défilement se lit FF ou REW suivi de sa vitesse, rien sans défilement', () => {
+  assert.equal(castScanLabel({ direction: 1, speed: 2 }), 'FF x2');
+  assert.equal(castScanLabel({ direction: 1, speed: 4 }), 'FF x4');
+  assert.equal(castScanLabel({ direction: -1, speed: 2 }), 'REW x2');
+  assert.equal(castScanLabel({ direction: -1, speed: 4 }), 'REW x4');
+  assert.equal(castScanLabel(null), null);
 });

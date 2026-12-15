@@ -178,11 +178,11 @@ export function loadRequestData(filmId: number, media: CastMediaRequest, tracked
 }
 
 /**
- * Statut d'une séance média → événement. `volume` vient du récepteur (le volume est celui de la TV, pas du
+ * Statut d'une séance média → événement. `volume` et `muted` viennent du récepteur (le volume est celui de la TV, pas du
  * média). En fin de film le SDK remet sa durée à zéro au même instant (D4) : il faut donc lire l'objet média
  * lui-même, dont la durée reste lisible, et une durée absente vaut 0 (« inconnue » pour la machine).
  */
-export function mediaStatusEvent(media: CastMediaLike | null, volume: number): CastEvent {
+export function mediaStatusEvent(media: CastMediaLike | null, volume: number, muted = false): CastEvent {
   if (!media) return { type: 'NO_MEDIA' };
   const custom = media.media?.customData;
   const playerState = playerStateOf(media.playerState);
@@ -194,6 +194,7 @@ export function mediaStatusEvent(media: CastMediaLike | null, volume: number): C
     position: finiteOrZero(typeof media.getEstimatedTime === 'function' ? media.getEstimatedTime() : media.currentTime),
     duration: finiteOrZero(media.media?.duration),
     volume: Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1,
+    muted,
     preview: isRecord(custom) && custom.preview === true,
   };
 }

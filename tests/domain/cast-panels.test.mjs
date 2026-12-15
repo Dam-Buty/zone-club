@@ -30,14 +30,14 @@ test('CAST PANNEAUX: la liaison perdue a ses trois issues, la télécommande son
   const src = read(PANELS);
   assert.ok(src.includes('La télé ne répond plus'), 'le titre de la liaison perdue');
   for (const label of ['Réessayer', 'Fermer', 'Annuler']) assert.ok(src.includes(label), `le bouton « ${label} »`);
-  for (const action of ['castRetry', 'castToPhone', 'castCancel', 'castStop', 'castToggle', 'castSeekBy', 'castVolume']) {
+  for (const action of ['castRetry', 'castToPhone', 'castCancel', 'castStop', 'castToggle', 'castVolume']) {
     assert.ok(src.includes(action), `${action} est demandé au magasin`);
   }
   // Un seul appui à la fois : le bouton dit qu'il attend, et son gestionnaire ne fait rien.
-  assert.ok((src.match(/aria-busy=\{/g) ?? []).length >= 5, 'aria-busy sur les trois boutons de transport, le curseur et « Réessayer »');
+  assert.ok((src.match(/aria-busy=\{/g) ?? []).length >= 3, 'aria-busy sur le bouton de transport, le curseur et « Réessayer »');
   // La garde des boutons de transport. Le curseur, lui, ne perd jamais un geste (voir le test du volume).
   assert.ok(/if \(busy\) return/.test(src), 'un appui pendant l\'attente est ignoré');
-  assert.ok(/onClick=\{press\(\(\) => castSeekBy\(-15\)\)\}/.test(src) && /onClick=\{press\(\(\) => castSeekBy\(15\)\)\}/.test(src) && /onClick=\{press\(castToggle\)\}/.test(src), 'les trois boutons de transport passent par la garde');
+  assert.ok(/onClick=\{press\(castToggle\)\}/.test(src), 'le bouton de transport passe par la garde');
 });
 
 test('CAST PANNEAUX: le bouton central montre ce qu\'il fera, la télé dit si elle est en pause', () => {

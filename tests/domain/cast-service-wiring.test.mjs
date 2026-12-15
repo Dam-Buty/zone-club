@@ -45,9 +45,12 @@ test('CAST SERVICE: le sélecteur s\'ouvre dans la pile de l\'appui', () => {
 // La machine n'importe aucune valeur. Le fil, une seule depuis la tâche 8 des versions (deuxième relecture) : la règle de
 // reprise de l'appareil (swapResumeTime), pour que « Sur ma télé » parte de la même seconde que le téléphone — un module
 // pur qui n'importe rien lui-même, avec son extension : le fil se charge toujours seul, dans Node comme dans le service.
-test('CAST SERVICE: la machine n\'importe aucune valeur ; le fil, seulement la règle de reprise (pure, sans import)', () => {
+test('CAST SERVICE: la machine n\'importe que les calculs du défilement ; le fil, seulement la règle de reprise (pure, sans import)', () => {
   const machine = readText(path.join(ROOT, 'src/cast/cast-machine.ts'));
-  assert.ok(!/^\s*import\s+(?!type\s)/m.test(machine), 'cast-machine.ts : seul « import type » est permis');
+  // Depuis le défilement (tâche 3 de la télécommande) : le cycle des touches et la longueur d'un saut, un module pur sans import.
+  const machineValueImports = (machine.match(/^\s*import\s+(?!type\s).*$/gm) ?? []).map((line) => line.trim());
+  assert.deepEqual(machineValueImports, ["import { CAST_SCAN_END_MARGIN_S, nextScan, scanStepSeconds } from './cast-scan.ts';"], 'cast-machine.ts : les calculs du défilement, et rien d\'autre');
+  assert.ok(!/^\s*import\s/m.test(readText(path.join(ROOT, 'src/cast/cast-scan.ts'))), 'cast-scan.ts n\'importe rien');
   const wire = readText(path.join(ROOT, 'src/cast/cast-wire.ts'));
   const valueImports = (wire.match(/^\s*import\s+(?!type\s).*$/gm) ?? []).map((line) => line.trim());
   assert.deepEqual(valueImports, ["import { swapResumeTime } from '../utils/video-swap.ts';"], 'cast-wire.ts : la règle de reprise, et rien d\'autre');

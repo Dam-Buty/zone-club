@@ -36,7 +36,6 @@ export interface CastSlice {
    */
   castFilm: (filmId: number, opts?: { version?: VersionChoice; startAt?: number }) => void
   castToggle: () => void
-  castSeekBy: (seconds: number) => void
   castVolume: (level: number) => void
   /** « Arrêter » : la TV s'arrête, la séance se termine. */
   castStop: () => void
@@ -189,7 +188,6 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
     },
 
     castToggle: () => ask({ type: 'COMMAND', command: { kind: 'toggle' } }),
-    castSeekBy: (seconds) => ask({ type: 'COMMAND', command: { kind: 'seekBy', seconds } }),
     castVolume: (level) => ask({ type: 'COMMAND', command: { kind: 'volume', level } }),
     castStop: () => ask({ type: 'USER_STOP' }),
     castToPhone: () => ask({ type: 'USER_TO_PHONE' }),

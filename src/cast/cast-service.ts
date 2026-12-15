@@ -288,6 +288,8 @@ function runEffect(effect: CastEffect): void {
     case 'OPEN_PICKER': openPicker(); return;
     case 'LOAD_MEDIA': loadMedia(effect.filmId, effect.media); return;
     case 'REQUEST_STATUS': requestStatus(); return;
+    // Bouchon de la tâche 3 : la tâche 4 exécute le saut du défilement ; ici il échoue aussitôt.
+    case 'SCAN_SEEK': sendCast({ type: 'SCAN_STEP_FAILED', id: effect.id }); return;
     case 'SEND_COMMAND': sendCommand(effect.command, effect.position, effect.paused); return;
     case 'STOP_AND_END_SESSION': stopAndEndSession(); return;
     case 'START_TIMER': startPhaseTimer(effect.timer, effect.ms); return;

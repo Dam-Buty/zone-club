@@ -3,6 +3,7 @@
 //
 // Imports de type uniquement : Node charge ce module sans transformation dans les tests.
 import type { CastNotice, CastPhase } from './cast-machine';
+import type { CastScan } from './cast-scan';
 
 /**
  * Ce que dit un texte qui nomme la télé quand son nom est inconnu : juste après un rechargement de page, `deviceName`
@@ -170,4 +171,10 @@ export function volumeSettle(
   if (!held.released || now.busy) return { gesture: held, send: null, clear: false };
   if (Math.abs(level - now.tvVolume) < SAME_VOLUME) return { gesture: NO_VOLUME_GESTURE, send: null, clear: true };
   return { gesture: NO_VOLUME_GESTURE, send: level, clear: false };
+}
+
+/** Ce qu'affiche l'écran de la télécommande pendant un défilement (« FF x2 », « REW x4 »), ou rien quand il n'y en a pas. */
+export function castScanLabel(scan: Pick<CastScan, 'direction' | 'speed'> | null): string | null {
+  if (scan === null) return null;
+  return `${scan.direction === 1 ? 'FF' : 'REW'} x${scan.speed}`;
 }

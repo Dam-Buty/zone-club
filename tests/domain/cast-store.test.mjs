@@ -136,7 +136,7 @@ test('CAST STORE: initCast d\'abord, une seule fois, avant tout sendCast', () =>
   assert.ok(start.indexOf('initCast(') < start.indexOf('subscribeCast('), 'initCast précède l\'abonnement');
   // Une seule inscription au magasin et au service pour toute la page, quel que soit le nombre d'appels.
   assert.ok(/if\s*\(\s*started\s*\)\s*return/.test(start), 'startCast est idempotent');
-  for (const action of ['castToggle', 'castSeekBy', 'castVolume', 'castStop', 'castToPhone', 'castRetry', 'castCancel', 'castSubtitle']) {
+  for (const action of ['castToggle', 'castVolume', 'castStop', 'castToPhone', 'castRetry', 'castCancel', 'castSubtitle']) {
     assert.ok(slice.includes(`${action}:`), `la tranche expose ${action}`);
   }
   assert.ok(slice.includes('takeCastResume:') && slice.includes('castDismiss:'), 'la tranche expose takeCastResume et castDismiss');
