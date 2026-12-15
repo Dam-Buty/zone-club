@@ -11,13 +11,19 @@ import {
   lampsOn, lcdLines, lcdMessage, lcdScroll,
 } from './remote-logic';
 import type { HereVariant, RemoteKey, RemoteRect } from './remote-logic';
+import { RemoteCanvas, dayLayerUrls } from './RemoteCanvas';
 import { useRemoteKeys } from './useRemoteKeys';
+import type { RemoteKeyHandlers } from './useRemoteKeys';
+import { askTiltPermission } from './useTiltLight';
 import styles from './RetroRemote.module.css';
 
-// La télécommande du Cast, photographiée (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 4 à 9.1),
-// en lumière fixe : l'image « fixe » relevée rendue dans Blender (tools/telecommande/), une zone d'appui invisible sur
-// chaque touche, la même touche reprise dans l'image « enfoncée » quand elle s'enfonce, et, dessinés par la page,
-// l'afficheur, les voyants et la diode. Le relief selon l'inclinaison et la nuit viennent ensuite (tâches 12 et 13).
+// La télécommande du Cast, photographiée (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 4 à 9.1).
+// Dessous, le rendu DOM en lumière fixe : l'image « fixe » relevée rendue dans Blender (tools/telecommande/), la
+// variante de TÉLÉPHONE, et la même touche reprise dans l'image « enfoncée » quand elle s'enfonce. Par-dessus, le
+// canevas du jour (RemoteCanvas.tsx, § 8 bis) mélange les couches de lumière selon l'inclinaison du téléphone et peint
+// lui-même la touche enfoncée ; sans WebGL ou à la perte du contexte, il se cache et le rendu DOM reprend. Au-dessus de
+// tout, dessinés par la page : l'afficheur, les voyants, la diode, et une zone d'appui invisible sur chaque touche. La
+// nuit vient ensuite (tâche 13).
 //
 // Aucune position n'est inventée ici : toutes viennent de public/telecommande/suivi.json, en pixels de l'image. La
 // plaque garde ces pixels et une seule transformation la met à l'échelle de l'écran (`fitRemote`) ; les zones d'appui
@@ -47,6 +53,25 @@ function pressedStyle(key: RemoteKey, phonePressed: string): CSSProperties {
 }
 
 const LAMP_KEYS: readonly RemoteKey[] = REMOTE_LAMPS;
+
+/**
+ * Les gestes d'une touche, plus la demande d'inclinaison (`requestPermission`, si le navigateur en a une) : l'appui est
+ * le geste qu'elle exige. Au relâchement du doigt et au clic (les deux portent l'activation de l'utilisateur ; l'appui
+ * d'un doigt, non), toujours après l'action de la touche et sans l'attendre.
+ */
+function withTiltRequest(h: RemoteKeyHandlers): RemoteKeyHandlers {
+  return {
+    ...h,
+    onPointerUp: () => {
+      h.onPointerUp();
+      askTiltPermission();
+    },
+    onClick: (e) => {
+      h.onClick(e);
+      askTiltPermission();
+    },
+  };
+}
 
 /** La taille de la boîte de la télécommande (largeur de l'écran × 100dvh), suivie quand l'écran change. */
 function useBoxSize(ref: RefObject<HTMLDivElement | null>): { w: number; h: number } | null {
@@ -184,6 +209,9 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
             />
           ))}
 
+          {/* La lumière du jour selon l'inclinaison, et la touche enfoncée dans cette lumière : couvre ce qui précède. */}
+          <RemoteCanvas here={here} pressed={keys.pressed} />
+
           {/* Le voyant descend avec sa touche (`dyEnfonce`), dans le même temps qu'elle. */}
           {REMOTE_LAMPS.map((lamp) => (
             <span
@@ -234,7 +262,7 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
               className={styles.key}
               style={placed(hitZone(suivi.touches[key], minHit, bounds))}
               aria-pressed={LAMP_KEYS.includes(key) ? lamps.has(key as (typeof REMOTE_LAMPS)[number]) : undefined}
-              {...keys.handlers(key)}
+              {...withTiltRequest(keys.handlers(key))}
             />
           ))}
         </div>
@@ -254,7 +282,9 @@ const preloaded: HTMLImageElement[] = [];
 
 /**
  * Charge et décode d'avance l'image fixe (relevée, enfoncée), la variante de TÉLÉPHONE de cet appareil et la police de
- * l'afficheur : la télécommande apparaît d'un coup, texte compris, quand la télé prend le film. Idempotent.
+ * l'afficheur : la télécommande apparaît d'un coup, texte compris, quand la télé prend le film. Les couches du jour
+ * sont seulement demandées (cache HTTP) : le canevas les décode à son montage, et l'image fixe tient la place d'ici là.
+ * Idempotent.
  */
 export function preloadRetroRemote(): void {
   if (typeof window === 'undefined' || preloaded.length > 0) return;
@@ -266,7 +296,8 @@ export function preloadRetroRemote(): void {
   } catch {
     // Navigateur sans FontFaceSet : la police se chargera à l'affichage.
   }
-  const variant = suivi.images.telephone[hereVariant(readHereLabel())].fixe;
+  const here = hereVariant(readHereLabel());
+  const variant = suivi.images.telephone[here].fixe;
   for (const src of [suivi.images.fixe.releve, suivi.images.fixe.enfonce, variant.releve, variant.enfonce]) {
     const img = new Image();
     img.decoding = 'async';
@@ -275,6 +306,12 @@ export function preloadRetroRemote(): void {
       // Une image qui ne se décode pas d'avance se chargera au montage : rien n'est perdu.
     });
     preloaded.push(img);
+  }
+  const layers = dayLayerUrls(here);
+  for (const src of [...layers.full.releve, ...layers.full.enfonce, ...layers.phone.releve, ...layers.phone.enfonce]) {
+    void fetch(src).then((r) => r.blob()).catch(() => {
+      // Une couche qui n'arrive pas d'avance sera demandée par le canevas ; sans elle, l'image fixe reste.
+    });
   }
 }
 

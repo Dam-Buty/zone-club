@@ -75,6 +75,19 @@
   transition: opacity var(--remote-travel) linear;
 }
 
+/* Le canevas du jour (RemoteCanvas.tsx) : les couches de lumière mélangées selon l'inclinaison, à la taille de
+   l'image, par-dessus la photo fixe et les touches DOM. Caché tant qu'il n'a rien dessiné, et à la perte du contexte :
+   le rendu DOM dessous reprend. */
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  visibility: hidden;
+}
+
 /* Les petits voyants verts : éteints, c'est la photo qui les montre ; allumés, la page les fait luire. */
 .lamp {
   position: absolute;
@@ -241,6 +254,16 @@
 @keyframes lcdOnce {
   from { transform: translateX(0); }
   to { transform: translateX(var(--lcd-shift)); }
+}
+
+/* « Moins de mouvement » : le titre ne défile plus en boucle et la confirmation ne clignote plus (WCAG 2.2.2, rien qui
+   bouge ou clignote plus de 5 s sans moyen de l'arrêter). Le message long défile toujours une fois : sans cela, sa fin
+   resterait illisible. La lumière, elle, reste à la pose de repos (useTiltLight). */
+@media (prefers-reduced-motion: reduce) {
+  .lcdLoop,
+  .lcdBlink {
+    animation: none;
+  }
 }
 
 /* Les zones d'appui : invisibles, posées sur les touches de la photo. */

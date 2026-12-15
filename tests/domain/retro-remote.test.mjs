@@ -261,9 +261,10 @@ test('TÉLÉCOMMANDE PHOTO: toutes les positions viennent du fichier de suivi', 
     assert.ok(!/\b(left|top|width|height|right|bottom)\s*:\s*-?\d/.test(text), `${rel} : aucune position numérique en dur`);
   }
   assert.ok(!/(^|[\s;{])(left|top|width|height)\s*:\s*-?\d+(\.\d+)?px/m.test(read(CSS)), 'la feuille ne place rien en pixels');
-  // Lumière fixe : seule la paire « fixe » (le jour selon l'inclinaison et la nuit viennent après).
+  // Le rendu DOM : la paire « fixe » ; les couches du jour sont lues par RemoteCanvas.tsx (tâche 12, voir
+  // remote-light.test.mjs), la nuit vient après (tâche 13).
   assert.ok(src.includes('images.fixe'), 'image fixe');
-  assert.ok(!/images\.(jour|nuit)\b/.test(src), 'ni les couches du jour ni la nuit à ce stade');
+  assert.ok(!/images\.(jour|nuit)\b/.test(src), 'ni les couches du jour (RemoteCanvas.tsx) ni la nuit dans le rendu DOM');
   assert.ok(src.includes('varianteTelephone') && src.includes('images.telephone'), 'la variante de TÉLÉPHONE est posée sur son rectangle');
   assert.ok(src.includes('repeint'), 'la touche enfoncée reprend son rectangle « repeint »');
   assert.ok(src.includes('dyEnfonce'), 'le voyant descend avec sa touche');
