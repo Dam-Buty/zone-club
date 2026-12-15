@@ -1184,3 +1184,14 @@ test('CAST MACHINE: swap est null hors de loading, sur tous les chemins existant
     }
   }
 });
+test('CAST MACHINE: un second changement réussi après un repli efface le message du premier', () => {
+  const afterFallback = runFrom(reach('remote'), [toVo, { type: 'LOAD_FAILED' }, playing()]).state;
+  assert.equal(afterFallback.phase, 'remote'); assert.equal(afterFallback.notice.code, 'version_failed');
+  const again = step(afterFallback, toVo);
+  assert.equal(again.state.notice, null, 'le message part dès que le nouveau changement commence');
+  const done = step(again.state, playing({ position: 130 })).state;
+  assert.equal(done.phase, 'remote'); assert.equal(done.notice, null);
+  // Un message d'un autre film n'est pas celui-ci : il reste.
+  const other = { ...afterFallback, notice: { code: 'tv_error', filmId: 8, deviceName: 'Salon' } };
+  assert.equal(step(other, toVo).state.notice.filmId, 8);
+});

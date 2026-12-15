@@ -395,7 +395,12 @@ function onRequest(state: CastState, e: Extract<CastEvent, { type: 'REQUEST_CAST
 function onRequestVersion(state: CastState, e: Extract<CastEvent, { type: 'REQUEST_VERSION' }>): Step {
   if (state.phase !== 'remote' || e.filmId !== state.filmId || state.busy) return unchanged(state);
   return {
-    state: { ...state, phase: 'loading', media: e.media, swap: { fallback: e.fallback, labels: e.labels }, stopping: false },
+    // Un message ancien de ce film (repli d'un changement précédent, erreur de la télé) n'est plus vrai : seul le repli de
+    // CE changement, s'il a lieu, en posera un.
+    state: {
+      ...state, phase: 'loading', media: e.media, swap: { fallback: e.fallback, labels: e.labels }, stopping: false,
+      notice: state.notice?.filmId === e.filmId ? null : state.notice,
+    },
     effects: load(e.filmId, e.media),
   };
 }
