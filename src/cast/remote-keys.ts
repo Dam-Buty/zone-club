@@ -95,12 +95,39 @@ export function subtitleSwitchVerdict(i: { ok: boolean; asked: VersionChoice; ch
 
 /**
  * Que fait un appui de version selon ce que tient la télé ? `send` : elle joue CE film et accepte (phase `remote`, rien en
- * vol) ; `retain` : elle n'a pas ce film (ou rien), seul le choix du film est retenu ; `ignore` : elle tient ce film mais
- * ne peut pas répondre (chargement, sélecteur, connexion, liaison perdue, commande en vol) — retenir le choix le
+ * vol) ; `retain` : elle n'a pas ce film (ou rien), ou elle l'a arrêté par STOP (`halted`, phase `remote` : rien ne se
+ * charge, PLAY rechargera la version retenue) — seul le choix du film est retenu ; `ignore` : elle tient ce film mais ne
+ * peut pas répondre (chargement, sélecteur, connexion, liaison perdue, commande en vol) — retenir le choix le
  * désynchroniserait de ce qui jouera, comme la machine ignore la demande.
  */
-export function versionPressGate(i: { phase: string; serviceFilmId: number | null; filmId: number; busy: boolean }): 'send' | 'retain' | 'ignore' {
+export function versionPressGate(i: { phase: string; serviceFilmId: number | null; filmId: number; busy: boolean; halted: boolean }): 'send' | 'retain' | 'ignore' {
   const holdsFilm = i.serviceFilmId === i.filmId && i.phase !== 'idle' && i.phase !== 'ended';
   if (!holdsFilm) return 'retain';
+  if (i.phase === 'remote' && i.halted) return 'retain';
   return i.phase === 'remote' && !i.busy ? 'send' : 'ignore';
+}
+
+/**
+ * PLAY après STOP : le film arrêté, rechargé sur la télé dans la version retenue (VF / VO / ST choisis à l'arrêt compris),
+ * à la position gardée (`position` : celle de la machine, 0 après ⏮ REW), avec la taille des sous-titres retenue. Null :
+ * rien à recharger — la télé n'est pas à l'arrêt (`halted`, phase `remote`), attend l'accusé de l'arrêt (`busy`), ou il
+ * n'y a ni version ni source lisible. `label` : la version, pour l'afficheur (« CHARGEMENT DE LA VO… »).
+ */
+export function planReload(i: {
+  phase: string;
+  halted: boolean;
+  busy: boolean;
+  rental: CastRentalLike | null | undefined;
+  title: string | null | undefined;
+  position: number;
+  version: VersionChoice | null;
+  subtitles: CastMediaRequest['subtitles'];
+  scale: number;
+}): { media: CastMediaRequest; label: string } | null {
+  const { version } = i;
+  if (i.phase !== 'remote' || !i.halted || i.busy || version === null) return null;
+  const media = castMediaRequest({
+    rental: i.rental, audio: version.audio, title: i.title, startAt: i.position, subtitles: i.subtitles, subtitle: version.subtitle, subtitleScale: i.scale,
+  });
+  return media === null ? null : { media, label: versionLcd(version) };
 }

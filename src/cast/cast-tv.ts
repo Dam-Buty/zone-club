@@ -143,6 +143,22 @@ export function seekTv(t: TvTarget, position: number, resume: 'pause' | 'play', 
   }
 }
 
+/**
+ * STOP de la télécommande : le média s'arrête sur la télé, qui revient à son accueil ; la séance Cast reste ouverte
+ * (`chrome.cast.media.Media.stop`, avec un `StopRequest` sans paramètre). Accusé → `ack.done` ; refus, exception ou pas
+ * de média → `ack.failed`.
+ */
+export function stopTv(t: TvTarget, ack: TvAck): void {
+  const current = t.media;
+  const chromeCast = t.chromeCast;
+  if (!current || !chromeCast) return ack.failed();
+  try {
+    current.stop(new chromeCast.media.StopRequest(), ack.done, ack.failed);
+  } catch {
+    ack.failed();
+  }
+}
+
 /** Le son est-il coupé sur la télé ? Faux quand le SDK ne sait pas (null, absent ou qui lève). */
 export function sessionMuted(session: CafCastSession | null): boolean {
   try {

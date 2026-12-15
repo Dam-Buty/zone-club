@@ -43,7 +43,7 @@ import type {
 } from './cast-sdk.ts';
 import {
   askRejoin, buildLoadRequest, deviceNameOf, editTvTracks, keepLoop, mediaStateOf, mediaStatusList, seekTv, sendTvCommand,
-  sessionMuted, statusEntry, timedAck, trace,
+  sessionMuted, statusEntry, stopTv, timedAck, trace,
 } from './cast-tv.ts';
 import type { TvTarget } from './cast-tv.ts';
 
@@ -306,6 +306,7 @@ function runEffect(effect: CastEffect): void {
     case 'SCAN_SEEK': scanSeek(effect); return;
     case 'SEND_COMMAND': sendCommand(effect.command, effect.position, effect.paused); return;
     case 'STOP_AND_END_SESSION': stopAndEndSession(); return;
+    case 'STOP_MEDIA': stopMedia(); return;
     case 'START_TIMER': startPhaseTimer(effect.timer, effect.ms); return;
     case 'CLEAR_TIMER': clearPhaseTimer(effect.timer); return;
     case 'SERVER_OPEN': case 'SERVER_REPORT': case 'SERVER_CLOSE': toServer(effect); return;
@@ -788,6 +789,23 @@ function sendScanSeek({ id, position, resume }: Extract<CastEffect, { type: 'SCA
   // `at` : l'horloge d'ICI, à l'accusé (la machine ne lit jamais la sienne).
   const ack = timedAck(CAST_ACK_TIMEOUT_MS, (ok) => sendCast(ok ? { type: 'SCAN_STEP_DONE', id, at: Date.now() } : { type: 'SCAN_STEP_FAILED', id }));
   seekTv(tvTarget(), position, resume, ack);
+}
+
+/**
+ * STOP_MEDIA (STOP de la télécommande) : le média s'arrête, la séance Cast reste ouverte. Un saut de défilement en attente
+ * ne part plus. Accusé → HALT_DONE, et l'objet média arrêté n'est plus jamais repris (lookForMedia, adoptSessionMedia) ;
+ * refus, exception ou silence au-delà de CAST_ACK_TIMEOUT_MS → HALT_FAILED.
+ */
+function stopMedia(): void {
+  pendingScan = null;
+  const stopped = media;
+  stopTv(tvTarget(), timedAck(CAST_ACK_TIMEOUT_MS, (ok) => {
+    if (ok && stopped) {
+      deadMedia.add(stopped);
+      if (media === stopped) media = null;
+    }
+    sendCast({ type: ok ? 'HALT_DONE' : 'HALT_FAILED' });
+  }));
 }
 
 /**

@@ -108,6 +108,28 @@ test('TÉLÉCOMMANDE PHOTO: pendant un changement de version (§ 6.5)', () => {
   assert.deepEqual(act('vol-plus', { swapping: true, muted: true }), { kind: 'blink' });
 });
 
+// Tâche 13b : STOP en arrêt de magnétoscope (spec § 5, ligne ■ STOP, réécrite le 15/12).
+test('TÉLÉCOMMANDE PHOTO: à l\'arrêt (STOP), PLAY recharge, REW ramène au début, le reste ne charge jamais rien', () => {
+  const halted = { halted: true };
+  assert.deepEqual(act('stop'), { kind: 'stop' }, 'en lecture, STOP arrête');
+  assert.deepEqual(act('stop', halted), { kind: 'none' }, 'déjà arrêtée : rien de plus');
+  assert.deepEqual(act('play', halted), { kind: 'replay' }, 'PLAY relance le film à la position gardée');
+  assert.deepEqual(act('rew', halted), { kind: 'restart' }, '⏮ REW ramène la position gardée à 0:00:00');
+  // VF / VO / ST changent le choix retenu (castVersion le retient sans charger) ; TAILLE ST est retenue pour le chargement.
+  assert.deepEqual(act('vo', halted), { kind: 'version', version: VOSTFR });
+  assert.deepEqual(act('st-fr', halted), { kind: 'version', version: parseVersionChoice('vf', 'fr') });
+  assert.deepEqual(act('taille-st', halted), { kind: 'subtitle-size', size: 'grand', text: 'ST GRAND' });
+  // BACK, FF, MUTE, VOL : rien à commander sur une télé à l'accueil — la diode clignote, jamais un chargement.
+  for (const key of ['back', 'ff', 'mute', 'vol-plus', 'vol-moins']) assert.deepEqual(act(key, halted), { kind: 'blink' }, key);
+  assert.deepEqual(act('vol-plus', { halted: true, muted: true }), { kind: 'blink' });
+  // TV, LIGHT : comme toujours.
+  assert.deepEqual(act('tv', halted), { kind: 'message', text: 'DÉJÀ SUR LA TV' });
+  assert.deepEqual(act('light', halted), { kind: 'light' });
+  // L'accusé de l'arrêt en route : la règle de l'attente (§ 6.4) passe d'abord.
+  assert.deepEqual(act('play', { halted: true, busy: true }), { kind: 'blink' });
+  assert.deepEqual(act('stop', { halted: true, busy: true }), { kind: 'none' });
+});
+
 test('TÉLÉCOMMANDE PHOTO: le volume par pas de 5, jamais hors de 0..100', () => {
   assert.equal(volumeStep(0.6, 1), 0.65);
   assert.equal(volumeStep(0.6, -1), 0.55);
@@ -406,4 +428,17 @@ test('TÉLÉCOMMANDE LECTEUR: un refus tardif des sous-titres fait clignoter la 
   const body = hook.slice(at, hook.indexOf('};', at));
   assert.ok(body.includes('blinkDiode();'), 'double clignotement de la diode');
   assert.ok(body.includes('showMessage(REMOTE_SUBTITLES_REFUSED_LCD, false, REMOTE_MESSAGE_MS);'), 'le message, le temps de le lire');
+});
+
+// Tâche 13b : STOP en arrêt de magnétoscope, branché dans le crochet et l'afficheur.
+test('TÉLÉCOMMANDE LECTEUR 13b: STOP arrête la télé sans fermer la séance ; PLAY à l\'arrêt recharge, ou la diode clignote', () => {
+  const hook = read(HOOK);
+  assert.ok(hook.includes("case 'stop': return l.castHalt();"), 'STOP → castHalt');
+  assert.ok(!hook.includes('castStop'), 'l\'ancien « Arrêter » (castStop → leaveTv) n\'est plus appelé par la télécommande');
+  assert.ok(hook.includes("case 'replay':") && hook.includes('if (!l.castReplay()) blinkDiode();'), 'PLAY à l\'arrêt');
+  assert.ok(/halted: l\.cast\.halted,/.test(hook), 'keyAction sait que la télé est arrêtée');
+  const src = read(COMPONENT);
+  assert.ok(/halted: cast\.halted,/.test(src), 'l\'afficheur dit « ■ STOP »');
+  // L'écran verrouillé garde l'« Arrêter » d'avant (castStop), inchangé.
+  assert.ok(read('src/components/player/CastPanels.tsx').includes("navigator.mediaSession.setActionHandler('stop', castStop);"));
 });

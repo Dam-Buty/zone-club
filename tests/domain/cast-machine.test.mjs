@@ -274,7 +274,7 @@ test('CAST MACHINE TABLE: état initial', () => {
   assert.deepEqual(initialCastState, {
     phase: 'idle', available: null, connected: false, deviceName: null, filmId: null, tracked: true,
     position: 0, duration: 0, paused: false, volume: 1, muted: false, positionKnown: false, busy: false, stopping: false, rentalAsked: false,
-    notice: null, resume: null, media: null, swap: null, scan: null, scanSeq: 0,
+    notice: null, resume: null, media: null, swap: null, halted: false, scan: null, scanSeq: 0,
   });
 });
 test('CAST MACHINE TABLE: SDK indisponible → repos depuis toutes les phases', () => {

@@ -181,6 +181,7 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
     position: keys.counter ?? cast.position,
     duration: cast.duration,
     paused: cast.paused,
+    halted: cast.halted,
     scan: cast.scan,
     version,
     volume: keys.volume,

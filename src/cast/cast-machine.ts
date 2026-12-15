@@ -69,9 +69,17 @@ export interface CastState {
    * Changement de version (VF ↔ VO) en cours sur la télé : le film reste le même, la séance serveur aussi, seul le
    * fichier chargé change. `fallback` : la demande qui remet l'ancienne version si la nouvelle ne se charge pas — un
    * seul repli, null une fois pris ; `labels` : les noms des deux versions pour le message. Null hors d'un changement ;
-   * jamais posé ailleurs qu'en `loading`.
+   * jamais posé ailleurs qu'en `loading`. PLAY après STOP prend le même chemin (REQUEST_RELOAD) : sans repli, les deux
+   * noms sont celui de la version rechargée.
    */
   swap: { fallback: CastMediaRequest | null; labels: { asked: string; kept: string } } | null;
+  /**
+   * STOP de la télécommande, en arrêt de magnétoscope (décision de Rusmir du 15/12) : la télé a arrêté le film et revient
+   * à son accueil, la séance Cast reste ouverte et la télécommande aussi (phase `remote`), `position` est la position
+   * gardée au compteur. Vrai seulement en `remote`, en `lost` (la liaison tombée à l'arrêt), ou en `loading` d'un
+   * changement de version : l'arrêt attend alors que l'autre fichier joue pour l'arrêter (voir onHalt).
+   */
+  halted: boolean;
   /**
    * Avance ou retour rapide en cours : une suite de sauts, la télé restant en pause entre deux (voir cast-scan.ts).
    * Null hors de `remote` — chaque sortie de la télécommande le remet à null. `scanSeq` : le dernier `id` donné, pour
@@ -87,6 +95,8 @@ export type CastEvent =
   | { type: 'REQUEST_CAST'; filmId: number; tracked: boolean; media: CastMediaRequest }
   // Autre version du film que la télé joue : la télé recharge `media` à la même seconde, `fallback` remet l'ancienne.
   | { type: 'REQUEST_VERSION'; filmId: number; media: CastMediaRequest; fallback: CastMediaRequest; labels: { asked: string; kept: string } }
+  // PLAY après STOP : la télé recharge le film arrêté, `media` dans la version retenue, à la position gardée ; `label` la nomme.
+  | { type: 'REQUEST_RELOAD'; filmId: number; media: CastMediaRequest; label: string }
   | { type: 'PICKER_CANCELLED' } | { type: 'PICKER_FAILED' }
   | { type: 'SESSION_STARTING'; deviceName: string | null }
   | { type: 'SESSION_STARTED'; deviceName: string | null; resumed: boolean }
@@ -111,11 +121,15 @@ export type CastEvent =
   | { type: 'TIMEOUT'; timer: 'connect' | 'load' }
   | { type: 'TICK' } | { type: 'PAGE_VISIBLE' } | { type: 'PAGE_HIDDEN' }
   | { type: 'USER_CANCEL' } | { type: 'USER_STOP' } | { type: 'USER_TO_PHONE' } | { type: 'USER_RETRY' } | { type: 'USER_DISMISS' } | { type: 'RESUME_TAKEN' }
+  // STOP de la télécommande (arrêt de magnétoscope), puis l'accusé de la télé à l'ordre d'arrêt (STOP_MEDIA).
+  | { type: 'USER_HALT' } | { type: 'HALT_DONE' } | { type: 'HALT_FAILED' }
   | { type: 'PLAYER_CLOSED'; filmId: number };
 export type CastEffect =
   | { type: 'OPEN_PICKER' } | { type: 'LOAD_MEDIA'; filmId: number; media: CastMediaRequest }
   | { type: 'REQUEST_STATUS' } | { type: 'SEND_COMMAND'; command: CastCommand; position: number; paused: boolean }
   | { type: 'STOP_AND_END_SESSION' }
+  // La télé arrête le film, la séance reste ouverte (STOP de la télécommande) ; accusé → HALT_DONE, sinon HALT_FAILED.
+  | { type: 'STOP_MEDIA' }
   // Un saut du défilement : `pause` entre deux sauts, `play` au dernier.
   | { type: 'SCAN_SEEK'; id: number; position: number; resume: 'pause' | 'play' }
   | { type: 'START_TIMER'; timer: 'connect' | 'load'; ms: number } | { type: 'CLEAR_TIMER'; timer: 'connect' | 'load' }
@@ -131,7 +145,7 @@ export const initialCastState: CastState = {
   // (`preview`). Un film mémorisé est toujours suivi : seul un film suivi est mémorisé.
   tracked: true,
   position: 0, duration: 0, paused: false, volume: 1, muted: false, positionKnown: false, busy: false, stopping: false,
-  rentalAsked: false, notice: null, resume: null, media: null, swap: null, scan: null, scanSeq: 0,
+  rentalAsked: false, notice: null, resume: null, media: null, swap: null, halted: false, scan: null, scanSeq: 0,
 };
 
 type Step = { state: CastState; effects: CastEffect[] };
@@ -145,6 +159,7 @@ export function castReduce(state: CastState, event: CastEvent): Step {
     case 'SDK_READY': return onSdkReady(state, event);
     case 'REQUEST_CAST': return onRequest(state, event);
     case 'REQUEST_VERSION': return onRequestVersion(state, event);
+    case 'REQUEST_RELOAD': return onRequestReload(state, event);
     case 'PICKER_CANCELLED': return state.phase === 'choosing' ? { state: toIdle(state), effects: [] } : unchanged(state);
     // La promesse du sélecteur rejette aussi quand la séance échoue APRÈS le choix de l'appareil.
     case 'PICKER_FAILED':
@@ -157,8 +172,10 @@ export function castReduce(state: CastState, event: CastEvent): Step {
     case 'MEDIA_STATUS': return onMediaStatus(state, event);
     case 'NO_MEDIA': return onNoMedia(state);
     case 'STATUS_FAILED': return onStatusFailed(state);
-    // Pendant un défilement, la position est celle du saut en cours : celle du téléphone ne la ramène pas en arrière.
-    case 'POSITION': return state.phase === 'remote' && state.scan === null ? { state: { ...state, position: event.position }, effects: [] } : unchanged(state);
+    // Pendant un défilement, la position est celle du saut en cours : celle du téléphone ne la ramène pas en arrière. À
+    // l'arrêt, c'est la position gardée : l'horloge d'un média arrêté ne la change pas.
+    case 'POSITION':
+      return state.phase === 'remote' && state.scan === null && !state.halted ? { state: { ...state, position: event.position }, effects: [] } : unchanged(state);
     case 'RENTAL_STATE': return onRentalState(state, event);
     case 'RENTAL_UNREAD': return onRentalUnread(state, event.filmId);
     case 'RENTAL_GONE': return onRentalGone(state, event.filmId, 'rental_over');
@@ -171,6 +188,8 @@ export function castReduce(state: CastState, event: CastEvent): Step {
     case 'USER_CANCEL': return onCancel(state);
     case 'USER_STOP': return leaveTv(state, false);
     case 'USER_TO_PHONE': return leaveTv(state, true);
+    case 'USER_HALT': return onHalt(state);
+    case 'HALT_DONE': case 'HALT_FAILED': return onHaltAck(state, event.type === 'HALT_DONE');
     case 'USER_DISMISS': return onDismiss(state);
     case 'RESUME_TAKEN': return { state: { ...state, resume: null }, effects: [] };
     case 'PLAYER_CLOSED': return onPlayerClosed(state, event.filmId);
@@ -244,7 +263,7 @@ function clearTimerOf(phase: CastPhase): CastEffect[] {
 
 /** Retour au repos : le film y est oublié (voir `CastState.filmId`), aucune commande ni relecture n'attend plus. */
 function toIdle(state: CastState, patch: Partial<CastState> = {}): CastState {
-  return { ...state, phase: 'idle', filmId: null, media: null, busy: false, rentalAsked: false, swap: null, scan: null, ...patch };
+  return { ...state, phase: 'idle', filmId: null, media: null, busy: false, rentalAsked: false, swap: null, halted: false, scan: null, ...patch };
 }
 
 function load(filmId: number, media: CastMediaRequest): CastEffect[] {
@@ -283,6 +302,16 @@ function loadFailed(state: CastState, clearTimer: boolean): Step {
   const swap = state.swap;
   if (swap === null) return failRequest(state, 'load_failed', clearTimer);
   const filmId = state.filmId;
+  // STOP pendant le changement : rien ne joue, c'est l'arrêt demandé — pas de repli, la télécommande reste à l'arrêt.
+  // La séance tombée entre-temps (SESSION_ENDED, puis LOAD_FAILED) : liaison perdue, comme en télécommande.
+  if (state.halted && filmId !== null) {
+    const timer = clearTimer ? clearTimerOf(state.phase) : [];
+    if (!state.connected) {
+      const lost = interrupted(state, filmId, 'link_lost', knownPosition(state));
+      return { state: lost.state, effects: [...timer, ...lost.effects] };
+    }
+    return { state: { ...state, phase: 'remote', media: null, swap: null, scan: null, busy: false }, effects: timer };
+  }
   if (swap.fallback !== null && filmId !== null) {
     // Le délai repart avec le repli (START_TIMER) : aucun CLEAR_TIMER entre les deux.
     return {
@@ -293,7 +322,8 @@ function loadFailed(state: CastState, clearTimer: boolean): Step {
       effects: load(filmId, swap.fallback),
     };
   }
-  // Le repli a échoué aussi : plus rien ne joue ; la séance serveur est close, la reprise locale se fait en pause.
+  // Le repli a échoué aussi (ou le rechargement de PLAY après STOP, qui n'en a pas) : plus rien ne joue ; la séance
+  // serveur est close, la reprise locale se fait en pause.
   const failed = failRequest(state, 'load_failed', clearTimer);
   if (filmId === null) return failed;
   return {
@@ -316,7 +346,7 @@ function enterRemote(state: CastState, e: MediaStatus, filmId: number, opening: 
     ...state,
     ...tvFields(state, e, filmId === state.filmId),
     // La TV joue : une relecture de la location en route n'a plus rien à conclure (A1).
-    phase: 'remote', filmId, media: null, busy: false, rentalAsked: false, swap: null, scan: null,
+    phase: 'remote', filmId, media: null, busy: false, rentalAsked: false, swap: null, halted: false, scan: null,
     tracked: ours ? state.tracked : !e.preview,
     // Un échec annoncé ou une reprise locale de CE film ne sont plus vrais : jamais le film sur les deux écrans. Sauf le
     // repli d'un changement de version : « Le film continue en … » se lit justement une fois la télécommande revenue.
@@ -409,7 +439,8 @@ function onRequest(state: CastState, e: Extract<CastEvent, { type: 'REQUEST_CAST
     case 'choosing': case 'connecting': case 'loading':
       return unchanged(state);                                  // double appui : la première demande suit son cours
     case 'remote': case 'lost':
-      return e.filmId === state.filmId ? unchanged(state) : startRequest(state, e);
+      // Le même film à l'arrêt (STOP) n'est plus sur la télé : il repart, sur la séance ouverte.
+      return e.filmId === state.filmId && !(state.phase === 'remote' && state.halted) ? unchanged(state) : startRequest(state, e);
     case 'idle': case 'ended':
       return startRequest(state, e);
   }
@@ -421,7 +452,8 @@ function onRequest(state: CastState, e: Extract<CastEvent, { type: 'REQUEST_CAST
  * est ignorée.
  */
 function onRequestVersion(state: CastState, e: Extract<CastEvent, { type: 'REQUEST_VERSION' }>): Step {
-  if (state.phase !== 'remote' || e.filmId !== state.filmId || state.busy) return unchanged(state);
+  // À l'arrêt, rien ne se charge : la tranche retient le choix, PLAY le rechargera (onRequestReload).
+  if (state.phase !== 'remote' || e.filmId !== state.filmId || state.busy || state.halted) return unchanged(state);
   return {
     // Un message ancien de ce film (repli d'un changement précédent, erreur de la télé) n'est plus vrai : seul le repli de
     // CE changement, s'il a lieu, en posera un.
@@ -429,6 +461,23 @@ function onRequestVersion(state: CastState, e: Extract<CastEvent, { type: 'REQUE
       // Le nouveau fichier part de son `startAt` : un défilement en cours n'a plus d'objet.
       ...state, phase: 'loading', media: e.media, swap: { fallback: e.fallback, labels: e.labels }, stopping: false, scan: null,
       notice: state.notice?.filmId === e.filmId ? null : state.notice,
+    },
+    effects: load(e.filmId, e.media),
+  };
+}
+
+/**
+ * PLAY après STOP : la télé recharge le film arrêté, à la position gardée, sur la séance ouverte — le chemin d'un
+ * changement de version (`swap`, la télécommande reste et dit « CHARGEMENT DE LA … »), sans repli : un échec rend la main
+ * au téléphone comme un repli raté (loadFailed). Seulement à l'arrêt accusé par la télé ; un double PLAY trouve la télé
+ * en `loading` et ne recharge rien. Le film qui rejoue rouvre la séance serveur par son rapport (enterRemote).
+ */
+function onRequestReload(state: CastState, e: Extract<CastEvent, { type: 'REQUEST_RELOAD' }>): Step {
+  if (state.phase !== 'remote' || !state.halted || state.busy || e.filmId !== state.filmId) return unchanged(state);
+  return {
+    state: {
+      ...state, phase: 'loading', halted: false, media: e.media, swap: { fallback: null, labels: { asked: e.label, kept: e.label } },
+      stopping: false, scan: null, notice: state.notice?.filmId === e.filmId ? null : state.notice,
     },
     effects: load(e.filmId, e.media),
   };
@@ -444,7 +493,7 @@ function startRequest(state: CastState, e: Extract<CastEvent, { type: 'REQUEST_C
     filmId: e.filmId, tracked: e.tracked, media: e.media,
     // Position demandée, pas encore confirmée par la TV.
     position: e.media.startAt, positionKnown: false, duration: 0, paused: false, busy: false,
-    stopping: false, rentalAsked: false, notice: null, resume: null, scan: null,
+    stopping: false, rentalAsked: false, notice: null, resume: null, halted: false, scan: null,
   };
   // Séance déjà ouverte : chargement direct. Jamais le sélecteur sur une séance existante (fenêtre native, D7).
   if (state.connected) return { state: { ...next, phase: 'loading' }, effects: [...released, ...load(e.filmId, e.media)] };
@@ -532,11 +581,19 @@ function onMediaStatus(state: CastState, e: MediaStatus): Step {
       // Seul le film demandé, en lecture, conclut le chargement : l'ancien média de la TV peut encore
       // parler (IDLE « interrompu », dernier statut de lecture) avant d'être remplacé.
       // Changement de version : la séance serveur est la même, elle n'est pas rouverte.
-      return !idle && filmId === state.filmId ? enterRemote(state, e, filmId, state.swap === null) : unchanged(state);
+      if (idle || filmId !== state.filmId) return unchanged(state);
+      return state.halted ? haltLoaded(state, e) : enterRemote(state, e, filmId, state.swap === null);
     case 'idle':
       return idle ? unchanged(state) : enterRemote(state, e, filmId, false);
     case 'remote': case 'lost':
       if (filmId !== state.filmId) return idle ? unchanged(state) : replacedOnTv(state, e, filmId);
+      // À l'arrêt (STOP), la télé à son accueil est l'arrêt demandé ici, et un statut de lecture de ce film peut dater
+      // d'avant l'ordre d'arrêt : la télécommande reste à l'arrêt. Après une liaison perdue, la télé revenue à l'accueil
+      // rend l'arrêt ; si elle joue ce film, la télécommande la suit.
+      if (state.halted) {
+        if (state.phase === 'remote') return unchanged(state);
+        return idle ? { state: { ...state, phase: 'remote' }, effects: [] } : enterRemote(state, e, filmId, false);
+      }
       if (idle) return onTvIdle(state, filmId, e.idleReason);
       if (state.phase === 'lost') return enterRemote(state, e, filmId, false);
       // Défilement : la position et la pause sont celles du saut en cours, pas celles d'un statut qui peut dater d'avant lui.
@@ -573,10 +630,13 @@ function onNoMedia(state: CastState): Step {
       // Film mémorisé et plus rien sur la TV : seul le serveur sait s'il a fini (fin estimée) ou non.
       return { state, effects: ifTracked(state, { type: 'READ_RENTAL', filmId }) };
     case 'remote':
+      // À l'arrêt, plus de média sur la télé : c'est l'arrêt demandé (STOP).
+      if (state.halted) return unchanged(state);
       // Le SDK a remis durée et position à zéro sans dire FINISHED : on juge sur les dernières connues (D4).
       return nearEnd(state) ? finish(state, filmId) : noMediaLeft(state, filmId);
     case 'lost':
-      return noMediaLeft(state, filmId);
+      // La liaison revient, la télé est à l'accueil comme on l'a laissée : la télécommande revient à l'arrêt.
+      return state.halted ? { state: { ...state, phase: 'remote' }, effects: [] } : noMediaLeft(state, filmId);
     case 'choosing': case 'connecting': case 'loading': case 'ended':
       return unchanged(state);
   }
@@ -674,6 +734,9 @@ function onCommand(state: CastState, e: CommandEvent): Step {
   if (state.phase !== 'remote') return unchanged(state);
   switch (e.type) {
     case 'COMMAND':
+      // À l'arrêt, la télé n'a pas de film : ⏮ REW ramène la position gardée au début (PLAY repartira de là, sans rien
+      // charger d'ici là) ; le reste n'a rien à commander.
+      if (state.halted) return e.command.kind === 'restart' ? { state: { ...state, position: 0, positionKnown: true }, effects: [] } : unchanged(state);
       // Pendant un défilement, lecture/pause est l'arrêt du défilement, même si une commande est en vol.
       if (state.scan !== null && e.command.kind === 'toggle') return stopScan(state);
       // Une commande à la fois : tant que la TV n'a pas accusé réception, les appuis sont ignorés.
@@ -699,12 +762,14 @@ function onWatch(state: CastState, e: WatchEvent): Step {
     return e.type === 'PAGE_HIDDEN' ? unchanged(state) : { state, effects: [{ type: 'REQUEST_STATUS' }] };
   }
   if (state.phase !== 'remote') return unchanged(state);
-  const report: CastEffect = { type: 'SERVER_REPORT', filmId, position: state.position, duration: durationOrNull(state.duration) };
+  // À l'arrêt, la séance serveur est close (onHalt) : un rapport la rouvrirait, et le vérificateur noterait la location
+  // vue à l'heure de fin estimée. La liaison, elle, reste surveillée.
+  const reports = state.halted ? [] : ifTracked(state, { type: 'SERVER_REPORT', filmId, position: state.position, duration: durationOrNull(state.duration) });
   switch (e.type) {
     // Pendant un défilement, la position n'est pas encore celle de la télé : rien n'est rapporté avant la fin.
-    case 'TICK': return { state, effects: [{ type: 'REQUEST_STATUS' }, ...(state.scan === null ? ifTracked(state, report) : [])] };
+    case 'TICK': return { state, effects: [{ type: 'REQUEST_STATUS' }, ...(state.scan === null ? reports : [])] };
     // Chrome gèle la page 60 s après son passage en arrière-plan : la position part avant.
-    case 'PAGE_HIDDEN': return state.scan !== null ? stopScan(state) : { state, effects: ifTracked(state, report) };
+    case 'PAGE_HIDDEN': return state.scan !== null ? stopScan(state) : { state, effects: reports };
     case 'PAGE_VISIBLE': return { state, effects: [{ type: 'REQUEST_STATUS' }] };
     case 'USER_RETRY': return unchanged(state);
   }
@@ -739,7 +804,7 @@ function stopScan(state: CastState): Step {
 }
 
 function onScan(state: CastState, direction: 1 | -1, at: number): Step {
-  if (state.phase !== 'remote' || state.filmId === null) return unchanged(state);
+  if (state.phase !== 'remote' || state.filmId === null || state.halted) return unchanged(state);
   const next = nextScan(state.scan, direction);
   if (next === null) return stopScan(state);
   // Déjà à la butée (10 s de la fin, ou vidéo de 10 s ou moins) : l'avance rapide n'a rien à faire, jamais un saut en arrière.
@@ -808,14 +873,78 @@ function leaveTv(state: CastState, play: boolean): Step {
   const swapping = state.phase === 'loading' && state.swap !== null;
   if (filmId === null || (state.phase !== 'remote' && state.phase !== 'lost' && !swapping)) return unchanged(state);
   const position = knownPosition(state);
+  // À l'arrêt (STOP), la séance serveur est déjà close (onHalt) : elle ne l'est pas deux fois.
+  const close: CastEffect[] = state.halted ? [] : [{ type: 'SERVER_CLOSE', filmId, position, finished: false }];
   return {
     // Pendant un changement de version, « Le film continue en … » n'est plus vrai : la télé s'arrête.
     state: toIdle(state, { ...closingSession, resume: { filmId, position, play }, notice: state.notice?.code === 'version_failed' ? null : state.notice }),
     effects: [
       ...(swapping ? clearTimerOf('loading') : []),
       { type: 'STOP_AND_END_SESSION' },
-      ...ifTracked(state, { type: 'SERVER_CLOSE', filmId, position, finished: false }, { type: 'REMEMBER_FILM', filmId: null }),
+      ...ifTracked(state, ...close, { type: 'REMEMBER_FILM', filmId: null }),
     ],
+  };
+}
+
+/**
+ * STOP de la télécommande, en arrêt de magnétoscope (décision de Rusmir du 15/12, après l'essai sur la vraie télé :
+ * l'ancien « Arrêter », qui renvoyait le film en pause sur le téléphone, était brusque et doublait TÉLÉPHONE). La télé
+ * arrête le film et revient à son accueil (STOP_MEDIA) ; la séance Cast reste ouverte, la télécommande aussi (`remote`),
+ * la position est gardée. Agit toujours, commande en vol ou défilement compris (§ 6.4).
+ *
+ * La séance serveur est close à cette position, après l'avoir notée (rapport : position de la séance et de la location) :
+ * restée ouverte, le vérificateur noterait la location vue à l'heure de fin estimée, téléphone éteint
+ * (lib/cast-completion.ts), et remettrait sa position à 0. Le film n'est plus mémorisé : il ne joue plus. PLAY
+ * (onRequestReload) rouvre l'une et l'autre quand il rejoue.
+ *
+ * Pendant un changement de version, la télé charge l'autre fichier : il n'y a rien à arrêter encore. L'arrêt attend
+ * qu'il joue (haltLoaded) ; s'il ne se lance pas, la télécommande reste à l'arrêt (loadFailed).
+ */
+function onHalt(state: CastState): Step {
+  const filmId = state.filmId;
+  const swapping = state.phase === 'loading' && state.swap !== null;
+  if (filmId === null || state.halted || (state.phase !== 'remote' && !swapping)) return unchanged(state);
+  const position = knownPosition(state);
+  const server: CastEffect[] = [
+    ...(position === null ? [] : [{ type: 'SERVER_REPORT', filmId, position, duration: durationOrNull(state.duration) } satisfies CastEffect]),
+    { type: 'SERVER_CLOSE', filmId, position, finished: false },
+    { type: 'REMEMBER_FILM', filmId: null },
+  ];
+  // « Le film continue en … » (repli d'un changement de version) n'est plus vrai : il est arrêté.
+  const notice = state.notice?.code === 'version_failed' && state.notice.filmId === filmId ? null : state.notice;
+  if (swapping) return { state: { ...state, halted: true, notice }, effects: ifTracked(state, ...server) };
+  return {
+    state: { ...state, halted: true, busy: true, paused: true, scan: null, notice },
+    effects: [{ type: 'STOP_MEDIA' }, ...ifTracked(state, ...server)],
+  };
+}
+
+/**
+ * L'autre fichier d'un changement de version joue, STOP a été appuyé pendant son chargement : il est arrêté aussitôt, à la
+ * position gardée. La télé dit ce qu'elle sait du film (durée, volume, son coupé), pas la position.
+ */
+function haltLoaded(state: CastState, e: MediaStatus): Step {
+  return {
+    state: {
+      ...state, ...tvFields(state, e, true), position: state.position, positionKnown: state.positionKnown, paused: true,
+      phase: 'remote', media: null, swap: null, scan: null, busy: true, rentalAsked: false,
+    },
+    effects: [{ type: 'CLEAR_TIMER', timer: 'load' }, { type: 'STOP_MEDIA' }],
+  };
+}
+
+/**
+ * L'accusé de l'ordre d'arrêt. Reçu : la télécommande, à l'arrêt, reprend les appuis. Refusé ou sans réponse : la télé
+ * joue peut-être encore, on ne le devine pas — la télécommande la suit de nouveau, son statut est redemandé, le film
+ * est de nouveau mémorisé, et le prochain rapport rouvre la séance serveur. Hors de l'arrêt, un accusé est périmé.
+ */
+function onHaltAck(state: CastState, ok: boolean): Step {
+  const filmId = state.filmId;
+  if (!state.halted || filmId === null || (state.phase !== 'remote' && state.phase !== 'lost')) return unchanged(state);
+  if (ok) return state.busy ? { state: { ...state, busy: false }, effects: [] } : unchanged(state);
+  return {
+    state: { ...state, halted: false, busy: false },
+    effects: [...(state.phase === 'remote' ? [{ type: 'REQUEST_STATUS' } satisfies CastEffect] : []), ...ifTracked(state, { type: 'REMEMBER_FILM', filmId })],
   };
 }
 

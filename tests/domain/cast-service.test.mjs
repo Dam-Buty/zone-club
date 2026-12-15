@@ -920,3 +920,75 @@ test('CAST SERVICE T5: le chargement porte le style de la taille retenue', async
   await flush();
   assert.equal(fake.calls.loadMedia[0].media.textTrackStyle.fontScale, 1.5);
 });
+
+// Tâche 13b (télécommande rétro) : STOP en arrêt de magnétoscope. L'ordre d'arrêt part sur la séance média
+// (chrome.cast.media.Media.stop(StopRequest, succès, échec), doc lue le 15/12/2026), jamais la fin de la séance Cast.
+test('CAST SERVICE 13b: STOP — la télé arrête le film, la séance reste, la télécommande garde la position', async (t) => {
+  const { fake, tv, ports, state, playing } = await remoteOn(t);
+  service.sendCast({ type: 'USER_HALT' });
+  assert.deepEqual(fake.calls.commands, ['stop'], 'l\'ordre d\'arrêt du média');
+  assert.deepEqual(fake.calls.endCurrentSession, [], 'jamais la fin de la séance Cast');
+  let s = state();
+  assert.equal(s.phase, 'remote'); assert.equal(s.halted, true); assert.equal(s.busy, false, 'accusé reçu');
+  assert.equal(s.position, 10); assert.equal(s.resume, null);
+  await flush();
+  assert.deepEqual(named(ports, 'serverReport').at(-1), [7, 10, 600], 'la position notée');
+  assert.deepEqual(named(ports, 'serverClose'), [[7, 10, false]], 'puis la séance serveur close, la location non vue');
+  assert.deepEqual(named(ports, 'remember').at(-1), [null]);
+  // Le récepteur dit l'arrêt (IDLE, CANCELLED) et l'objet média meurt : c'est l'arrêt demandé, rien ne quitte la télécommande.
+  playing.update({ playerState: 'IDLE', idleReason: 'CANCELLED', currentTime: 0 }, false);
+  await flush();
+  s = state();
+  assert.equal(s.phase, 'remote'); assert.equal(s.halted, true); assert.equal(s.position, 10); assert.equal(s.resume, null);
+  // La surveillance redemande la télé, sans rapport au serveur ; la liste vide (la télé à l'accueil) ne relit pas la location.
+  const reports = named(ports, 'serverReport').length;
+  t.mock.timers.tick(CAST_REPORT_EVERY_MS);
+  const sent = fake.calls.sendMessage.at(-1).data;
+  assert.equal(sent.type, 'GET_STATUS');
+  tv.reply({ type: 'MEDIA_STATUS', requestId: sent.requestId, status: [] });
+  await flush();
+  assert.equal(state().phase, 'remote'); assert.equal(state().halted, true);
+  assert.equal(named(ports, 'serverReport').length, reports, 'aucun rapport à l\'arrêt');
+  assert.deepEqual(named(ports, 'readRental'), []);
+  t.mock.timers.tick(CAST_STATUS_TIMEOUT_MS);
+  assert.equal(state().phase, 'remote', 'la réponse a levé l\'échéance du statut');
+});
+
+test('CAST SERVICE 13b: STOP refusé par la télé → la télécommande la suit de nouveau, son statut est redemandé', async (t) => {
+  const { fake, ports, state, playing } = await remoteOn(t);
+  playing.answer = 'error';
+  const before = fake.getStatusCount();
+  service.sendCast({ type: 'USER_HALT' });
+  assert.equal(state().halted, false); assert.equal(state().busy, false);
+  assert.equal(fake.getStatusCount(), before + 1);
+  assert.deepEqual(named(ports, 'remember').at(-1), [7], 'le film est de nouveau mémorisé');
+  // Sans réponse du tout : l'échéance des accusés tranche de même.
+  playing.answer = 'silent';
+  service.sendCast({ type: 'USER_HALT' });
+  assert.equal(state().busy, true);
+  t.mock.timers.tick(CAST_ACK_TIMEOUT_MS);
+  assert.equal(state().halted, false);
+});
+
+test('CAST SERVICE 13b: PLAY après STOP recharge le film sur la séance ouverte, à la position gardée', async (t) => {
+  const { fake, state } = await remoteOn(t);
+  service.sendCast({ type: 'USER_HALT' });
+  service.sendCast({ type: 'REQUEST_RELOAD', filmId: 7, media: { ...getOut, startAt: 10 }, label: 'VF' });
+  await flush();
+  assert.equal(fake.calls.loadMedia.length, 1);
+  assert.equal(fake.calls.loadMedia[0].currentTime, 10);
+  assert.equal(fake.calls.requestSession, 0, 'ni sélecteur');
+  assert.deepEqual(fake.calls.endCurrentSession, [], 'ni fin de séance');
+  assert.equal(state().phase, 'loading'); assert.notEqual(state().swap, null);
+});
+
+test('CAST SERVICE 13b: STOP pendant un défilement → le saut en attente est jeté', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);                                          // retardé
+  service.sendCast({ type: 'USER_HALT' });
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS * 2);
+  assert.equal(state().scan, null); assert.equal(state().halted, true);
+  assert.deepEqual(fake.calls.seeks.map((x) => x.currentTime), [10], 'rien ne repart après l\'arrêt');
+});

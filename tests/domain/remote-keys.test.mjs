@@ -149,3 +149,40 @@ test('REMOTE KEYS: la réponse de la télé à des sous-titres seuls — prise, 
   assert.equal(RK.subtitleSwitchVerdict({ ok: false, asked: VOSTFR, chosen: VO_STEN }), 'stale');
   assert.equal(RK.subtitleSwitchVerdict({ ok: false, asked: VOSTFR, chosen: null }), 'stale');
 });
+
+// Tâche 13b : STOP en arrêt de magnétoscope. À l'arrêt, VF / VO / ST changent le choix retenu sans rien charger ; PLAY
+// recharge le film arrêté dans la version retenue, à la position gardée.
+test('REMOTE KEYS 13b: à l\'arrêt, un appui de version est retenu, jamais envoyé', () => {
+  const g = (phase, busy = false) => versionPressGate({ phase, serviceFilmId: 7, filmId: 7, busy, halted: true });
+  assert.equal(g('remote'), 'retain', 'la télé est arrêtée : le choix vaut pour le prochain PLAY');
+  assert.equal(g('remote', true), 'retain', 'l\'accusé de l\'arrêt est en route : rien ne se charge de toute façon');
+  assert.equal(g('loading'), 'ignore', 'STOP pendant un changement : l\'autre fichier se charge encore');
+  assert.equal(g('lost'), 'ignore');
+  assert.equal(versionPressGate({ phase: 'remote', serviceFilmId: 7, filmId: 7, busy: false, halted: false }), 'send');
+});
+
+test('REMOTE KEYS 13b: PLAY à l\'arrêt — le film dans la version retenue, à la position gardée', async () => {
+  const { planReload } = await import('../../src/cast/remote-keys.ts');
+  const at = (extra = {}) => planReload({
+    phase: 'remote', halted: true, busy: false, rental: { streamingUrls: URLS, watchPosition: 12 }, title: 'Le film',
+    position: 1234.5, version: VOSTFR, subtitles: buildCastSubtitleTracks(URLS), scale: 1.5, ...extra,
+  });
+  const plan = at();
+  assert.equal(plan.media.url, URLS.vo);
+  assert.equal(plan.media.startAt, 1234.5, 'la position gardée, pas celle de la location');
+  assert.equal(plan.media.activeSubtitleId, 1);
+  assert.equal(plan.media.subtitleScale, 1.5);
+  assert.equal(plan.media.title, 'Le film');
+  assert.equal(plan.label, 'VOSTFR');
+  // Après ⏮ REW : du début (0 est un départ demandé, pas « aucun »).
+  assert.equal(at({ position: 0 }).media.startAt, 0);
+  // La version retenue à l'arrêt (VF choisie) part, elle.
+  assert.equal(at({ version: VF }).media.url, URLS.vf);
+  assert.equal(at({ version: VF }).label, 'VF');
+  // Rien à recharger : la télé joue, attend l'accusé de l'arrêt, charge déjà ; ni version ni source lisibles.
+  assert.equal(at({ halted: false }), null);
+  assert.equal(at({ busy: true }), null);
+  assert.equal(at({ phase: 'loading' }), null);
+  assert.equal(at({ version: null }), null);
+  assert.equal(at({ rental: { streamingUrls: { vf: null, vo: null }, watchPosition: 0 } }), null);
+});

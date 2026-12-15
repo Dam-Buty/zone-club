@@ -72,7 +72,8 @@ export function useRemoteKeys(i: {
   const from = useStore((s) => s.playerFrom);
   const subtitleSize = useStore((s) => s.castSubtitleSize);
   const castToggle = useStore((s) => s.castToggle);
-  const castStop = useStore((s) => s.castStop);
+  const castHalt = useStore((s) => s.castHalt);
+  const castReplay = useStore((s) => s.castReplay);
   const castToPhone = useStore((s) => s.castToPhone);
   const castVolume = useStore((s) => s.castVolume);
   const castScan = useStore((s) => s.castScan);
@@ -90,7 +91,7 @@ export function useRemoteKeys(i: {
 
   // Le dernier rendu, pour les minuteurs et les rappels : jamais une valeur d'un rendu passé.
   const latest = {
-    ...i, cast, from, subtitleSize, castToggle, castStop, castToPhone, castVolume, castScan, castRestart, castMute,
+    ...i, cast, from, subtitleSize, castToggle, castHalt, castReplay, castToPhone, castVolume, castScan, castRestart, castMute,
     castVersion, setCastSubtitleSize,
   };
   const live = useRef(latest);
@@ -218,7 +219,11 @@ export function useRemoteKeys(i: {
         case 'none': return;
         case 'message': return showMessage(action.text, false, REMOTE_MESSAGE_MS);
         case 'toggle': return l.castToggle();
-        case 'stop': return l.castStop();
+        // STOP : arrêt de magnétoscope, la séance reste (décision du 15/12) ; PLAY à l'arrêt recharge le film à la position gardée.
+        case 'stop': return l.castHalt();
+        case 'replay':
+          if (!l.castReplay()) blinkDiode();
+          return;
         case 'mute': return l.castMute();
         case 'scan': return l.castScan(action.direction);
         case 'restart':
@@ -264,6 +269,7 @@ export function useRemoteKeys(i: {
         busy: l.cast.busy,
         scan: l.cast.scan,
         swapping: l.cast.swap !== null,
+        halted: l.cast.halted,
         muted: l.cast.muted,
         offer: l.offer,
         current: l.version,

@@ -359,3 +359,35 @@ test('CAST STORE TÉLÉCOMMANDE: défilement, début, son — un événement cha
 test('CAST STORE TÉLÉCOMMANDE: le message du changement de version porte son détail', () => {
   assert.ok(read('src/components/player/CastNotices.tsx').includes('castNoticeView(notice.code, notice.deviceName, notice.detail)'));
 });
+
+// Tâche 13b : STOP en arrêt de magnétoscope. La télécommande arrête la télé sans fermer la séance (castHalt) ; PLAY à
+// l'arrêt recharge le film (castReplay, la décision pure planReload) ; à l'arrêt, une version est retenue sans rien
+// charger et la taille des sous-titres attend le chargement. L'ancien « Arrêter » reste pour l'écran verrouillé.
+test('CAST STORE 13b: castHalt envoie USER_HALT ; castStop reste USER_STOP', () => {
+  const slice = read(SLICE);
+  assert.match(slice, /castHalt: \(\) => void/);
+  assert.ok(slice.includes("castHalt: () => ask({ type: 'USER_HALT' }),"), 'STOP de la télécommande');
+  assert.ok(slice.includes("castStop: () => ask({ type: 'USER_STOP' }),"), 'l\'« Arrêter » de l\'écran verrouillé, inchangé');
+});
+
+test('CAST STORE 13b: castReplay recharge dans la version retenue, à la position de la machine, et dit s\'il l\'a fait', () => {
+  const slice = read(SLICE);
+  assert.match(slice, /castReplay: \(\) => boolean/);
+  const body = between(slice, 'castReplay: () => {', 'castScan: (direction)');
+  assert.ok(body.indexOf('startCast()') >= 0 && body.indexOf('startCast()') < body.indexOf('sendCast('), 'le service est démarré avant l\'envoi');
+  assert.ok(body.includes('planReload('), 'la décision est la fonction pure');
+  assert.ok(body.includes('position: service.position'), 'la position gardée par la machine');
+  assert.ok(body.includes('resolvedVersion(versionDecisionFor(s, filmId))'), 'la version retenue se lit comme partout');
+  assert.ok(body.includes('scale: castSubtitleScale(readableSubtitleSize(s.castSubtitleSize))'), 'la taille retenue');
+  assert.ok(body.includes("type: 'REQUEST_RELOAD'") && body.includes('label: plan.label'), 'REQUEST_RELOAD, avec le nom de la version');
+  assert.ok(/if \(plan === null\) return false/.test(body) && /return true/.test(body), 'faux quand rien ne part : la diode clignote');
+  assert.ok(!/\bawait\b|\.then\(/.test(body), 'dans la pile de l\'appui');
+});
+
+test('CAST STORE 13b: à l\'arrêt, une version est retenue et la taille des sous-titres attend le chargement', () => {
+  const slice = read(SLICE);
+  const version = between(slice, 'castVersion: (filmId, next, onRefused) => {', 'castScan: (direction)');
+  assert.ok(/versionPressGate\(\{[^}]*halted: service\.halted[^}]*\}\)/.test(version), 'la garde connaît l\'arrêt');
+  const size = between(slice, 'setCastSubtitleSize: (size) => {', 'takeCastResume: (filmId) => {');
+  assert.ok(/service\.phase !== 'remote' \|\| service\.halted\) return Promise\.resolve\(true\)/.test(size), 'à l\'arrêt, pas de média : vrai, la taille partira au chargement');
+});

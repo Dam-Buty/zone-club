@@ -245,6 +245,18 @@ test('TÉLÉCOMMANDE: l\'afficheur en défilement, son coupé, avec un message',
   assert.equal(msg.time, '0:04:07');
 });
 
+// Tâche 13b : à l'arrêt (STOP), la ligne d'état dit « ■ STOP » et le compteur garde la position.
+test('TÉLÉCOMMANDE: l\'afficheur à l\'arrêt', () => {
+  const l = lcdLines({ ...base, halted: true, paused: true });
+  assert.deepEqual(l.bottom, ['■ STOP', 'VOSTFR', 'VOL 60']);
+  assert.equal(l.time, '0:04:07', 'la position gardée');
+  assert.equal(lcdLines({ ...base, halted: true, position: 0 }).time, '0:00:00', 'après ⏮ REW');
+  assert.equal(lcdLines({ ...base, halted: true, scan: { id: 3, direction: 1, speed: 2, lastAt: 0 } }).bottom[0], '■ STOP');
+  // Un message garde la priorité sur la ligne 3.
+  assert.deepEqual(lcdLines({ ...base, halted: true, message: 'ST grand' }).bottom, ['ST GRAND', '', '']);
+  assert.equal(lcdLines({ ...base, halted: false }).bottom[0], '▶ PLAY');
+});
+
 test('TÉLÉCOMMANDE: fitRemote — la zone utile reste entière, la diode n\'est jamais rognée', () => {
   const img = { w: 1080, h: 2400, zoneTop: 200, zoneBottom: 1900 };
   const screens = [[360, 780], [393, 852], [412, 915], [1440, 900]];

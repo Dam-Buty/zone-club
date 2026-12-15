@@ -22,6 +22,8 @@ export interface CafMedia extends CastMediaLike {
   play: (request: null, onSuccess: OnSuccess, onError: OnError) => void;
   pause: (request: null, onSuccess: OnSuccess, onError: OnError) => void;
   seek: (request: CafSeekRequest, onSuccess: OnSuccess, onError: OnError) => void;
+  /** « Stops the media player » : le média s'arrête, la séance Cast reste ouverte (doc lue le 15/12/2026). */
+  stop: (request: object, onSuccess: OnSuccess, onError: OnError) => void;
   editTracksInfo: (request: object, onSuccess: OnSuccess, onError: OnError) => Promise<void> | void;
 }
 
@@ -124,6 +126,8 @@ export interface CafChromeCast {
     Track: new (trackId: number, trackType: string) => CafTrack;
     LoadRequest: new (mediaInfo: CafMediaInfo) => CafLoadRequest;
     SeekRequest: new () => CafSeekRequest;
+    /** Sans paramètre ; seul champ, `customData`, inutile ici. */
+    StopRequest: new () => object;
     ResumeState: { PLAYBACK_START: string; PLAYBACK_PAUSE: string };
     TextTrackStyle: new () => CafTextTrackStyle;
     /** Les deux paramètres sont facultatifs : absents, les pistes actives et le style existant restent. */

@@ -159,6 +159,8 @@ export type LcdInput = {
   position: number;
   duration: number;
   paused: boolean;
+  /** STOP : la télé a arrêté le film (`cast.halted`) ; la ligne d'état dit « ■ STOP », le compteur la position gardée. */
+  halted: boolean;
   scan: CastScan | null;
   version: VersionChoice | null;
   volume: number;
@@ -193,7 +195,7 @@ export function lcdLines(i: LcdInput): LcdLines {
   const bottom: [string, string, string] = i.message !== null
     ? [lcdText(i.message), '', '']
     : [
-      castScanLabel(i.scan) ?? (i.paused ? '❚❚ PAUSE' : '▶ PLAY'),
+      i.halted ? '■ STOP' : castScanLabel(i.scan) ?? (i.paused ? '❚❚ PAUSE' : '▶ PLAY'),
       i.version !== null ? versionLcd(i.version) : '',
       i.muted ? 'MUTE' : `VOL ${Math.round(i.volume * 100)}`,
     ];
@@ -359,6 +361,8 @@ export type RemoteAction =
   /** Remplace la ligne 3 de l'afficheur le temps de le lire. */
   | { kind: 'message'; text: string }
   | { kind: 'toggle' } | { kind: 'restart' } | { kind: 'stop' } | { kind: 'mute' }
+  /** PLAY à l'arrêt (STOP) : la télé recharge le film à la position gardée (`castReplay`) ; un refus fait clignoter la diode. */
+  | { kind: 'replay' }
   | { kind: 'scan'; direction: 1 | -1 }
   /** Un cran de volume : il s'accumule et part au relâchement (volumeDragged / volumeSettle). */
   | { kind: 'volume'; direction: 1 | -1 }
@@ -368,11 +372,15 @@ export type RemoteAction =
   /** LIGHT : la télécommande passe du jour à la nuit ou l'inverse (night-mode.ts) ; rien ne part vers la télé. */
   | { kind: 'light' };
 
-/** Ce qu'il faut savoir de la télé et du film au fond de course. `scan` : le défilement en cours ; `swapping` : `cast.swap` non nul. */
+/**
+ * Ce qu'il faut savoir de la télé et du film au fond de course. `scan` : le défilement en cours ; `swapping` : `cast.swap`
+ * non nul ; `halted` : la télé a arrêté le film par STOP (`cast.halted`).
+ */
 export type KeyContext = {
   busy: boolean;
   scan: unknown | null;
   swapping: boolean;
+  halted: boolean;
   muted: boolean;
   offer: VersionOffer;
   current: VersionChoice | null;
@@ -385,6 +393,8 @@ export type KeyContext = {
  */
 export function keyAction(key: Exclude<RemoteKey, ConfirmKey>, ctx: KeyContext): RemoteAction {
   if (whileBusy(key, ctx) === 'blink') return { kind: 'blink' };
+  const halted = ctx.halted ? haltedAction(key) : null;
+  if (halted !== null) return halted;
   switch (key) {
     case 'tv': return { kind: 'message', text: 'DÉJÀ SUR LA TV' };
     // LIGHT inverse jour et nuit, attente de la télé ou pas (§ 5) : la diode infrarouge reste éteinte (useRemoteKeys).
@@ -415,6 +425,22 @@ export function keyAction(key: Exclude<RemoteKey, ConfirmKey>, ctx: KeyContext):
       const r = subtitleForKey(key === 'st-fr' ? 'fr' : 'en', ctx.offer, ctx.current);
       return r.kind === 'missing' ? { kind: 'message', text: r.lcd } : { kind: 'version', version: r.version };
     }
+  }
+}
+
+/**
+ * À l'arrêt (STOP, § 5, décision de Rusmir du 15/12), les touches qui changent : STOP ne fait plus rien, PLAY recharge le
+ * film à la position gardée ; BACK, FF, MUTE et VOL n'ont rien à commander sur une télé revenue à son accueil — la diode
+ * clignote, jamais un chargement. null : la touche fait ce qu'elle fait toujours (⏮ REW ramène la position gardée au
+ * début ; VF, VO, ST changent le choix retenu sans charger, `castVersion` ; TAILLE ST est retenue pour le chargement ; TV
+ * et LIGHT).
+ */
+function haltedAction(key: Exclude<RemoteKey, ConfirmKey>): RemoteAction | null {
+  switch (key) {
+    case 'stop': return { kind: 'none' };
+    case 'play': return { kind: 'replay' };
+    case 'back': case 'ff': case 'mute': case 'vol-plus': case 'vol-moins': return { kind: 'blink' };
+    default: return null;
   }
 }
 

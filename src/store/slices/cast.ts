@@ -6,7 +6,7 @@ import type { CastEvent, CastState } from '../../cast/cast-machine'
 import { castSubtitleScale, readableSubtitleSize } from '../../cast/cast-labels'
 import type { CastSubtitleSize } from '../../cast/cast-labels'
 import { castMediaRequest, rentalGoneFilm, settle } from '../../cast/cast-wire'
-import { planVersionChange, subtitleSwitchVerdict, versionPressGate } from '../../cast/remote-keys'
+import { planReload, planVersionChange, subtitleSwitchVerdict, versionPressGate } from '../../cast/remote-keys'
 import { getCastState, initCast, sendCast, setCastSubtitle, setCastSubtitleScale, subscribeCast } from '../../cast/cast-service'
 import { holdBackGuards } from '../../hooks/useBackGuard'
 import type { CastPorts } from '../../cast/cast-service'
@@ -42,8 +42,18 @@ export interface CastSlice {
   castFilm: (filmId: number, opts?: { version?: VersionChoice; startAt?: number }) => void
   castToggle: () => void
   castVolume: (level: number) => void
-  /** « Arrêter » : la TV s'arrête, la séance se termine. */
+  /** « Arrêter » de l'écran verrouillé : la TV s'arrête, la séance se termine, le film reprend en pause ici. */
   castStop: () => void
+  /**
+   * STOP de la télécommande, en arrêt de magnétoscope (décision de Rusmir du 15/12) : la télé arrête le film et revient à
+   * son accueil, la séance Cast reste ouverte et la télécommande aussi, la position est gardée.
+   */
+  castHalt: () => void
+  /**
+   * PLAY à l'arrêt : la télé recharge le film arrêté, dans la version retenue, à la position gardée (le chemin d'un
+   * changement de version). Faux quand rien ne part (la télé n'est pas à l'arrêt, attend un accusé, pas de source).
+   */
+  castReplay: () => boolean
   /** « Continuer sur ce téléphone » : la TV s'arrête, `takeCastResume` donne où reprendre. */
   castToPhone: () => void
   /** « Réessayer » de la liaison perdue. */
@@ -221,6 +231,7 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
     castToggle: () => ask({ type: 'COMMAND', command: { kind: 'toggle' } }),
     castVolume: (level) => ask({ type: 'COMMAND', command: { kind: 'volume', level } }),
     castStop: () => ask({ type: 'USER_STOP' }),
+    castHalt: () => ask({ type: 'USER_HALT' }),
     castToPhone: () => ask({ type: 'USER_TO_PHONE' }),
     castRetry: () => ask({ type: 'USER_RETRY' }),
     castCancel: () => ask({ type: 'USER_CANCEL' }),
@@ -239,7 +250,8 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
       const s = get()
       const service = getCastState()
       const current = resolvedVersion(versionDecisionFor(s, filmId))
-      const gate = versionPressGate({ phase: service.phase, serviceFilmId: service.filmId, filmId, busy: service.busy })
+      // À l'arrêt (STOP), le choix est retenu sans rien charger : PLAY rechargera cette version (castReplay).
+      const gate = versionPressGate({ phase: service.phase, serviceFilmId: service.filmId, filmId, busy: service.busy, halted: service.halted })
       // La télé tient ce film sans pouvoir répondre : la machine ignorerait la demande, le choix ne bouge donc pas non plus.
       if (gate === 'ignore') return false
       if (gate === 'retain') {
@@ -272,14 +284,38 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
       sendCast({ type: 'REQUEST_VERSION', filmId, media: plan.media, fallback: plan.fallback, labels: plan.labels })
       return true
     },
+    castReplay: () => {
+      get().startCast()
+      const s = get()
+      const service = getCastState()
+      const filmId = service.filmId
+      if (filmId === null) return false
+      const rental = s.getRental(filmId)
+      const plan = planReload({
+        phase: service.phase,
+        halted: service.halted,
+        busy: service.busy,
+        rental,
+        title: titleOf(s, filmId),
+        position: service.position,
+        version: resolvedVersion(versionDecisionFor(s, filmId)),
+        subtitles: buildCastSubtitleTracks(rental?.streamingUrls),
+        scale: castSubtitleScale(readableSubtitleSize(s.castSubtitleSize)),
+      })
+      if (plan === null) return false
+      sendCast({ type: 'REQUEST_RELOAD', filmId, media: plan.media, label: plan.label })
+      return true
+    },
     castScan: (direction) => ask({ type: 'SCAN', direction, at: Date.now() }),
     castRestart: () => ask({ type: 'COMMAND', command: { kind: 'restart' } }),
     castMute: () => ask({ type: 'COMMAND', command: { kind: 'mute', on: !get().cast.muted } }),
 
     setCastSubtitleSize: (size) => {
       set({ castSubtitleSize: size })
-      // Une télé qui joue : la taille part tout de suite. Sinon elle partira au prochain chargement (castFilm).
-      if (getCastState().phase !== 'remote') return Promise.resolve(true)
+      // Une télé qui joue : la taille part tout de suite. Sinon (rien sur la télé, ou film arrêté par STOP) elle partira au
+      // prochain chargement (castFilm, castReplay).
+      const service = getCastState()
+      if (service.phase !== 'remote' || service.halted) return Promise.resolve(true)
       return setCastSubtitleScale(castSubtitleScale(readableSubtitleSize(size)))
     },
 

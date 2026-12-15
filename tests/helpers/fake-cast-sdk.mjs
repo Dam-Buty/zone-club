@@ -108,6 +108,8 @@ export function installFakeCastSdk({ sdk = true } = {}) {
           calls.seeks.push({ currentTime: request.currentTime, resumeState: request.resumeState });
           command('seek', media, ok, ko, request.currentTime);
         },
+        /** Le média s'arrête ; le récepteur le dira ensuite (IDLE, CANCELLED) : au test de l'annoncer par `update`. */
+        stop: (_request, ok, ko) => command('stop', media, ok, ko),
         editTracksInfo: (request, ok, ko) => {
           calls.trackEdits.push({ activeTrackIds: request.activeTrackIds, textTrackStyle: request.textTrackStyle });
           command('editTracksInfo', media, ok, ko, request.activeTrackIds);
@@ -219,6 +221,7 @@ export function installFakeCastSdk({ sdk = true } = {}) {
         Track: class { constructor(trackId, trackType) { this.trackId = trackId; this.type = trackType; } },
         LoadRequest: class { constructor(media) { this.media = media; } },
         SeekRequest: class {},
+        StopRequest: class {},
         ResumeState: { PLAYBACK_START: 'PLAYBACK_START', PLAYBACK_PAUSE: 'PLAYBACK_PAUSE' },
         TextTrackStyle: class { constructor() { this.fontScale = 1; } },
         /** Comme le vrai : les deux paramètres sont facultatifs (absent : inchangé). */
