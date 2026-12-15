@@ -53,7 +53,8 @@ export function useNightMode(): NightMode {
     setPhase(nightPhase(phase, night, reducedMotion));
   }
 
-  // La fin du fondu : le mode est posé (la nuit posée coupe la lumière du jour). Rappuyé en route, le fondu repart.
+  // La fin du fondu du rendu DOM : le mode est posé (un canevas du relief encore caché peut alors apparaître). Rappuyé
+  // en route, le fondu repart.
   useEffect(() => {
     if (phase !== 'to-night' && phase !== 'to-day') return;
     const timer = window.setTimeout(() => setPhase((p) => nightFadeDone(p)), NIGHT_FADE_MS);

@@ -6,11 +6,11 @@ import {
 } from './remote-light';
 import type { LightSurface, TiltPermission, TiltPose } from './remote-light';
 
-// L'inclinaison du téléphone pour la lumière du jour de la télécommande rétro (spec
+// L'inclinaison du téléphone pour le relief de la télécommande rétro, le jour comme la nuit (spec
 // docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 8 bis). Toutes les décisions sont celles, testées,
 // de remote-light.ts (tiltReading, tiltMode, lightSurface, poseMoved, smoothPose, poseSettled, resumeTarget) ; ce crochet
 // ne fait que les brancher sur `deviceorientation`, l'horloge des images, « moins de mouvement » et la visibilité de la
-// page.
+// page. La nuit n'y entre pas : la télé éclaire la télécommande de face la nuit aussi (tâche 13d).
 //
 // Relevé par le contrôleur sur le Pixel 9a (Chrome 159, 15/12/2026) : `DeviceOrientationEvent.requestPermission`
 // existe et se résout en « granted » sans fenêtre ; les événements arrivent sans rien demander, environ un par seconde
@@ -94,9 +94,8 @@ export interface TiltLight {
 }
 
 /**
- * La lumière du jour selon l'inclinaison. `enabled` : la lumière du jour est allumée (éteinte la nuit posée, après le
- * fondu : nightLayers de night-mode.ts) ;
- * `drawing` : le canevas a dessiné, avec un contexte vivant.
+ * Le relief selon l'inclinaison, le jour comme la nuit. `drawing` : le canevas est à l'écran et dessine, avec un
+ * contexte vivant.
  *
  * L'écoute commence dès le montage (`watch`) : la première mesure valable fait monter le canevas (`surface.mount`), mais
  * la pose reste à la pose de repos — celle de l'image fixe à l'écran — tant que le canevas ne dessine pas. Son premier
@@ -104,11 +103,11 @@ export interface TiltLight {
  * (`follow`). Sans mesure (PC sans gyroscope), avec « moins de mouvement » ou sur refus : ni canevas ni couches. Page
  * cachée : l'écoute est levée et la pose ne bouge plus jusqu'au retour.
  */
-export function useTiltLight({ enabled, drawing }: { enabled: boolean; drawing: boolean }): TiltLight {
+export function useTiltLight({ drawing }: { drawing: boolean }): TiltLight {
   const granted = useSyncExternalStore(subscribePermission, readPermission, serverPermission);
   const reducedMotion = useReducedMotion();
   const hidden = useSyncExternalStore(subscribeVisibility, readHidden, serverFalse);
-  const mode = tiltMode({ enabled, reducedMotion, permission: granted, hidden, drawing });
+  const mode = tiltMode({ reducedMotion, permission: granted, hidden, drawing });
   // Une mesure valable est-elle déjà arrivée ? Une fois vrai, le reste pour la vie de la télécommande.
   const [measured, setMeasured] = useState(false);
   const measuredSeen = useRef(false);
@@ -184,5 +183,5 @@ export function useTiltLight({ enabled, drawing }: { enabled: boolean; drawing: 
     };
   }, [mode]);
 
-  return { pose, surface: lightSurface({ enabled, reducedMotion, permission: granted, measured, drawing }) };
+  return { pose, surface: lightSurface({ reducedMotion, permission: granted, measured, drawing }) };
 }

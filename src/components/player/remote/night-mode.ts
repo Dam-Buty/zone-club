@@ -1,9 +1,10 @@
 // Le mode nuit de la télécommande rétro (spec docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 8 bis
 // « La nuit » et § 5, ligne LIGHT) : après le coucher du soleil à Paris, la télécommande passe en mode nuit (boîtier
-// presque noir, seules les inscriptions luisent) ; au lever, elle revient au jour. LIGHT inverse à la main, et ce choix
-// tient jusqu'au prochain coucher ou lever, puis l'automatique reprend. Aucun React ici : tout se teste tel quel
-// (tests/domain/night-mode.test.mjs) ; useNightMode.ts le branche sur l'horloge et le stockage local, RetroRemote.tsx
-// pose la paire d'images de nuit par-dessus le jour.
+// presque noir, seules les inscriptions luisent, la télé l'éclaire faiblement de face) ; au lever, elle revient au jour.
+// LIGHT inverse à la main, et ce choix tient jusqu'au prochain coucher ou lever, puis l'automatique reprend. Aucun React
+// ici : tout se teste tel quel (tests/domain/night-mode.test.mjs) ; useNightMode.ts le branche sur l'horloge et le
+// stockage local ; RetroRemote.tsx pose la paire d'images fixes de nuit par-dessus le jour (le rendu DOM), et le canevas
+// du relief (RemoteCanvas.tsx) passe des couches du jour à celles de la nuit — le relief existe la nuit aussi (tâche 13d).
 //
 // Le coucher et le lever : l'algorithme du calculateur solaire de la NOAA (Global Monitoring Laboratory, « NOAA Solar
 // Calculator », d'après Meeus, « Astronomical Algorithms »), soleil levé ou couché quand son centre passe à 90,833° du
@@ -214,10 +215,17 @@ export function nightCheckDelay(now: Date, manual: NightChoice | null): number {
 export const NIGHT_FADE_MS = 900;
 
 /**
- * `day`, `night` : posés ; `to-night`, `to-day` : le fondu en cours. Pendant tout le fondu, le jour reste tel qu'il est
- * affiché (canevas du relief ou image fixe) sous la paire de nuit ; le canevas n'est coupé qu'une fois la nuit posée.
+ * `day`, `night` : posés ; `to-night`, `to-day` : le fondu du rendu DOM en cours (la paire d'images fixes de nuit qui se
+ * pose ou s'efface par-dessus l'image fixe du jour). Le canevas du relief, lui, mène son propre fondu entre ses deux
+ * jeux de couches (setFadeToward de remote-light.ts) : il attend que le jeu voulu soit chargé.
  */
 export type NightPhase = 'day' | 'to-night' | 'night' | 'to-day';
+
+/**
+ * Un jeu de couches du relief : celles du jour (`images.jour` du suivi), ou celles de la nuit (`images.nuitCouches` :
+ * l'ambiance de nuit et les trois lumières de la télé à 10 % de leur force du jour). Les mêmes poids les mélangent.
+ */
+export type LayerSet = 'jour' | 'nuit';
 
 /** À l'ouverture de la télécommande : directement le bon mode, sans fondu. */
 export function initialNightPhase(night: boolean): NightPhase {
@@ -242,10 +250,15 @@ export function nightFadeDone(phase: NightPhase): NightPhase {
 }
 
 /**
- * Ce que montre une phase. `nightShown` : la paire de nuit est posée par-dessus le jour (sinon elle s'efface, en fondu) ;
- * `dayLight` : la lumière du jour (canevas du relief, écoute de l'inclinaison), coupée seulement la nuit posée — pas de
- * relief la nuit, ce sont les inscriptions qui éclairent.
+ * Ce que montre une phase. Rien n'est plus coupé la nuit (décision de Rusmir du 15/12 au soir : « même la nuit tu as la
+ * lumière du téléviseur qui arrive de face ») : le relief suit l'inclinaison dans toutes les phases.
+ * - `nightShown` : la paire d'images fixes de nuit du rendu DOM est posée par-dessus le jour (sinon elle s'efface, en
+ *   fondu) — c'est aussi l'état de LIGHT et l'encre de l'afficheur ;
+ * - `reliefSet` : le jeu de couches que le canevas du relief doit montrer, celui du mode voulu dès le début du fondu ;
+ * - `settled` : le rendu DOM est posé, hors de son fondu. Un canevas qui n'était pas à l'écran (première mesure, contexte
+ *   rendu) n'apparaît qu'alors : sa première image, à la pose de repos, est exactement l'image fixe dessous.
  */
-export function nightLayers(phase: NightPhase): { nightShown: boolean; dayLight: boolean } {
-  return { nightShown: phase === 'to-night' || phase === 'night', dayLight: phase !== 'night' };
+export function nightLayers(phase: NightPhase): { nightShown: boolean; reliefSet: LayerSet; settled: boolean } {
+  const night = phase === 'to-night' || phase === 'night';
+  return { nightShown: night, reliefSet: night ? 'nuit' : 'jour', settled: phase === 'day' || phase === 'night' };
 }

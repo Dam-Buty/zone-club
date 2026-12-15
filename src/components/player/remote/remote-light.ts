@@ -1,14 +1,18 @@
-// La lumière du jour de la télécommande rétro : l'ombre des touches suit l'inclinaison du téléphone (spec
+// Le relief de la télécommande rétro : l'ombre des touches suit l'inclinaison du téléphone, le jour comme la nuit (spec
 // docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 8 bis). Blender a rendu une image par couche de
-// lumière (`ambiance`, `haut-gauche`, `haut-droite`, `face`, tools/telecommande/) ; RemoteCanvas.tsx les additionne en
-// lumière linéaire avec les poids calculés ici. Aucun React ici : tout se teste tel quel
-// (tests/domain/remote-light.test.mjs).
+// lumière (`ambiance`, `haut-gauche`, `haut-droite`, `face`, tools/telecommande/), un jeu pour le jour et un pour la nuit
+// (où la télé éclaire encore, à 10 % de sa force du jour) ; RemoteCanvas.tsx les additionne en lumière linéaire avec les
+// poids calculés ici — les mêmes la nuit — et passe d'un jeu à l'autre en fondu. Aucun React ici : tout se teste tel
+// quel (tests/domain/remote-light.test.mjs).
 //
-// Le modèle des poids est celui de `poids()` dans tools/telecommande/sorties.py, qui a composé l'image « fixe » (le
-// repli sans WebGL) à la pose de repos : à cette pose, la page doit retrouver `poseFixe.poids` du fichier de suivi.
+// Le modèle des poids est celui de `poids()` dans tools/telecommande/sorties.py, qui a composé les images « fixe » et
+// « nuit » (les replis sans canevas) à la pose de repos : à cette pose, la page doit retrouver `poseFixe.poids` du
+// fichier de suivi.
 //
 // Imports de valeur avec leur extension et vers des modules eux-mêmes chargeables : Node charge ce fichier sans transformation.
 
+import { NIGHT_FADE_MS } from './night-mode.ts';
+import type { LayerSet } from './night-mode';
 import { REMOTE_TRAVEL_MS } from './remote-logic.ts';
 import type { RemoteKey } from './remote-logic';
 
@@ -25,7 +29,7 @@ export const LIGHT_LAYERS: readonly LightLayer[] = ['ambiance', 'haut-gauche', '
 
 /**
  * La pose de repos : un téléphone tenu à 40°, droit. C'est la lumière fixe (sans gyroscope, sur refus, avec « moins de
- * mouvement »), et celle de l'image « fixe » (`poseFixe` du suivi).
+ * mouvement »), et celle des images « fixe » et « nuit » (`poseFixe` du suivi).
  */
 export const REST_POSE: Readonly<TiltPose> = Object.freeze({ beta: 40, gamma: 0 });
 
@@ -161,24 +165,26 @@ export function tiltReading(e: { beta?: unknown; gamma?: unknown } | null | unde
  * `watch` : le canevas ne dessine pas (pas encore monté, en chargement, contexte perdu) — on écoute et on retient les
  * mesures, la lumière reste à la pose de repos, celle de l'image fixe à l'écran ; dès que le canevas dessine, elle
  * glisse vers la dernière mesure (resumeTarget) ;
- * `rest` : lumière fixe à la pose de repos, sans écoute — lumière éteinte, « moins de mouvement », autorisation refusée ;
+ * `rest` : lumière fixe à la pose de repos, sans écoute — « moins de mouvement », autorisation refusée ;
  * `frozen` : page cachée, plus d'écoute et la lumière reste où elle était (rien ne se voit ; la ramener à la pose de
  * repos la ferait glisser à chaque retour sur la page — arbitrage du contrôleur, 15/12).
+ * La nuit n'y entre pas : depuis la tâche 13d, la télé éclaire la télécommande de face la nuit aussi, et c'est cette
+ * lumière que l'inclinaison fait bouger.
  */
 export type TiltMode = 'follow' | 'watch' | 'rest' | 'frozen';
 
-export function tiltMode(i: { enabled: boolean; reducedMotion: boolean; permission: TiltPermission; hidden: boolean; drawing: boolean }): TiltMode {
-  if (!i.enabled || i.reducedMotion || i.permission === 'denied') return 'rest';
+export function tiltMode(i: { reducedMotion: boolean; permission: TiltPermission; hidden: boolean; drawing: boolean }): TiltMode {
+  if (i.reducedMotion || i.permission === 'denied') return 'rest';
   if (i.hidden) return 'frozen';
   return i.drawing ? 'follow' : 'watch';
 }
 
 /**
- * Le canevas ou l'image fixe (arbitrage du contrôleur, 15/12) : ~74 Mo de textures sur le GPU et 483 Ko de couches ne se
+ * Le canevas ou l'image fixe (arbitrage du contrôleur, 15/12) : ~74 Mo de textures sur le GPU par jeu de couches ne se
  * justifient que si la lumière bouge. `mount` : le canevas est monté (il charge alors ses couches) ; `shows` : ce qui est
- * à l'écran.
- * - Sans mesure valable (PC sans gyroscope), avec « moins de mouvement », sur refus de l'autorisation, lumière éteinte :
- *   l'image fixe seule, qui EST la pose de repos ; ni canevas ni couches.
+ * à l'écran. L'image fixe est celle du rendu DOM : « fixe » le jour, « nuit » la nuit (nightLayers de night-mode.ts).
+ * - Sans mesure valable (PC sans gyroscope), avec « moins de mouvement », sur refus de l'autorisation : l'image fixe
+ *   seule, qui EST la pose de repos ; ni canevas ni couches.
  * - Dès la première mesure valable : le canevas se monte ; l'image fixe reste à l'écran jusqu'à son premier dessin (fait
  *   à la pose de repos : aucun saut), puis la lumière glisse vers la mesure.
  * - Contexte perdu : le canevas ne dessine plus et l'image fixe reprend ; il reste monté, caché, pour revenir si le
@@ -187,7 +193,6 @@ export function tiltMode(i: { enabled: boolean; reducedMotion: boolean; permissi
 export type LightSurface = { mount: boolean; shows: 'fixe' | 'canvas' };
 
 export function lightSurface(i: {
-  enabled: boolean;
   reducedMotion: boolean;
   permission: TiltPermission;
   /** Une mesure valable (tiltReading) est-elle déjà arrivée ? */
@@ -195,8 +200,99 @@ export function lightSurface(i: {
   /** Le canevas a-t-il dessiné, avec un contexte vivant ? */
   drawing: boolean;
 }): LightSurface {
-  if (!i.enabled || i.reducedMotion || i.permission === 'denied' || !i.measured) return { mount: false, shows: 'fixe' };
+  if (i.reducedMotion || i.permission === 'denied' || !i.measured) return { mount: false, shows: 'fixe' };
   return { mount: true, shows: i.drawing ? 'canvas' : 'fixe' };
+}
+
+// ===== Le jour et la nuit, dans le canevas (tâche 13d) =====
+
+/** Les deux jeux de couches, dans l'ordre du shader du fondu : le jour sur les unités 0 à 3, la nuit sur 4 à 7. */
+export const LAYER_SETS: readonly LayerSet[] = ['jour', 'nuit'];
+
+/**
+ * Le mélange des deux jeux dans le canevas : 0 = le jour seul, 1 = la nuit seule ; il va de `from` à `to` en `ms`
+ * depuis `at` (sur la courbe easeInOut). Hors fondu, `from` = `to` et un seul jeu est dessiné.
+ */
+export type SetFade = { from: number; to: number; at: number; ms: number };
+
+const setValue = (set: LayerSet): number => (set === 'nuit' ? 1 : 0);
+
+/** Un jeu posé, sans fondu : l'état du canevas à son montage et après une perte du contexte. */
+export function steadySet(set: LayerSet): SetFade {
+  const v = setValue(set);
+  return { from: v, to: v, at: 0, ms: 0 };
+}
+
+/** L'abscisse et l'ordonnée de cubic-bezier(0.42, 0, 0.58, 1) — le `ease-in-out` des feuilles de style — au paramètre s. */
+const bezierX = (s: number) => 3 * (1 - s) ** 2 * s * 0.42 + 3 * (1 - s) * s ** 2 * 0.58 + s ** 3;
+const bezierY = (s: number) => 3 * (1 - s) * s ** 2 + s ** 3;
+
+/**
+ * La courbe `ease-in-out` des feuilles de style (cubic-bezier(0.42, 0, 0.58, 1)), celle du fondu de la paire de nuit du
+ * rendu DOM (`.night` de RetroRemote.module.css) : le téléphone et le PC passent de la même façon. x(s) est croissante ;
+ * s se trouve par dichotomie (40 pas : bien en deçà d'un millionième). Hors de [0, 1] ou illisible : bornée.
+ */
+export function easeInOut(t: number): number {
+  if (!(t > 0)) return 0;
+  if (t >= 1) return 1;
+  let lo = 0;
+  let hi = 1;
+  for (let n = 0; n < 40; n++) {
+    const s = (lo + hi) / 2;
+    if (bezierX(s) < t) lo = s;
+    else hi = s;
+  }
+  return bezierY((lo + hi) / 2);
+}
+
+/** Le mélange à l'instant `now` : sans saut au départ (`from`), posé exactement sur `to` à la fin. */
+export function setMix(fade: SetFade, now: number): number {
+  if (!(fade.ms > 0)) return fade.to;
+  const t = (now - fade.at) / fade.ms;
+  if (t >= 1) return fade.to;
+  return fade.from + (fade.to - fade.from) * easeInOut(t);
+}
+
+/** Le fondu entre les jeux est-il en route ? Le canevas redessine image après image jusqu'à sa fin. */
+export function setFadeMoving(fade: SetFade, now: number): boolean {
+  return fade.ms > 0 && now < fade.at + fade.ms;
+}
+
+/**
+ * Vers le jeu voulu `want` (nightLayers de night-mode.ts). Déjà en route vers lui, ou posé dessus : inchangé. Tant qu'il
+ * n'est pas chargé (`ready` faux), rien ne bouge non plus : l'ancien jeu reste à l'écran, jamais d'image vide
+ * (arbitrage du contrôleur, 15/12). Chargé : un fondu depuis le mélange du moment, en NIGHT_FADE_MS × le chemin qui
+ * reste — LIGHT rappuyé en route le fait repartir d'où il en est, à la même allure, sans saut. `instant` (canevas pas
+ * encore à l'écran : personne ne le voit) : posé d'un coup. « Moins de mouvement » n'a pas de canevas (lightSurface) :
+ * son passage est celui, instantané, du rendu DOM.
+ */
+export function setFadeToward(fade: SetFade, want: LayerSet, ready: boolean, now: number, instant: boolean): SetFade {
+  const to = setValue(want);
+  if (fade.to === to || !ready) return fade;
+  const from = setMix(fade, now);
+  if (instant) return { from: to, to, at: now, ms: 0 };
+  return { from, to, at: now, ms: NIGHT_FADE_MS * Math.abs(to - from) };
+}
+
+/**
+ * Les jeux à garder chargés sur le GPU (8 textures de 1 080 × 2 153 par jeu, environ 74 Mo) : celui ou ceux qu'on voit
+ * à l'instant, plus le jeu voulu qui se charge. Hors fondu et posé sur le jeu voulu : un seul ; pendant un fondu ou
+ * pendant le chargement du jeu voulu : les deux — jamais plus. Le canevas charge ce qui manque et rend le reste.
+ */
+export function setsNeeded(fade: SetFade, want: LayerSet, now: number): LayerSet[] {
+  const mix = setMix(fade, now);
+  return LAYER_SETS.filter((set) => set === want || (set === 'jour' ? mix < 1 : mix > 0));
+}
+
+/**
+ * Le canevas se montre-t-il ? Déjà à l'écran : oui, il mène lui-même son fondu entre les jeux (le rendu DOM, caché
+ * dessous, fait le sien). Pas encore (première mesure, contexte rendu) : seulement sur un rendu DOM posé (`settled`,
+ * hors de son fondu) et posé lui-même sur le jeu voulu ; sa première image, à la pose de repos, est alors exactement
+ * l'image fixe dessous (« fixe » ou « nuit ») : aucun saut.
+ */
+export function revealCanvas(i: { shown: boolean; settled: boolean; fade: SetFade; want: LayerSet; now: number }): boolean {
+  if (i.shown) return true;
+  return i.settled && !setFadeMoving(i.fade, i.now) && setMix(i.fade, i.now) === setValue(i.want);
 }
 
 // ===== La touche enfoncée, dans le canevas =====

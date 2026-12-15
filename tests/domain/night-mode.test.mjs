@@ -243,12 +243,13 @@ test('NUIT: le fondu — 900 ms, le jour reste tel qu\'il est affiché pendant t
   assert.equal(nightPhase('night', false, true), 'day');
   assert.equal(nightPhase('to-night', false, true), 'day');
   assert.equal(nightPhase('to-day', true, true), 'night');
-  // Ce que montre chaque phase : la paire de nuit par-dessus, et la lumière du jour (canevas, écoute de l'inclinaison)
-  // gardée pendant tout le fondu, coupée seulement une fois la nuit entièrement posée.
-  assert.deepEqual(nightLayers('day'), { nightShown: false, dayLight: true });
-  assert.deepEqual(nightLayers('to-night'), { nightShown: true, dayLight: true });
-  assert.deepEqual(nightLayers('night'), { nightShown: true, dayLight: false });
-  assert.deepEqual(nightLayers('to-day'), { nightShown: false, dayLight: true });
+  // Ce que montre chaque phase (tâche 13d : le relief la nuit aussi, plus rien n'est coupé) : la paire de nuit du rendu
+  // DOM, posée en fondu ; le jeu de couches que le canevas du relief doit montrer ; et si le rendu DOM est posé (hors de
+  // son fondu), seul moment où un canevas qui n'était pas montré peut apparaître sans saut.
+  assert.deepEqual(nightLayers('day'), { nightShown: false, reliefSet: 'jour', settled: true });
+  assert.deepEqual(nightLayers('to-night'), { nightShown: true, reliefSet: 'nuit', settled: false });
+  assert.deepEqual(nightLayers('night'), { nightShown: true, reliefSet: 'nuit', settled: true });
+  assert.deepEqual(nightLayers('to-day'), { nightShown: false, reliefSet: 'jour', settled: false });
 });
 
 // ===== Gardes statiques =====
@@ -275,25 +276,31 @@ test('NUIT: le crochet lit et écrit le choix sous try, suit l\'horloge et la pa
   assert.ok(src.includes('useReducedMotion('), '« moins de mouvement » : sans fondu');
 });
 
-test('NUIT: la télécommande pose la paire de nuit sur le jour, coupe le canevas une fois la nuit posée, LIGHT inverse', () => {
+test('NUIT: la télécommande pose la paire de nuit sur le jour, le relief par-dessus, jour et nuit ; LIGHT inverse', () => {
   const src = read(`${DIR}/RetroRemote.tsx`);
   assert.ok(src.includes('useNightMode('), 'le mode nuit');
-  assert.ok(src.includes('images.nuit.releve') && src.includes('images.nuit.enfonce'), 'la paire de nuit');
-  assert.ok(/telephone\[here\]\.nuit/.test(src), 'la variante de TÉLÉPHONE de nuit');
+  assert.ok(src.includes('images.nuit.releve') && src.includes('images.nuit.enfonce'), 'la paire de nuit (l\'image fixe de la nuit, repli)');
+  assert.ok(/telephone\[here\]\.nuit\b/.test(src), 'la variante de TÉLÉPHONE de nuit');
   assert.ok(src.includes('nightLayers('), 'ce que montre la phase vient de la logique pure');
-  assert.ok(/<RemoteDayLight\b[^>]*enabled=\{[^}]*dayLight\}/.test(src), 'la lumière du jour suit la phase (coupée la nuit seulement)');
-  // Ordre d'empilement : jour (photo, touches, canevas), puis la nuit, puis voyants, diode, afficheur, zones d'appui.
-  const day = src.indexOf('<RemoteDayLight');
+  // Le relief ne s'éteint plus la nuit (tâche 13d) : il reçoit le jeu de couches de la phase, et si le rendu DOM est posé.
+  assert.ok(/<RemoteRelief\b[^>]*set=\{layers\.reliefSet\}/.test(src), 'le jeu de couches suit la phase');
+  assert.ok(/<RemoteRelief\b[^>]*settled=\{layers\.settled\}/.test(src), 'le rendu DOM posé dessous');
+  assert.ok(!/<RemoteRelief\b[^>]*enabled=/.test(src) && !src.includes('dayLight'), 'plus de relief coupé la nuit');
+  // Ordre d'empilement : le rendu DOM du jour (photo, touches), sa paire de nuit en fondu, le canevas du relief qui les
+  // couvre jour et nuit, puis voyants, diode, afficheur, zones d'appui.
+  const press = src.indexOf('styles.press');
   const night = src.indexOf('styles.night');
-  assert.ok(day > 0 && night > day, 'la nuit par-dessus le jour');
-  assert.ok(night < src.indexOf('styles.lamp'), 'voyants, diode, afficheur et zones d\'appui au-dessus de la nuit');
+  const relief = src.indexOf('<RemoteRelief');
+  assert.ok(press > 0 && night > press, 'la paire de nuit par-dessus le jour du rendu DOM');
+  assert.ok(relief > night, 'le canevas du relief par-dessus le rendu DOM, jour et nuit');
+  assert.ok(relief < src.indexOf('styles.lamp'), 'voyants, diode, afficheur et zones d\'appui au-dessus');
   assert.ok(/--night-fade/.test(src) && src.includes('NIGHT_FADE_MS'), 'la durée du fondu vient de la constante');
   assert.ok(/onLight:\s*night\.toggle/.test(src), 'LIGHT inverse jour et nuit');
   assert.ok(/aria-pressed=\{key === 'light'/.test(src), 'LIGHT dit son état aux lecteurs d\'écran');
-  // Le canevas du jour obéit à `enabled` au lieu d'un vrai écrit en dur.
+  // Le canevas : ni `enabled: true` en dur, ni `enabled` du tout ; le crochet ne reçoit que `drawing`.
   const canvas = read(`${DIR}/RemoteCanvas.tsx`);
-  assert.ok(!/useTiltLight\(\{ enabled: true/.test(canvas), 'plus de « enabled: true » en dur');
-  assert.ok(/useTiltLight\(\{ enabled, drawing \}\)/.test(canvas), 'RemoteDayLight passe `enabled` au crochet');
+  assert.ok(!/enabled/.test(canvas), 'plus d\'interrupteur dans le canevas');
+  assert.ok(/useTiltLight\(\{ drawing \}\)/.test(canvas), 'RemoteRelief passe `drawing` au crochet');
   // LIGHT : clac et enfoncement comme les autres, diode éteinte, et l'inversion.
   const hook = read(`${DIR}/useRemoteKeys.ts`);
   assert.ok(hook.includes("if (key !== 'light') lightDiode();"), 'LIGHT n\'allume pas la diode infrarouge');

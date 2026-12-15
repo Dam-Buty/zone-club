@@ -3,16 +3,19 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readText } from '../helpers/repo.mjs';
 import {
-  KEY_DOWN_MS, KEY_UP_MS, LIGHT_LAYERS, LIGHT_WEIGHT_EPSILON, REST_POSE, TILT_DEADBAND_DEG, TILT_SETTLED_DEG,
-  TILT_SMOOTH_MS, fadeLevel, fadesMoving, firstLayerRefusal, lightSurface, lightWeights, poseMoved, poseSettled, pressFades,
-  readablePose, resumeTarget, smoothPose, tiltMode, tiltPermissionAnswer, tiltReading, weightsMoved,
+  KEY_DOWN_MS, KEY_UP_MS, LAYER_SETS, LIGHT_LAYERS, LIGHT_WEIGHT_EPSILON, REST_POSE, TILT_DEADBAND_DEG, TILT_SETTLED_DEG,
+  TILT_SMOOTH_MS, easeInOut, fadeLevel, fadesMoving, firstLayerRefusal, lightSurface, lightWeights, poseMoved, poseSettled,
+  pressFades, readablePose, resumeTarget, revealCanvas, setFadeMoving, setFadeToward, setMix, setsNeeded, smoothPose,
+  steadySet, tiltMode, tiltPermissionAnswer, tiltReading, weightsMoved,
 } from '../../src/components/player/remote/remote-light.ts';
+import { NIGHT_FADE_MS, nightLayers } from '../../src/components/player/remote/night-mode.ts';
 import { REMOTE_TRAVEL_MS } from '../../src/components/player/remote/remote-logic.ts';
 
-// La lumière du jour de la télécommande rétro (tâche 12, spec 2026-12-15-telecommande-retro-design.md, § 8 bis) : les
+// Le relief de la télécommande rétro (tâches 12 et 13d, spec 2026-12-15-telecommande-retro-design.md, § 8 bis) : les
 // poids des couches rendues dans Blender selon l'inclinaison du téléphone — le modèle de poids() dans
-// tools/telecommande/sorties.py, qui a composé l'image « fixe » —, le lissage, la zone morte, quand écouter, et le fondu
-// de la touche enfoncée dans le canevas ; puis les gardes statiques de ce que seul le texte des composants peut montrer.
+// tools/telecommande/sorties.py, qui a composé les images « fixe » et « nuit » —, le lissage, la zone morte, quand
+// écouter, le passage entre les couches du jour et celles de la nuit, et le fondu de la touche enfoncée dans le canevas ;
+// puis les gardes statiques de ce que seul le texte des composants peut montrer.
 
 const ROOT = process.cwd();
 const read = (rel) => readText(path.join(ROOT, rel));
@@ -39,10 +42,16 @@ function poidsDeSorties(beta, gamma) {
 
 // ===== Les poids des couches =====
 
-test('LUMIÈRE: les couches sont celles du fichier de suivi, dans son ordre', () => {
+test('LUMIÈRE: les couches sont celles du fichier de suivi, dans son ordre, le jour comme la nuit', () => {
   assert.deepEqual([...LIGHT_LAYERS], SUIVI.couches);
   for (const layer of LIGHT_LAYERS) {
     assert.ok(SUIVI.images.jour[layer]?.releve && SUIVI.images.jour[layer]?.enfonce, `couche ${layer} relevée et enfoncée`);
+    assert.ok(SUIVI.images.nuitCouches[layer]?.releve && SUIVI.images.nuitCouches[layer]?.enfonce, `couche de nuit ${layer} relevée et enfoncée`);
+    for (const here of ['telephone', 'ordinateur', 'tablette']) {
+      const phone = SUIVI.images.telephone[here];
+      assert.ok(phone[layer]?.releve && phone[layer]?.enfonce, `variante ${here}, couche ${layer}`);
+      assert.ok(phone.nuitCouches[layer]?.releve && phone.nuitCouches[layer]?.enfonce, `variante ${here}, couche de nuit ${layer}`);
+    }
   }
 });
 
@@ -166,7 +175,8 @@ test('LUMIÈRE: le canevas ne redessine qu\'un changement de poids visible', () 
 // ===== Quand suivre l'inclinaison =====
 
 test('LUMIÈRE: suivre, veiller, se tenir à la pose de repos, ou rester figée', () => {
-  const base = { enabled: true, reducedMotion: false, permission: 'unasked', hidden: false, drawing: true };
+  // Plus d'interrupteur : la nuit ne coupe plus l'écoute (tâche 13d) ; seuls « moins de mouvement » et un refus la fixent.
+  const base = { reducedMotion: false, permission: 'unasked', hidden: false, drawing: true };
   // L'écoute commence au montage : sur le Chrome du Pixel, les événements arrivent sans rien demander.
   assert.equal(tiltMode(base), 'follow');
   assert.equal(tiltMode({ ...base, permission: 'asking' }), 'follow');
@@ -174,8 +184,7 @@ test('LUMIÈRE: suivre, veiller, se tenir à la pose de repos, ou rester figée'
   // Le canevas ne dessine pas (pas encore monté, en chargement, contexte perdu) : on écoute et on retient les mesures,
   // la lumière reste à la pose de repos — celle de l'image fixe à l'écran.
   assert.equal(tiltMode({ ...base, drawing: false }), 'watch');
-  // Lumière fixe à la pose de repos, sans écoute : lumière éteinte, moins de mouvement demandé, autorisation refusée.
-  assert.equal(tiltMode({ ...base, enabled: false }), 'rest');
+  // Lumière fixe à la pose de repos, sans écoute : moins de mouvement demandé, autorisation refusée.
   assert.equal(tiltMode({ ...base, reducedMotion: true }), 'rest');
   assert.equal(tiltMode({ ...base, reducedMotion: true, drawing: false }), 'rest');
   assert.equal(tiltMode({ ...base, permission: 'denied' }), 'rest');
@@ -201,7 +210,8 @@ test('LUMIÈRE: une mesure valable a beta et gamma finis, dans les bornes de dev
 });
 
 test('LUMIÈRE: le canevas et ses couches ne viennent qu\'avec une vraie inclinaison ; sinon, l\'image fixe seule', () => {
-  const base = { enabled: true, reducedMotion: false, permission: 'unasked', measured: false, drawing: false };
+  const base = { reducedMotion: false, permission: 'unasked', measured: false, drawing: false };
+  // `fixe` : l'image fixe du rendu DOM — « fixe » le jour, « nuit » la nuit (nightLayers en décide, pas la lumière).
   const fixe = { mount: false, shows: 'fixe' };
   // Aucune mesure (PC sans gyroscope) : l'image fixe, qui EST la pose de repos ; ni canevas ni couches.
   assert.deepEqual(lightSurface(base), fixe);
@@ -209,17 +219,143 @@ test('LUMIÈRE: le canevas et ses couches ne viennent qu\'avec une vraie inclina
   for (const reading of [{ beta: NaN, gamma: 0 }, { beta: null, gamma: null }]) {
     assert.deepEqual(lightSurface({ ...base, measured: tiltReading(reading) !== null }), fixe);
   }
-  // « Moins de mouvement », refus de l'autorisation, lumière éteinte : l'image fixe, même avec des mesures.
+  // « Moins de mouvement », refus de l'autorisation : l'image fixe, même avec des mesures.
   assert.deepEqual(lightSurface({ ...base, measured: true, reducedMotion: true }), fixe);
   assert.deepEqual(lightSurface({ ...base, measured: true, drawing: true, reducedMotion: true }), fixe);
   assert.deepEqual(lightSurface({ ...base, measured: true, permission: 'denied' }), fixe);
-  assert.deepEqual(lightSurface({ ...base, measured: true, enabled: false }), fixe);
   // Première mesure valable : le canevas se monte ; l'image fixe reste à l'écran jusqu'à son premier dessin.
   assert.deepEqual(lightSurface({ ...base, measured: tiltReading({ beta: 5, gamma: 0 }) !== null }), { mount: true, shows: 'fixe' });
   assert.deepEqual(lightSurface({ ...base, measured: true, drawing: true }), { mount: true, shows: 'canvas' });
   // Contexte perdu : il ne dessine plus, l'image fixe reprend ; le canevas reste monté, caché, pour un contexte rendu
   // (une perte définitive reste donc sur l'image fixe).
   assert.deepEqual(lightSurface({ ...base, measured: true, drawing: false }), { mount: true, shows: 'fixe' });
+});
+
+// ===== La nuit aussi (tâche 13d : décision de Rusmir du 15/12 au soir, après l'essai sur le Pixel) =====
+
+test('LUMIÈRE 13d: la nuit, le relief suit l\'inclinaison comme le jour ; « moins de mouvement » → l\'image fixe de nuit', () => {
+  // « Même la nuit tu as la lumière du téléviseur qui arrive de face » : aucune phase ne coupe plus le relief.
+  const phases = ['day', 'to-night', 'night', 'to-day'];
+  for (const phase of phases) {
+    const layers = nightLayers(phase);
+    assert.ok(!('dayLight' in layers), `${phase} : plus de « lumière du jour » qu'on éteint la nuit`);
+    // Les entrées de la décision ne viennent pas de la phase : la nuit posée suit comme le jour.
+    assert.equal(tiltMode({ reducedMotion: false, permission: 'unasked', hidden: false, drawing: true }), 'follow', `${phase} : suivi`);
+    assert.equal(tiltMode({ reducedMotion: false, permission: 'unasked', hidden: false, drawing: false }), 'watch', `${phase} : veille`);
+    assert.deepEqual(lightSurface({ reducedMotion: false, permission: 'unasked', measured: true, drawing: true }), { mount: true, shows: 'canvas' }, `${phase} : le canevas dès une mesure`);
+    assert.deepEqual(lightSurface({ reducedMotion: true, permission: 'unasked', measured: true, drawing: false }), { mount: false, shows: 'fixe' }, `${phase} : moins de mouvement`);
+  }
+  // Le jeu de couches suit le mode voulu ; l'image fixe du rendu DOM aussi (la paire de nuit dès le fondu vers la nuit).
+  assert.deepEqual(phases.map((p) => nightLayers(p).reliefSet), ['jour', 'nuit', 'nuit', 'jour']);
+  assert.deepEqual(phases.map((p) => nightLayers(p).nightShown), [false, true, true, false]);
+  // Le rendu DOM est posé hors de son fondu : c'est là seulement qu'un canevas qui n'était pas montré peut apparaître.
+  assert.deepEqual(phases.map((p) => nightLayers(p).settled), [true, false, true, false]);
+  // Les mêmes poids la nuit : l'atténuation de la télé est déjà dans les images (10 % de la force du jour).
+  assert.deepEqual([...LAYER_SETS], ['jour', 'nuit']);
+});
+
+test('LUMIÈRE 13d: le fondu suit la courbe ease-in-out des feuilles de style, celle du rendu DOM', () => {
+  assert.equal(easeInOut(0), 0);
+  assert.equal(easeInOut(1), 1);
+  close(easeInOut(0.5), 0.5, 1e-9, 'milieu');
+  // cubic-bezier(0.42, 0, 0.58, 1), évaluée ici dans l'autre sens : pour chaque paramètre s, le point (x(s), y(s)).
+  const bez = (s, p1, p2) => 3 * (1 - s) ** 2 * s * p1 + 3 * (1 - s) * s ** 2 * p2 + s ** 3;
+  for (let s = 0; s <= 1.0001; s += 0.01) close(easeInOut(bez(s, 0.42, 0.58)), bez(s, 0, 1), 1e-6, `s = ${s.toFixed(2)}`);
+  let prev = 0;
+  for (let t = 0; t <= 1.0001; t += 0.005) {
+    const e = easeInOut(t);
+    assert.ok(e >= prev - 1e-12, `croissante à ${t}`);
+    close(easeInOut(1 - t), 1 - e, 1e-9, `symétrique à ${t}`);
+    prev = e;
+  }
+  // Hors de [0, 1] ou illisible : bornée, jamais NaN.
+  assert.equal(easeInOut(-1), 0);
+  assert.equal(easeInOut(2), 1);
+  assert.equal(easeInOut(NaN), 0);
+});
+
+test('LUMIÈRE 13d: jour → nuit dans le canevas — l\'ancien jeu reste tant que le nouveau charge, puis 900 ms sans saut', () => {
+  let fade = steadySet('jour');
+  assert.equal(setMix(fade, 0), 0, '0 = le jour seul');
+  assert.equal(setFadeMoving(fade, 0), false);
+  assert.deepEqual(setsNeeded(fade, 'jour', 0), ['jour'], 'hors fondu, un seul jeu en mémoire');
+  // LIGHT : la nuit voulue, pas encore chargée → rien ne bouge, le jour reste à l'écran, la nuit se charge.
+  fade = setFadeToward(fade, 'nuit', false, 1000, false);
+  assert.equal(setMix(fade, 1200), 0, 'le jour reste affiché');
+  assert.equal(setFadeMoving(fade, 1200), false);
+  assert.deepEqual(setsNeeded(fade, 'nuit', 1200), ['jour', 'nuit'], 'le jour affiché et la nuit qui se charge');
+  // Chargée à 1 300 ms : le fondu part de là, en NIGHT_FADE_MS.
+  fade = setFadeToward(fade, 'nuit', true, 1300, false);
+  assert.equal(setMix(fade, 1300), 0, 'aucun saut au départ');
+  close(setMix(fade, 1300 + NIGHT_FADE_MS / 2), 0.5, 1e-9, 'mi-fondu');
+  assert.equal(setFadeMoving(fade, 1300 + NIGHT_FADE_MS - 1), true);
+  assert.deepEqual(setsNeeded(fade, 'nuit', 1750), ['jour', 'nuit'], 'pendant le fondu, les deux');
+  assert.equal(setMix(fade, 1300 + NIGHT_FADE_MS), 1, '1 = la nuit seule');
+  assert.equal(setFadeMoving(fade, 1300 + NIGHT_FADE_MS), false);
+  assert.deepEqual(setsNeeded(fade, 'nuit', 1300 + NIGHT_FADE_MS), ['nuit'], 'la nuit posée : le jour est rendu');
+  // Redemandé alors qu'il y va ou y est : inchangé.
+  assert.equal(setFadeToward(fade, 'nuit', true, 1500, false), fade);
+  // Et le retour au jour, une fois chargé.
+  const back = setFadeToward(fade, 'jour', true, 5000, false);
+  assert.equal(setMix(back, 5000), 1);
+  assert.equal(setMix(back, 5000 + NIGHT_FADE_MS), 0);
+  assert.deepEqual(setsNeeded(back, 'jour', 5000 + NIGHT_FADE_MS), ['jour']);
+});
+
+test('LUMIÈRE 13d: LIGHT rappuyé pendant le fondu — il repart d\'où il en est, sans saut, en proportion du chemin', () => {
+  let fade = setFadeToward(steadySet('jour'), 'nuit', true, 0, false);
+  const m = setMix(fade, 300);
+  assert.ok(m > 0 && m < 1);
+  fade = setFadeToward(fade, 'jour', true, 300, false);
+  close(setMix(fade, 300), m, 1e-12, 'aucun saut au demi-tour');
+  close(fade.ms, NIGHT_FADE_MS * m, 1e-9, 'le chemin restant, à la même allure');
+  assert.equal(setMix(fade, 300 + fade.ms), 0);
+  // Une suite d'allers et retours, image par image (16 ms) : jamais de saut, quelle que soit l'heure du changement, et
+  // jamais plus de deux jeux ; hors fondu, posé sur le jeu voulu, un seul.
+  const want = (t) => (t < 200 ? 'jour' : t < 520 ? 'nuit' : t < 610 ? 'jour' : t < 2000 ? 'nuit' : 'jour');
+  const loaded = (set, t) => set === 'jour' || t >= 350; // la nuit n'arrive qu'à 350 ms : le fondu l'attend
+  fade = steadySet('jour');
+  let prev = 0;
+  let maxStep = 0;
+  for (let t = 0; t <= 4000; t += 16) {
+    fade = setFadeToward(fade, want(t), loaded(want(t), t), t, false);
+    const mix = setMix(fade, t);
+    maxStep = Math.max(maxStep, Math.abs(mix - prev));
+    prev = mix;
+    const needed = setsNeeded(fade, want(t), t);
+    assert.ok(needed.length >= 1 && needed.length <= 2);
+    if (!setFadeMoving(fade, t) && mix === (want(t) === 'nuit' ? 1 : 0)) assert.deepEqual(needed, [want(t)], `posé à ${t} ms : un seul jeu`);
+    if (t < 350) assert.equal(mix, 0, `${t} ms : la nuit pas encore chargée, le jour reste`);
+  }
+  // La plus forte pente de ease-in-out est 1,72 : en 16 ms d'un fondu de 900 ms, 0,031 au plus.
+  assert.ok(maxStep < 0.035, `plus grand pas d'une image à la suivante : ${maxStep}`);
+  assert.equal(prev, 0, 'revenu au jour');
+});
+
+test('LUMIÈRE 13d: canevas pas encore montré — le jeu change d\'un coup, une fois chargé', () => {
+  let fade = setFadeToward(steadySet('jour'), 'nuit', false, 0, true);
+  assert.equal(setMix(fade, 0), 0, 'pas encore chargé : on attend');
+  assert.deepEqual(setsNeeded(fade, 'nuit', 0), ['jour', 'nuit']);
+  fade = setFadeToward(fade, 'nuit', true, 50, true);
+  assert.equal(setMix(fade, 50), 1, 'personne ne le voit : sans fondu');
+  assert.equal(setFadeMoving(fade, 50), false);
+  assert.deepEqual(setsNeeded(fade, 'nuit', 50), ['nuit']);
+  assert.deepEqual(steadySet('nuit'), { from: 1, to: 1, at: 0, ms: 0 });
+});
+
+test('LUMIÈRE 13d: un canevas pas encore montré n\'apparaît que sur le rendu DOM posé, au même jeu ; montré, il mène son fondu', () => {
+  const day = steadySet('jour');
+  const night = steadySet('nuit');
+  assert.equal(revealCanvas({ shown: false, settled: true, fade: day, want: 'jour', now: 0 }), true, 'le jour posé');
+  assert.equal(revealCanvas({ shown: false, settled: true, fade: night, want: 'nuit', now: 0 }), true, 'la nuit posée');
+  // Le rendu DOM en plein fondu (une première mesure arrivée juste après LIGHT) : sa première image sauterait.
+  assert.equal(revealCanvas({ shown: false, settled: false, fade: night, want: 'nuit', now: 0 }), false);
+  // Le canevas a encore l'ancien jeu (le nouveau charge) alors que le rendu DOM dessous a fini son fondu : attendre.
+  assert.equal(revealCanvas({ shown: false, settled: true, fade: day, want: 'nuit', now: 0 }), false);
+  const going = setFadeToward(day, 'nuit', true, 0, false);
+  assert.equal(revealCanvas({ shown: false, settled: true, fade: going, want: 'nuit', now: 100 }), false, 'en route');
+  // Déjà montré : il reste, pendant le fondu du rendu DOM dessous et pendant le sien.
+  assert.equal(revealCanvas({ shown: true, settled: false, fade: going, want: 'nuit', now: 100 }), true);
 });
 
 // ===== La touche enfoncée dans le canevas =====
@@ -335,6 +471,23 @@ test('LUMIÈRE: le canevas est du WebGL nu, mélangé en lumière linéaire, et 
   assert.ok(!/\d(\.\d+)?px\b/.test(src) && !/\b(left|top|width|height|right|bottom)\s*:\s*-?\d/.test(src), 'aucune position écrite en dur');
 });
 
+test('LUMIÈRE 13d: le canevas mélange aussi les couches de nuit, un seul jeu en mémoire hors fondu', () => {
+  const src = read(CANVAS);
+  // Les couches de nuit : l'image entière et la variante de TÉLÉPHONE de l'appareil, relevées et enfoncées.
+  assert.ok(src.includes('images.nuitCouches'), 'couches de nuit de l\'image entière');
+  assert.ok(/\]\.nuitCouches\b|\bphone\.nuitCouches\b/.test(src), 'couches de nuit de la variante de TÉLÉPHONE');
+  // Le passage et la mémoire sont décidés par la logique pure.
+  for (const fn of ['steadySet(', 'setFadeToward(', 'setMix(', 'setFadeMoving(', 'setsNeeded(', 'revealCanvas(']) assert.ok(src.includes(fn), `${fn} de la logique pure`);
+  // Pendant le fondu seulement, un programme qui lit les deux jeux et les mélange ; hors fondu, un jeu, quatre lectures.
+  assert.ok(src.includes('#define CROSSFADE') && src.includes('#ifdef CROSSFADE') && src.includes('u_mix'), 'le programme du fondu');
+  for (let i = 0; i < 8; i++) assert.ok(src.includes(`u_layer${i}`), `échantillonneur u_layer${i}`);
+  // Le jeu qui ne sert plus est rendu au GPU ; les mêmes poids, jour et nuit.
+  assert.ok(src.includes('deleteTexture('), 'textures rendues');
+  assert.ok(src.includes('lightWeights('), 'les poids de l\'inclinaison');
+  // La nuit n'éteint plus rien : ni `enabled` ni phase passée au crochet.
+  assert.ok(/useTiltLight\(\{ drawing \}\)/.test(src), 'le crochet ne reçoit que `drawing`');
+});
+
 test('LUMIÈRE: le crochet écoute l\'inclinaison et la relâche, demande l\'autorisation si elle existe, respecte « moins de mouvement »', () => {
   const src = read(TILT);
   assert.ok(/addEventListener\('deviceorientation', \w+\)/.test(src) && /removeEventListener\('deviceorientation', \w+\)/.test(src), 'écoute posée et retirée');
@@ -345,29 +498,31 @@ test('LUMIÈRE: le crochet écoute l\'inclinaison et la relâche, demande l\'aut
   assert.ok(src.includes('cancelAnimationFrame('), 'le lissage s\'arrête avec l\'écoute');
 });
 
-test('LUMIÈRE: le canevas n\'est monté que si la décision le dit, et rien ne précharge les couches du jour', () => {
+test('LUMIÈRE: le canevas n\'est monté que si la décision le dit, et rien ne précharge les couches', () => {
   const src = read(CANVAS);
-  const at = src.indexOf('export const RemoteDayLight');
-  assert.ok(at > 0, 'RemoteDayLight porte le crochet et décide');
+  const at = src.indexOf('export const RemoteRelief');
+  assert.ok(at > 0, 'RemoteRelief porte le crochet et décide');
   const light = src.slice(at);
   assert.ok(/surface\.mount\s*\?\s*<RemoteCanvas\b/.test(light) || /if \(!surface\.mount\) return null;/.test(light), 'canevas monté selon lightSurface');
   // Le canevas ne suit pas l'inclinaison lui-même : il reçoit la pose, et dit quand il dessine.
   const canvas = src.slice(src.indexOf('export const RemoteCanvas'), at);
   assert.ok(!canvas.includes('useTiltLight('), 'RemoteCanvas reçoit la pose');
-  // Aucune couche du jour demandée d'avance : 483 Ko et ~74 Mo de GPU ne se justifient que si la lumière bouge.
+  // Aucune couche demandée d'avance, ni du jour ni de la nuit : ~74 Mo de GPU ne se justifient que si la lumière bouge.
   const remote = read(COMPONENT);
   const preload = remote.slice(remote.indexOf('export function preloadRetroRemote('), remote.indexOf('export function useRetroRemotePreload('));
-  assert.ok(!/dayLayerUrls|images\.jour|jour-/.test(preload), 'le préchargement ne demande pas les couches du jour');
-  assert.ok(!remote.includes('dayLayerUrls'), 'RetroRemote ne connaît pas les couches du jour');
+  assert.ok(!/layerUrls|images\.jour|jour-|nuitCouches/.test(preload), 'le préchargement ne demande aucune couche');
+  assert.ok(!/layerUrls|nuitCouches/.test(remote), 'RetroRemote ne connaît pas les couches');
 });
 
 test('LUMIÈRE: la télécommande pose le canevas sur son rendu DOM et demande l\'inclinaison au premier appui', () => {
   const src = read(COMPONENT);
-  assert.ok(/<RemoteDayLight\b[^>]*pressed=\{keys\.pressed\}/.test(src), 'le canevas peint la touche enfoncée');
-  // Le rendu DOM reste : sans mesure, sans WebGL, à la perte du contexte, et la nuit.
+  assert.ok(/<RemoteRelief\b[^>]*pressed=\{keys\.pressed\}/.test(src), 'le canevas peint la touche enfoncée');
+  // Le rendu DOM reste : sans mesure, sans WebGL, à la perte du contexte, avec « moins de mouvement ».
   assert.ok(src.includes('images.fixe.releve') && src.includes('images.fixe.enfonce'), 'l\'image fixe reste dessous');
-  assert.ok(src.indexOf('styles.press') < src.indexOf('<RemoteDayLight'), 'le canevas couvre la photo et les touches DOM');
-  assert.ok(src.indexOf('<RemoteDayLight') < src.indexOf('styles.lamp'), 'voyants, diode, afficheur et zones d\'appui restent au-dessus');
+  assert.ok(src.indexOf('styles.press') < src.indexOf('<RemoteRelief'), 'le canevas couvre la photo et les touches DOM');
+  // Le jour comme la nuit : le canevas couvre aussi la paire de nuit du rendu DOM (tâche 13d).
+  assert.ok(src.indexOf('styles.night') > 0 && src.indexOf('styles.night') < src.indexOf('<RemoteRelief'), 'le canevas couvre la paire de nuit');
+  assert.ok(src.indexOf('<RemoteRelief') < src.indexOf('styles.lamp'), 'voyants, diode, afficheur et zones d\'appui restent au-dessus');
   assert.ok(src.includes('askTiltPermission()'), 'l\'appui est le geste qui demande l\'autorisation');
   const css = read(CSS);
   assert.ok(/\.canvas\s*\{[^}]*pointer-events:\s*none/.test(css), 'le canevas laisse passer le doigt');

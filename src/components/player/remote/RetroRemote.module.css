@@ -75,9 +75,9 @@
   transition: opacity var(--remote-travel) linear;
 }
 
-/* Le canevas du jour (RemoteCanvas.tsx) : les couches de lumière mélangées selon l'inclinaison, à la taille de
-   l'image, par-dessus la photo fixe et les touches DOM. Caché tant qu'il n'a rien dessiné, et à la perte du contexte :
-   le rendu DOM dessous reprend. */
+/* Le canevas du relief (RemoteCanvas.tsx) : les couches de lumière mélangées selon l'inclinaison, le jour comme la
+   nuit, à la taille de l'image, par-dessus tout le rendu DOM (photo fixe, touches, paire de nuit). Caché tant qu'il
+   n'est pas apparu, et à la perte du contexte : le rendu DOM dessous reprend. */
 .canvas {
   position: absolute;
   inset: 0;
@@ -88,9 +88,10 @@
   visibility: hidden;
 }
 
-/* La nuit (night-mode.ts) : la paire de nuit, opaque, par-dessus le jour (photo, touches DOM, canevas), en fondu de
-   --night-fade (900 ms, 0 avec « moins de mouvement », posé par RetroRemote.tsx). Effacée, elle n'est plus peinte
-   (visibility, à la fin du fondu seulement) ; posée, elle couvre le jour entier. */
+/* La nuit du rendu DOM (night-mode.ts) : la paire d'images fixes de nuit, opaque, par-dessus le jour (photo, touches
+   DOM), en fondu de --night-fade (900 ms, 0 avec « moins de mouvement », posé par RetroRemote.tsx), sous le canevas du
+   relief qui mène son propre fondu. Effacée, elle n'est plus peinte (visibility, à la fin du fondu seulement) ; posée,
+   elle couvre le jour entier. */
 .night {
   position: absolute;
   inset: 0;

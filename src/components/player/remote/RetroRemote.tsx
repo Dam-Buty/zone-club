@@ -12,7 +12,7 @@ import {
 } from './remote-logic';
 import type { HereVariant, RemoteKey, RemoteRect } from './remote-logic';
 import { NIGHT_FADE_MS, nightAt, nightLayers, readNightChoice } from './night-mode';
-import { RemoteDayLight } from './RemoteCanvas';
+import { RemoteRelief } from './RemoteCanvas';
 import { nightStorage, useNightMode } from './useNightMode';
 import { useRemoteKeys } from './useRemoteKeys';
 import type { RemoteKeyHandlers } from './useRemoteKeys';
@@ -20,21 +20,22 @@ import { askTiltPermission } from './useTiltLight';
 import styles from './RetroRemote.module.css';
 
 // La télécommande du Cast, photographiée (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 4 à 9.1).
-// Dessous, le rendu DOM en lumière fixe : l'image « fixe » relevée rendue dans Blender (tools/telecommande/), la
-// variante de TÉLÉPHONE, et la même touche reprise dans l'image « enfoncée » quand elle s'enfonce. Par-dessus, dès la
-// première vraie mesure d'inclinaison, le canevas du jour (RemoteCanvas.tsx, § 8 bis) mélange les couches de lumière
-// selon l'inclinaison du téléphone et peint lui-même la touche enfoncée ; sans mesure (PC), avec « moins de
-// mouvement », sur refus, sans WebGL ou à la perte du contexte, le rendu DOM reste seul ou reprend. Au-dessus de
-// tout, dessinés par la page : l'afficheur, les voyants, la diode, et une zone d'appui invisible sur chaque touche.
+// Dessous, le rendu DOM en lumière fixe (la pose de repos, téléphone tenu à 40°) : l'image « fixe » relevée rendue dans
+// Blender (tools/telecommande/), la variante de TÉLÉPHONE, et la même touche reprise dans l'image « enfoncée » quand elle
+// s'enfonce ; la nuit, la paire d'images fixes de nuit par-dessus. Par-dessus tout ce rendu DOM, dès la première vraie
+// mesure d'inclinaison, le canevas du relief (RemoteCanvas.tsx, § 8 bis) mélange les couches de lumière selon
+// l'inclinaison du téléphone, le jour comme la nuit, et peint lui-même la touche enfoncée ; sans mesure (PC), avec
+// « moins de mouvement », sur refus, sans WebGL ou à la perte du contexte, le rendu DOM reste seul ou reprend. Au-dessus
+// de tout, dessinés par la page : l'afficheur, les voyants, la diode, et une zone d'appui invisible sur chaque touche.
 // L'afficheur a ses trois lignes ; au premier appui sur TÉLÉPHONE ou RETOUR, la question de confirmation les efface et
 // s'écrit seule, en grand, sur toute sa largeur (§ 7, lcdView).
 //
 // La nuit (§ 8 bis, night-mode.ts et useNightMode.ts) : après le coucher du soleil à Paris, ou à la main avec LIGHT, la
-// paire d'images de nuit (relevée, et la touche enfoncée reprise dans l'image « enfoncée » de nuit) se pose en fondu
-// par-dessus le jour, sous les voyants, la diode, l'afficheur et les zones d'appui. Pendant tout le fondu, le jour reste
-// tel qu'il est affiché (canevas ou rendu DOM) ; le canevas n'est coupé qu'une fois la nuit posée (pas de relief la nuit),
-// et il revient sous la nuit qui s'efface au retour du jour. L'afficheur prend alors une encre plus noire, sur sa vitre
-// rétroéclairée de l'image de nuit ; les voyants ne changent pas.
+// paire d'images fixes de nuit (relevée, et la touche enfoncée reprise dans l'image « enfoncée » de nuit) se pose en
+// fondu par-dessus le jour du rendu DOM, et le canevas du relief passe de ses couches du jour à celles de la nuit : même
+// la nuit, la télé éclaire la télécommande de face, faiblement, et l'ombre suit l'inclinaison (décision de Rusmir du
+// 15/12 au soir). L'afficheur prend alors une encre plus noire, sur sa vitre rétroéclairée de l'image de nuit ; les
+// voyants ne changent pas.
 //
 // Aucune position n'est inventée ici : toutes viennent de public/telecommande/suivi.json, en pixels de l'image. La
 // plaque garde ces pixels et une seule transformation la met à l'échelle de l'écran (`fitRemote`) ; les zones d'appui
@@ -232,11 +233,8 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
             />
           ))}
 
-          {/* La lumière du jour selon l'inclinaison, et la touche enfoncée dans cette lumière : couvre ce qui précède.
-              Coupée seulement la nuit posée, après le fondu. */}
-          <RemoteDayLight here={here} pressed={keys.pressed} enabled={layers.dayLight} />
-
-          {/* La nuit : la paire de nuit en fondu par-dessus le jour ; seules les inscriptions luisent. Opaque une fois posée. */}
+          {/* La nuit du rendu DOM : la paire d'images fixes de nuit en fondu par-dessus le jour ; seules les inscriptions
+              luisent. Opaque une fois posée. */}
           <div className={`${styles.night}${layers.nightShown ? ` ${styles.nightOn}` : ''}`} aria-hidden="true">
             <img className={styles.photo} src={suivi.images.nuit.releve} alt="" draggable={false} decoding="async" />
             <img className={styles.layer} style={placed(suivi.varianteTelephone)} src={nightVariant.releve} alt="" draggable={false} decoding="async" />
@@ -248,6 +246,10 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
               />
             ))}
           </div>
+
+          {/* Le relief selon l'inclinaison, le jour comme la nuit, et la touche enfoncée dans cette lumière : couvre tout
+              le rendu DOM qui précède. Il change de jeu de couches avec la phase et n'apparaît que sur un rendu DOM posé. */}
+          <RemoteRelief here={here} pressed={keys.pressed} set={layers.reliefSet} settled={layers.settled} />
 
           {/* Le voyant descend avec sa touche (`dyEnfonce`), dans le même temps qu'elle. */}
           {REMOTE_LAMPS.map((lamp) => (
@@ -338,8 +340,9 @@ function decodeAhead(src: string): Promise<void> {
  * Charge et décode d'avance les images du mode en cours, puis celles de l'autre (§ 9 de la spec) : le jour, l'image fixe
  * (relevée, enfoncée) et la variante de TÉLÉPHONE de cet appareil ; la nuit, la paire de nuit et sa variante. Avec la
  * police de l'afficheur : la télécommande apparaît d'un coup, texte compris, quand la télé prend le film, et LIGHT trouve
- * l'autre mode déjà décodé. Les couches du jour ne sont jamais demandées d'avance : le canevas ne les charge qu'à la
- * première vraie mesure d'inclinaison (RemoteDayLight), et l'image fixe tient la place d'ici là. Idempotent.
+ * l'autre mode déjà décodé. Les couches du relief, du jour comme de la nuit, ne sont jamais demandées d'avance : le
+ * canevas ne charge que celles du mode en cours, à la première vraie mesure d'inclinaison (RemoteRelief), et l'image
+ * fixe tient la place d'ici là. Idempotent.
  */
 export function preloadRetroRemote(): void {
   if (typeof window === 'undefined' || preloaded.length > 0) return;
