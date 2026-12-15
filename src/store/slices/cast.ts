@@ -6,12 +6,12 @@ import type { CastEvent, CastState } from '../../cast/cast-machine'
 import { castSubtitleScale, readableSubtitleSize } from '../../cast/cast-labels'
 import type { CastSubtitleSize } from '../../cast/cast-labels'
 import { castMediaRequest, rentalGoneFilm, settle } from '../../cast/cast-wire'
-import { planVersionChange } from '../../cast/remote-keys'
+import { planVersionChange, versionPressGate } from '../../cast/remote-keys'
 import { getCastState, initCast, sendCast, setCastSubtitle, setCastSubtitleScale, subscribeCast } from '../../cast/cast-service'
 import { holdBackGuards } from '../../hooks/useBackGuard'
 import type { CastPorts } from '../../cast/cast-service'
 import { buildCastSubtitleTracks } from '../../utils/cast-subtitles'
-import { resolvedVersion } from '../../utils/version-choice'
+import { filmChoiceIn, resolvedVersion, sameVersion } from '../../utils/version-choice'
 import type { VersionChoice } from '../../utils/version-choice'
 import { versionDecisionFor } from './version'
 
@@ -59,9 +59,10 @@ export interface CastSlice {
   /**
    * Change la version jouée sur la télé (touches VF, VO, ST FR, ST EN). Le choix du film est retenu d'abord. Même piste
    * audio : les sous-titres seuls changent, sans coupure. Autre piste : la télé recharge l'autre fichier à la même
-   * seconde, et revient à l'ancienne version s'il ne se lance pas (le choix du film revient avec elle).
+   * seconde, et revient à l'ancienne version s'il ne se lance pas (le choix du film revient avec elle). Rend vrai quand
+   * l'appui est pris en compte (envoyé, ou choix retenu hors télé), faux quand il est ignoré (télé occupée, rien à changer).
    */
-  castVersion: (filmId: number, next: VersionChoice) => void
+  castVersion: (filmId: number, next: VersionChoice) => boolean
   /** Défilement par sauts : 1 avance, -1 recule. */
   castScan: (direction: 1 | -1) => void
   /** Retour au début du film. */
@@ -243,12 +244,12 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
       const s = get()
       const service = getCastState()
       const current = resolvedVersion(versionDecisionFor(s, filmId))
-      const onTv = service.phase === 'remote' && service.filmId === filmId
-      // Un chargement ou un saut est en cours : la machine ignorerait la demande, le choix ne bouge donc pas non plus.
-      if (onTv && service.busy) return
-      if (!onTv) {
+      const gate = versionPressGate({ phase: service.phase, serviceFilmId: service.filmId, filmId, busy: service.busy })
+      // La télé tient ce film sans pouvoir répondre : la machine ignorerait la demande, le choix ne bouge donc pas non plus.
+      if (gate === 'ignore') return false
+      if (gate === 'retain') {
         s.chooseFilmVersion(filmId, next)
-        return
+        return true
       }
       const rental = s.getRental(filmId)
       const plan = planVersionChange({
@@ -260,17 +261,19 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
         subtitles: buildCastSubtitleTracks(rental?.streamingUrls),
         scale: castSubtitleScale(readableSubtitleSize(s.castSubtitleSize)),
       })
-      if (plan.kind === 'none' || current === null) return
+      if (plan.kind === 'none' || current === null) return false
       s.chooseFilmVersion(filmId, next)
       if (plan.kind === 'subtitles') {
         void setCastSubtitle(plan.trackId).then((ok) => {
-          if (!ok) get().chooseFilmVersion(filmId, current)
+          // Un appui plus récent a pu changer le choix : on ne rend l'ancien que si c'est encore le nôtre.
+          if (!ok && sameVersion(filmChoiceIn(get().filmVersions, filmId), next)) get().chooseFilmVersion(filmId, current)
         })
-        return
+        return true
       }
-      sendCast({ type: 'REQUEST_VERSION', filmId, media: plan.media, fallback: plan.fallback, labels: plan.labels })
-      // Après l'envoi : la machine efface d'abord le message d'un changement précédent, que ce qui suit ne doit pas relire.
+      // AVANT l'envoi : la machine traite un échec de chargement synchrone dans la même pile, `publish` doit déjà le savoir.
       kept.set(filmId, current)
+      sendCast({ type: 'REQUEST_VERSION', filmId, media: plan.media, fallback: plan.fallback, labels: plan.labels })
+      return true
     },
     castScan: (direction) => ask({ type: 'SCAN', direction, at: Date.now() }),
     castRestart: () => ask({ type: 'COMMAND', command: { kind: 'restart' } }),

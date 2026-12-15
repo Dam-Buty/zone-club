@@ -204,6 +204,7 @@ export function castSubtitleSizeLcd(size: CastSubtitleSize): string {
     case 'normal': return 'ST NORMAL';
     case 'grand': return 'ST GRAND';
     case 'tres-grand': return 'ST TRÈS GRAND';
+    default: return 'ST NORMAL';
   }
 }
 
@@ -213,5 +214,6 @@ export function nextSubtitleSize(size: CastSubtitleSize): CastSubtitleSize {
     case 'normal': return 'grand';
     case 'grand': return 'tres-grand';
     case 'tres-grand': return 'normal';
+    default: return 'grand';
   }
 }

@@ -81,3 +81,15 @@ export function planVersionChange(i: {
   if (!media || !fallback) return { kind: 'none' };
   return { kind: 'reload', media, fallback, labels: { asked: versionLcd(next), kept: versionLcd(current) } };
 }
+
+/**
+ * Que fait un appui de version selon ce que tient la télé ? `send` : elle joue CE film et accepte (phase `remote`, rien en
+ * vol) ; `retain` : elle n'a pas ce film (ou rien), seul le choix du film est retenu ; `ignore` : elle tient ce film mais
+ * ne peut pas répondre (chargement, sélecteur, connexion, liaison perdue, commande en vol) — retenir le choix le
+ * désynchroniserait de ce qui jouera, comme la machine ignore la demande.
+ */
+export function versionPressGate(i: { phase: string; serviceFilmId: number | null; filmId: number; busy: boolean }): 'send' | 'retain' | 'ignore' {
+  const holdsFilm = i.serviceFilmId === i.filmId && i.phase !== 'idle' && i.phase !== 'ended';
+  if (!holdsFilm) return 'retain';
+  return i.phase === 'remote' && !i.busy ? 'send' : 'ignore';
+}

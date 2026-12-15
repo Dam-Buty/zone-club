@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 // offres de la prod, et le calcul du changement (mêmes sous-titres seuls / autre piste = rechargement à la même seconde).
 
 const VC = await import('../../src/utils/version-choice.ts');
-const { versionForKey, subtitleForKey, versionLcd, planVersionChange } = await import('../../src/cast/remote-keys.ts');
-const { castSubtitleScale, readableSubtitleSize } = await import('../../src/cast/cast-labels.ts');
+const { versionForKey, subtitleForKey, versionLcd, planVersionChange, versionPressGate } = await import('../../src/cast/remote-keys.ts');
+const { castSubtitleScale, readableSubtitleSize, nextSubtitleSize, castSubtitleSizeLcd } = await import('../../src/cast/cast-labels.ts');
 const { buildCastSubtitleTracks } = await import('../../src/utils/cast-subtitles.ts');
 
 const OFFERS = {
@@ -115,4 +115,22 @@ test('REMOTE KEYS: la taille des sous-titres — une valeur inconnue vaut normal
   }
   assert.equal(castSubtitleScale('grand'), 1.5);
   assert.equal(castSubtitleScale('tres-grand'), 2);
+});
+
+test('REMOTE KEYS: garde d\'appui — envoyer, retenir seul, ou ignorer', () => {
+  const g = (phase, serviceFilmId, busy = false) => versionPressGate({ phase, serviceFilmId, filmId: 7, busy });
+  assert.equal(g('remote', 7), 'send');
+  assert.equal(g('remote', 7, true), 'ignore', 'commande en vol');
+  for (const phase of ['loading', 'choosing', 'connecting', 'lost']) assert.equal(g(phase, 7), 'ignore', phase);
+  assert.equal(g('remote', 8), 'retain', 'la télé joue un autre film');
+  assert.equal(g('idle', null), 'retain');
+  assert.equal(g('idle', 7), 'retain', 'film mémorisé au repos');
+  assert.equal(g('ended', 7), 'retain');
+});
+
+test('REMOTE KEYS: taille inconnue — plus aucun undefined', () => {
+  for (const odd of [undefined, null, 'énorme']) {
+    assert.equal(typeof castSubtitleSizeLcd(odd), 'string');
+    assert.ok(['normal', 'grand', 'tres-grand'].includes(nextSubtitleSize(odd)));
+  }
 });
