@@ -295,6 +295,54 @@ Rendu : LIGHT inverse jour ↔ nuit (enfoncement et clac comme les autres touche
 
 ---
 
+### Task 13b: STOP en arrêt de magnétoscope (décision de Rusmir du 15/12, après l'essai sur la vraie télé)
+
+**Files:**
+- Modify: `src/cast/cast-machine.ts`, `src/cast/cast-service.ts` (ou `cast-tv.ts`), `src/store/slices/cast.ts`, `src/components/player/remote/remote-logic.ts`, `useRemoteKeys.ts`
+- Test: `tests/domain/cast-machine*.test.mjs`, `tests/domain/remote-logic.test.mjs` (ou les fichiers existants équivalents)
+
+Spec § 5, ligne ■ STOP. **STOP** : la télé arrête le film (média déchargé, écran d'accueil du récepteur), la séance Cast
+RESTE ouverte, la télécommande reste à l'écran (phase `remote`, média arrêté), l'afficheur dit « ■ STOP » et garde la
+position au compteur ; **PLAY** relance le même film, même version, à la position gardée (chargement comme un
+changement de version, afficheur « CHARGEMENT… ») ; **⏮ REW** à l'arrêt ramène la position gardée à 0:00:00 (PLAY
+repart du début) ; **VF / VO / ST** à l'arrêt changent le choix retenu pour le prochain PLAY sans rien charger ; BACK, FF,
+MUTE, VOL, TAILLE ST à l'arrêt : diode qui clignote ou effet sur la seule séance (volume), jamais un chargement ;
+**TÉLÉPHONE** à l'arrêt reprend sur le téléphone à la position gardée ; **RETOUR** ferme le lecteur, la séance reste ;
+la fin de location et la liaison perdue se comportent comme aujourd'hui. Le serveur garde la position (la location
+n'est pas notée vue). L'ancien « Arrêter » (`castStop` → `leaveTv(…, false)`) n'est plus appelé par la télécommande.
+
+- [ ] **Step 1: Tests (rouges)** dans la machine pure : STOP en `remote` → média arrêté, séance gardée, position gardée,
+  aucun `resume` vers le téléphone ; PLAY à l'arrêt → un seul chargement à la position gardée (double PLAY → un seul) ;
+  REW à l'arrêt → position 0 sans chargement ; VF/VO à l'arrêt → choix retenu, rien chargé ; TÉLÉPHONE à l'arrêt →
+  reprise locale à la position gardée ; fin de location à l'arrêt → comme aujourd'hui.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase`.
+- [ ] **Step 3: Sur le Pixel et la vraie télé** (avec Rusmir) : STOP, puis PLAY reprend à la même seconde ; REW puis PLAY
+  repart du début.
+- [ ] **Step 4: Commit** `feat(telecommande): STOP arrête la télé comme un magnétoscope, PLAY reprend`
+
+---
+
+### Task 13c: La confirmation en grand sur l'afficheur (décision de Rusmir du 15/12, après l'essai sur le Pixel)
+
+**Files:**
+- Modify: `src/components/player/remote/remote-logic.ts` (`confirmLcd`, `lcdLines` ou une forme d'afficheur « message plein »), `RetroRemote.tsx`, `RetroRemote.module.css`
+- Test: les tests de `remote-logic` et `retro-remote` existants
+
+Spec § 7 (nouvelle forme). Au premier appui sur RETOUR ou TÉLÉPHONE, l'afficheur EFFACE ses trois lignes (titre,
+compteur, état, volume) et montre sur toute sa largeur, en grand (au moins la taille du compteur pour la question), deux
+lignes : RETOUR → « SORTIR ? » / « RÉAPPUYER SUR RETOUR » ; TÉLÉPHONE → « SUR LE TÉLÉPHONE ? » / « RÉAPPUYER SUR
+TÉLÉPHONE » (ORDINATEUR : « SUR L'ORDINATEUR ? » / « RÉAPPUYER SUR ORDINATEUR » ; TABLETTE : « SUR LA TABLETTE ? » /
+« RÉAPPUYER SUR TABLETTE »), espace insécable avant « ? ». Le reste du contrat de confirmation ne change pas (second appui
+sur la même touche dans le délai, autre touche = annule et agit, délai écoulé = annule, `confirm` seul exécute). Les
+anciens textes « … ? RAPPUYER » disparaissent. Le message tient dans l'afficheur à toutes les tailles d'écran
+(360 × 780 à 1 440 × 900), sans défiler.
+
+- [ ] **Step 1: Tests (rouges)** : les textes exacts ci-dessus pour les trois appareils et RETOUR ; pendant la question,
+  aucune des trois lignes ordinaires n'est rendue ; après annulation ou délai, l'afficheur revient à son contenu.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase`.
+- [ ] **Step 3: Captures** (provisoires) aux quatre tailles, montrées à Rusmir.
+- [ ] **Step 4: Commit** `feat(telecommande): la question de confirmation en grand sur l'afficheur`
+
 ## Partie D — l'appareil
 
 ### Task 14: Recette sur le Pixel 9a et le vidéoprojecteur, documentation

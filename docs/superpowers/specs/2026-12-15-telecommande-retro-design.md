@@ -134,7 +134,7 @@ TÉLÉPHONE est donc rendue en trois variantes d'inscription — **TÉLÉPHONE, 
 | TAILLE ST | normale → grande → très grande → normale, sur la télé, en cours de lecture (spec du 19/11, § 7.3) ; retenue sur l'appareil. Si la recette montre que le récepteur standard ne change pas le style en cours de lecture, la télé recharge le film à la même seconde, une seconde après le dernier appui (même mécanisme que VF/VO) (§ 13) | « ST GRAND » pendant 1,5 s |
 | ⏮ REW | la télé revient au début et s'y met en pause | le compteur défile jusqu'à 0:00:00 (§ 13) |
 | ◀◀ BACK / ▶▶ FF | ×2, puis ×4, puis vitesse normale, par sauts (spec du 19/11, § 7.2, essai du 21/11) | « REW x2 », « FF x4 » |
-| ■ STOP | **premier appui**, comme l'actuel « Arrêter » (`castStop`) | — |
+| ■ STOP | **arrêt de magnétoscope** (décision de Rusmir, 15/12, après essai sur la vraie télé : l'ancien « Arrêter », qui renvoyait le film en pause sur le téléphone, était brusque et faisait doublon avec TÉLÉPHONE) : la télé arrête le film et revient à son écran d'accueil, la séance Cast reste ouverte et la télécommande reste à l'écran ; **PLAY** relance le film à la même seconde (rechargement, comme VF/VO) ; ⏮ REW puis PLAY repart du début ; pour quitter : TÉLÉPHONE ou RETOUR | « ■ STOP », la position gardée au compteur |
 | ▶ ❚❚ PLAY / PAUSE | lecture ou pause ; pendant un défilement, retour à la vitesse normale | « ▶ PLAY », « ❚❚ PAUSE » |
 | VOL ▲ / ▼ | volume de la télé par pas ; maintenue, la touche répète ; ▲ rétablit le son coupé | « VOL 60 » |
 | LIGHT | passe à la main du jour à la nuit et inversement (§ 8 bis) ; rien ne part vers la télé, la diode infrarouge reste éteinte | — |
@@ -203,10 +203,15 @@ Le panneau d'attente actuel ne remplace pas la télécommande pour un changement
 Décision de Rusmir (15/12) : **RETOUR et le changement de diffuseur (TÉLÉPHONE) demandent une confirmation ; tout le
 reste agit au premier appui**, STOP compris.
 
-Forme (mon choix) : pas de fenêtre par-dessus. Au premier appui, l'afficheur clignote « TÉLÉPHONE ? RAPPUYER » (ou
-« RETOUR À LA BORNE ? RAPPUYER », « RETOUR AU VIDÉOCLUB ? RAPPUYER »). Un second appui sur **la même touche** dans les
-3 secondes confirme. Un appui sur une autre touche annule (et cette autre touche agit normalement), 3 secondes sans
-rien annulent aussi.
+Forme (**décision de Rusmir du 15/12, après l'essai sur le Pixel** : le premier texte, « RETOUR À LA BORNE ? RAPPUYER »
+sur une ligne, ne se voyait pas ; personne ne devinait qu'il fallait rappuyer) : pas de fenêtre par-dessus. Au premier
+appui, **l'afficheur efface tout** (titre, compteur, état, volume) et affiche **en grand, sur toute sa largeur**, la
+question puis la touche à rappuyer :
+- RETOUR : « SORTIR ? » puis « RÉAPPUYER SUR RETOUR » ;
+- TÉLÉPHONE : « SUR LE TÉLÉPHONE ? » puis « RÉAPPUYER SUR TÉLÉPHONE » (ORDINATEUR : « SUR L'ORDINATEUR ? » /
+  « RÉAPPUYER SUR ORDINATEUR » ; TABLETTE : « SUR LA TABLETTE ? » / « RÉAPPUYER SUR TABLETTE »).
+Un second appui sur **la même touche** dans le délai confirme ; un appui sur une autre touche annule (et cette autre
+touche agit normalement) ; le délai écoulé annule aussi et l'afficheur revient à son contenu.
 
 ## 8. L'afficheur
 
@@ -239,6 +244,11 @@ le noir « sans éclairer tout le téléphone ».
   donc `DeviceOrientationEvent.requestPermission()` **si elle existe**, au premier appui sur une touche (il faut un
   geste du visiteur) ; sans réponse ou sur un refus, la lumière reste fixe. Le constructeur vérifie à l'étape 1
   (§ 11) ce que fait le Chrome du Pixel.
+  **Mesuré le 15/12/2026 sur le Pixel 9a (Chrome 159.0.8154.58, `http://localhost` par `adb reverse`, contexte
+  sécurisé)** : `DeviceOrientationEvent.requestPermission` **existe** et, appelée sans geste, se résout en `granted`
+  sans fenêtre ; `deviceorientation` arrive sans geste ni autorisation : ~1 événement/s au repos (seulement quand
+  l'angle change), 56/s en mouvement (562 en 10 s, écart maximal 100 ms), `beta` vu de −13,6° à 66,5°, `gamma` de
+  −22,8° à 6,2°, jamais `null`, `absolute: false`.
 - **Pas de boussole utile** : on suppose la télé droit devant le visiteur, au-delà du haut du téléphone.
 - Écartés : la caméra avant comme posemètre (autorisation de caméra, témoin d'Android allumé, exposition automatique
   qui fausse la mesure) et le thème sombre du téléphone comme signal (Rusmir, 15/12).
