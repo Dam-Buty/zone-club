@@ -85,8 +85,12 @@ test('TÉLÉCOMMANDE: la zone utile va de la diode au bas du magnétoscope, la d
 
 test('TÉLÉCOMMANDE: chaque image nommée existe, en WebP, à la bonne taille', () => {
   const s = lis();
+  // Les clés mêmes du suivi : ni série manquante, ni image en trop que la page ignorerait.
+  assert.deepEqual(Object.keys(s.images).sort(), ['fixe', 'jour', 'nuit', 'telephone']);
+  assert.deepEqual(Object.keys(s.images.jour).sort(), [...COUCHES].sort());
+  assert.deepEqual(Object.keys(s.images.telephone).sort(), [...VARIANTES].sort());
+  for (const v of VARIANTES) assert.deepEqual(Object.keys(s.images.telephone[v]).sort(), [...COUCHES, 'nuit', 'fixe'].sort());
   const liste = images(s);
-  assert.equal(liste.length, 4 * 2 + 2 * 2 + 3 * 6 * 2);
   for (const [nom, src, [L, H]] of liste) {
     assert.match(src, /^\/telecommande\/[a-z0-9-]+\.webp$/, nom);
     const fichier = path.join(ROOT, 'public', src);
@@ -104,5 +108,9 @@ test('TÉLÉCOMMANDE: la pose fixe est à 40°, ses poids couvrent les quatre co
   assert.deepEqual([poseFixe.beta, poseFixe.gamma], [40, 0]);
   assert.deepEqual(Object.keys(poseFixe.poids).sort(), [...COUCHES].sort());
   assert.equal(poseFixe.poids.ambiance, 1);
-  for (const c of COUCHES) assert.ok(poseFixe.poids[c] >= 0 && poseFixe.poids[c] <= 1, c);
+  // Le modèle de tools/telecommande/sorties.py (poids()) : rasantes cos² beta, face sin² beta, pas de penché à 0°.
+  const b = (40 * Math.PI) / 180;
+  assert.ok(Math.abs(poseFixe.poids['haut-gauche'] - Math.cos(b) ** 2) < 1e-3, 'haut-gauche = cos² 40°');
+  assert.ok(Math.abs(poseFixe.poids['haut-droite'] - Math.cos(b) ** 2) < 1e-3, 'haut-droite = cos² 40°');
+  assert.ok(Math.abs(poseFixe.poids.face - Math.sin(b) ** 2) < 1e-3, 'face = sin² 40°');
 });

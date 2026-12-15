@@ -68,7 +68,7 @@ Les images sont **opaques, sur fond noir** : la page pose la télécommande sur 
 
 ### Le fichier de suivi (`public/telecommande/suivi.json`)
 
-Pixels de l'image (origine en haut à gauche), image de `taille` = [1080, 2153].
+Pixels de l'image (origine en haut à gauche) ; `taille` : 1 080 de large, la hauteur sort du cadrage de la caméra.
 
 | Champ | Contenu |
 |---|---|
@@ -90,3 +90,40 @@ et borne() qui ramène dans [0, 1] (en penchant, la rasante du côté opposé s'
 
 Les couches sont en couleur et non en luminance seule : RETOUR, l'afficheur et l'aluminium portent leur teinte dans
 chaque couche.
+
+### Poids, qualité et vérifications (mesurés le 15/12/2026, 128 échantillons)
+
+| Mode | Ce que la page charge | Poids |
+|---|---|---|
+| Jour (relief selon l'inclinaison) | 4 couches × relevée et enfoncée | 483 Ko |
+| Repli sans WebGL | `fixe` relevée et enfoncée | 144 Ko |
+| Nuit | relevée et enfoncée | 87 Ko |
+| Variantes de TÉLÉPHONE | 3 appareils × 6 images × 2 états (un visiteur n'en charge qu'une, ~30 Ko) | 90 Ko |
+
+**Qualité WebP 90**, choisie sur ce que la page affiche vraiment, la somme des quatre couches décodées (pose de 40°,
+quatre couches relevées) :
+
+| Qualité | Poids | PSNR | Grain du caoutchouc (à la définition du Pixel) |
+|---|---|---|---|
+| 60 | 96 Ko | 40,1 dB | effacé |
+| 70 | 107 Ko | 40,9 dB | effacé |
+| 80 | 140 Ko | 42,0 dB | effacé |
+| 85 | 175 Ko | 42,9 dB | nettement adouci |
+| **90** | **243 Ko** | **44,0 dB** | à peine adouci |
+| 95 | 418 Ko | 44,6 dB | presque intact |
+| sans perte | 3 246 Ko | 55,6 dB | intact |
+
+Le « plus léger qui ne se voit pas » (§ 9 de la spec) : sous 90, le grain du caoutchouc, qui fait le photoréalisme,
+disparaît ; 95 coûte 70 % de plus pour presque rien.
+
+Vérifications de la chaîne :
+
+- **Rien n'émet de jour** : sans lumière ni ambiance, l'image est noire (max 8 × 10⁻⁶). La somme des couches ne compte
+  donc aucune émission plusieurs fois.
+- **Additivité, zone par zone** : à 40°, somme pondérée des couches contre un rendu complet aux énergies × poids, en
+  sRGB — afficheur, RETOUR, PLAY, VF, vitre infrarouge, aluminium : moyennes égales à 0,1 près, écart moyen 0,04 à
+  0,58 ; image entière : écart moyen 0,32, 99ᵉ centile 2,0.
+- **Hautes lumières** : les couches rasantes dépassent 1 sur 0,007 % des pixels (reflets ponctuels, max 1,49),
+  écrêtés par le WebP 8 bits ; négligeable.
+- **Variantes de TÉLÉPHONE** rendues sur leur seul rectangle : alignées au pixel sur l'image entière (écart moyen sur
+  les bords 0,00035 en linéaire, contre ~0,003 décalé d'une ligne).
