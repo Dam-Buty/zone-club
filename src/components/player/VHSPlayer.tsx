@@ -3,6 +3,7 @@ import { useStore } from '../../store';
 import { VHSEffects } from './VHSEffects';
 import { VHSControls } from './VHSControls';
 import { CastPanels } from './CastPanels';
+import { castCoversPlayer } from './remote/remote-logic';
 import { readHereLabel } from './here-label';
 import { CastNoticeLine, OtherFilmBanner } from './CastNotices';
 import { PlaybackFailurePanel } from './PlaybackFailurePanel';
@@ -61,7 +62,7 @@ export function VHSPlayer() {
   // Page rechargée : la machine ne sait pas encore si la TV joue ce film (film mémorisé) — il ne part pas ici d'office.
   const castPendingHere = useStore(state => castPending(state.cast, state.currentPlayingFilm, state.lastCastFilmId));
   // La TV a ce film, ou le prend : les panneaux du Cast couvrent le lecteur.
-  const remoteActive = view !== 'local' && view !== 'other-on-tv' && view !== 'ended';
+  const remoteActive = castCoversPlayer(view);
   // La TV a ce film, le prend, ou vient de le finir : la vidéo locale se tait (jamais sur les deux écrans, et jamais
   // sous « BE KIND REWIND »). Un AUTRE film sur la TV laisse la main à celui-ci.
   const tvOwnsFilm = !playsHere(view);
@@ -1220,7 +1221,8 @@ export function VHSPlayer() {
         )}
       </video>
 
-      <VHSEffects playerState={playerState} />
+      {/* Le grain relit un canevas plein écran à chaque image : sous un panneau du Cast, c'est de la page perdue. */}
+      {!remoteActive && <VHSEffects playerState={playerState} />}
 
       {/* Blue screen (stop state) */}
       {showBlueScreen && (

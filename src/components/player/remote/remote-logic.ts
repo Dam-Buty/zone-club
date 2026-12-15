@@ -626,6 +626,14 @@ export function showsRemote(view: CastView, swapping: boolean): boolean {
   return view === 'remote' || (view === 'loading' && swapping);
 }
 
+/**
+ * Un panneau du Cast couvre le lecteur : tout ce que `CastPanels` affiche (télécommande, attente du sélecteur, de la
+ * connexion ou du lancement, liaison perdue). Hors lecture locale, autre film sur la TV et film fini, qui ne montrent rien.
+ */
+export function castCoversPlayer(view: CastView): boolean {
+  return view !== 'local' && view !== 'other-on-tv' && view !== 'ended';
+}
+
 /** La piste audio d'un nom de version de `versionLcd` : « VF », « VF · ST FR » → VF ; « VO », « VOSTFR », « VO · ST EN » → VO. */
 function audioOfLcd(name: string): 'VF' | 'VO' {
   return name.startsWith('VF') ? 'VF' : 'VO';

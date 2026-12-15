@@ -587,3 +587,14 @@ test('TÉLÉCOMMANDE LECTEUR: un refus tardif des sous-titres par la télé se l
   assert.equal(RL.REMOTE_SUBTITLES_REFUSED_LCD, 'ST INDISPONIBLES SUR LA TV');
   assert.equal(lcdLines({ ...base, message: RL.REMOTE_SUBTITLES_REFUSED_LCD }).bottom[0], 'ST INDISPONIBLES SUR LA TV');
 });
+
+test('TÉLÉCOMMANDE LECTEUR: le panneau du Cast couvre le lecteur dans toute phase où CastPanels affiche quelque chose', () => {
+  for (const view of ['remote', 'loading', 'choosing', 'connecting', 'lost']) {
+    assert.equal(RL.castCoversPlayer(view), true, view);
+  }
+  for (const view of ['local', 'other-on-tv', 'ended']) {
+    assert.equal(RL.castCoversPlayer(view), false, view);
+  }
+  // Un changement de version (`loading` avec swap) garde la télécommande : le lecteur reste couvert.
+  assert.equal(RL.castCoversPlayer('loading'), RL.showsRemote('loading', true));
+});

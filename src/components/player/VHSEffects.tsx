@@ -20,7 +20,7 @@ export function VHSEffects({ playerState, intensity = 1 }: VHSEffectsProps) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animationId: number;
+    let animationId = 0;
 
     const render = () => {
       const isDistorted = playerState === 'rewinding' || playerState === 'fastforwarding';
@@ -102,9 +102,20 @@ export function VHSEffects({ playerState, intensity = 1 }: VHSEffectsProps) {
       animationId = requestAnimationFrame(render);
     };
 
-    render();
+    // Page cachée : la boucle s'arrête (rien n'est vu, et le grain coûte cher) et reprend au retour.
+    const onVisibility = () => {
+      cancelAnimationFrame(animationId);
+      if (document.visibilityState === 'hidden') return;
+      animationId = requestAnimationFrame(render);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
-    return () => cancelAnimationFrame(animationId);
+    if (document.visibilityState !== 'hidden') render();
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      cancelAnimationFrame(animationId);
+    };
   }, [playerState, intensity]);
 
   return (

@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { readText } from '../helpers/repo.mjs';
+
+// Mesuré sur le Pixel 9a (15/12) : sous la télécommande, la boucle de VHSEffects (grain relu pixel par pixel sur un
+// canevas 1920x1080) prenait 68 % du CPU et tenait la page à 9-10 images/s. Gardes statiques sur le montage et la boucle ;
+// la décision « le lecteur est couvert » est testée dans remote-logic.test.mjs.
+
+const read = (rel) => readText(path.join(process.cwd(), rel));
+
+test('VHSEffects: monté seulement quand le panneau du Cast ne couvre pas le lecteur', () => {
+  const src = read('src/components/player/VHSPlayer.tsx');
+  assert.ok(src.includes('castCoversPlayer(view)'), 'la décision vient de la fonction pure');
+  assert.match(src, /\{!remoteActive && <VHSEffects /, 'VHSEffects n\'est monté que sans panneau du Cast');
+  assert.ok(!/^\s*<VHSEffects /m.test(src), 'aucun montage sans condition');
+});
+
+test('VHSEffects: la boucle s\'arrête page cachée et reprend au retour', () => {
+  const src = read('src/components/player/VHSEffects.tsx');
+  assert.ok(src.includes("addEventListener('visibilitychange'"), 'écoute visibilitychange');
+  assert.ok(src.includes("removeEventListener('visibilitychange'"), 'et la retire au démontage');
+  assert.ok(src.includes("document.visibilityState === 'hidden'"), 'cache : plus de requestAnimationFrame');
+  assert.ok(src.includes('cancelAnimationFrame'), 'la boucle en cours est annulée');
+});
