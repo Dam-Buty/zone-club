@@ -188,7 +188,14 @@ export function castSubtitleScale(size: CastSubtitleSize): number {
     case 'normal': return 1;
     case 'grand': return 1.5;
     case 'tres-grand': return 2;
+    // Une valeur persistée inconnue (stockage abîmé, ancienne version) : jamais `undefined` dans la demande de chargement.
+    default: return 1;
   }
+}
+
+/** La taille lue sur l'appareil : une valeur connue telle quelle, sinon `normal`. */
+export function readableSubtitleSize(stored: unknown): CastSubtitleSize {
+  return stored === 'grand' || stored === 'tres-grand' ? stored : 'normal';
 }
 
 /** Ce que dit l'écran de la télécommande. */

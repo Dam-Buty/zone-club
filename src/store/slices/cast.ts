@@ -3,9 +3,10 @@ import api from '../../api'
 import type { VideoClubState } from '../index'
 import { castOwnsFilm, initialCastState } from '../../cast/cast-machine'
 import type { CastEvent, CastState } from '../../cast/cast-machine'
-import { castSubtitleScale } from '../../cast/cast-labels'
+import { castSubtitleScale, readableSubtitleSize } from '../../cast/cast-labels'
 import type { CastSubtitleSize } from '../../cast/cast-labels'
 import { castMediaRequest, rentalGoneFilm, settle } from '../../cast/cast-wire'
+import { planVersionChange } from '../../cast/remote-keys'
 import { getCastState, initCast, sendCast, setCastSubtitle, setCastSubtitleScale, subscribeCast } from '../../cast/cast-service'
 import { holdBackGuards } from '../../hooks/useBackGuard'
 import type { CastPorts } from '../../cast/cast-service'
@@ -55,6 +56,18 @@ export interface CastSlice {
    * accusé réception ; faux sans média, sur refus ou sans réponse (la liaison est alors revérifiée par le service).
    */
   castSubtitle: (trackId: number | null) => Promise<boolean>
+  /**
+   * Change la version jouée sur la télé (touches VF, VO, ST FR, ST EN). Le choix du film est retenu d'abord. Même piste
+   * audio : les sous-titres seuls changent, sans coupure. Autre piste : la télé recharge l'autre fichier à la même
+   * seconde, et revient à l'ancienne version s'il ne se lance pas (le choix du film revient avec elle).
+   */
+  castVersion: (filmId: number, next: VersionChoice) => void
+  /** Défilement par sauts : 1 avance, -1 recule. */
+  castScan: (direction: 1 | -1) => void
+  /** Retour au début du film. */
+  castRestart: () => void
+  /** Coupe le son de la télé, ou le rend. */
+  castMute: () => void
   /**
    * Retient la taille des sous-titres (toujours), puis l'applique à la télé si elle a un média. Rend le verdict de la
    * télé (vrai quand elle a accusé réception), ou vrai quand elle n'a pas de média : la taille partira au chargement.
@@ -134,6 +147,9 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
    */
   let noSource: CastState['notice'] = null
 
+  /** Par film, la version gardée au moment où un changement d'autre piste est parti : celle d'avant. */
+  const kept = new Map<number, VersionChoice>()
+
   const shown = (service: CastState): CastState => {
     if (service.notice) noSource = null
     return noSource ? { ...service, notice: noSource } : service
@@ -141,6 +157,12 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
 
   /** Publie l'état du service : les composants le lisent (`castView`, `castOwnsFilm`), aucun ne l'écrit. */
   const publish = (service: CastState): void => {
+    // Le changement de version n'a pas pris et l'ancienne a repris : le choix du film revient à la version gardée.
+    const failed = service.notice?.code === 'version_failed' ? service.notice.filmId : null
+    if (failed !== null && kept.has(failed)) {
+      get().chooseFilmVersion(failed, kept.get(failed) as VersionChoice)
+      kept.delete(failed)
+    }
     // Sélecteur d'appareils ouvert : aucune garde du geste retour ne touche à l'historique (Chrome le refermerait).
     holdBackGuards(service.phase === 'choosing')
     set({ cast: shown(service) })
@@ -186,7 +208,7 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
         startAt: opts?.startAt,
         subtitles: buildCastSubtitleTracks(rental?.streamingUrls),
         subtitle: version.subtitle,
-        subtitleScale: castSubtitleScale(s.castSubtitleSize),
+        subtitleScale: castSubtitleScale(readableSubtitleSize(s.castSubtitleSize)),
       })
       if (!media) {
         noSource = { code: 'no_source', filmId, deviceName: null }
@@ -216,11 +238,49 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
 
     castSubtitle: (trackId) => setCastSubtitle(trackId),
 
+    castVersion: (filmId, next) => {
+      get().startCast()
+      const s = get()
+      const service = getCastState()
+      const current = resolvedVersion(versionDecisionFor(s, filmId))
+      const onTv = service.phase === 'remote' && service.filmId === filmId
+      // Un chargement ou un saut est en cours : la machine ignorerait la demande, le choix ne bouge donc pas non plus.
+      if (onTv && service.busy) return
+      if (!onTv) {
+        s.chooseFilmVersion(filmId, next)
+        return
+      }
+      const rental = s.getRental(filmId)
+      const plan = planVersionChange({
+        rental,
+        title: titleOf(s, filmId),
+        position: service.position,
+        current,
+        next,
+        subtitles: buildCastSubtitleTracks(rental?.streamingUrls),
+        scale: castSubtitleScale(readableSubtitleSize(s.castSubtitleSize)),
+      })
+      if (plan.kind === 'none' || current === null) return
+      s.chooseFilmVersion(filmId, next)
+      if (plan.kind === 'subtitles') {
+        void setCastSubtitle(plan.trackId).then((ok) => {
+          if (!ok) get().chooseFilmVersion(filmId, current)
+        })
+        return
+      }
+      sendCast({ type: 'REQUEST_VERSION', filmId, media: plan.media, fallback: plan.fallback, labels: plan.labels })
+      // Après l'envoi : la machine efface d'abord le message d'un changement précédent, que ce qui suit ne doit pas relire.
+      kept.set(filmId, current)
+    },
+    castScan: (direction) => ask({ type: 'SCAN', direction, at: Date.now() }),
+    castRestart: () => ask({ type: 'COMMAND', command: { kind: 'restart' } }),
+    castMute: () => ask({ type: 'COMMAND', command: { kind: 'mute', on: !get().cast.muted } }),
+
     setCastSubtitleSize: (size) => {
       set({ castSubtitleSize: size })
       // Une télé qui joue : la taille part tout de suite. Sinon elle partira au prochain chargement (castFilm).
       if (getCastState().phase !== 'remote') return Promise.resolve(true)
-      return setCastSubtitleScale(castSubtitleScale(size))
+      return setCastSubtitleScale(castSubtitleScale(readableSubtitleSize(size)))
     },
 
     takeCastResume: (filmId) => {

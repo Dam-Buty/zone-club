@@ -24,7 +24,7 @@ export function CastNoticeLine({ filmId, onRetry }: { filmId: number; onRetry: (
   const notice = useStore((s) => s.cast.notice);
   const castDismiss = useStore((s) => s.castDismiss);
   if (!notice || (notice.filmId !== null && notice.filmId !== filmId)) return null;
-  const shown = castNoticeView(notice.code, notice.deviceName);
+  const shown = castNoticeView(notice.code, notice.deviceName, notice.detail);
   if (shown.mirroring) return null;
 
   return (
