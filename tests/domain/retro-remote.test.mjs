@@ -333,14 +333,14 @@ test('TÉLÉCOMMANDE PHOTO: police de l\'afficheur en une seule propriété, hau
 
 test('TÉLÉCOMMANDE PHOTO: TÉLÉPHONE et RETOUR n\'agissent que sur confirmation', () => {
   const hook = read(HOOK);
-  const at = hook.indexOf("c.act === 'confirm'");
+  const at = hook.indexOf("act === 'confirm'");
   assert.ok(at > 0, 'la confirmation est lue');
   for (const call of ['castToPhone()', 'onBack()']) {
     const first = hook.indexOf(call);
     assert.ok(first > at && first - at < 400, `${call} juste après la confirmation`);
     assert.equal(hook.indexOf(call, first + 1), -1, `${call} une seule fois`);
   }
-  assert.ok(hook.includes('confirmReduce(') && hook.includes('confirmLcd('), 'la demande vient de la logique pure');
+  assert.ok(hook.includes('lcdReduce(') && hook.includes('confirmLcd('), 'la demande vient de la logique pure');
 });
 
 test('TÉLÉCOMMANDE PHOTO: le crochet applique la logique pure et ne perd aucun appui', () => {
@@ -485,31 +485,14 @@ test('TÉLÉCOMMANDE 13c: la question tient dans la vitre du suivi, sans défile
   assert.equal(RL.askSizes(confirmLcd('retour', 'telephone'), glass).question, L.timeCqh);
 });
 
-test('TÉLÉCOMMANDE 13c: la question vient de la demande armée, tombe au délai ou à une autre touche ; un message attend sous elle', () => {
+// Le cycle de la question et du message est décidé par lcdReduce (tests de comportement : remote-logic.test.mjs,
+// « AFFICHEUR 13c ») ; le crochet ne fait que le brancher sur l'horloge, un minuteur et la visibilité de la page.
+test('TÉLÉCOMMANDE 13c: le crochet branche lcdReduce — une seule source de vérité, affichage dérivé, réveil à l\'échéance', () => {
   const hook = read(HOOK);
-  // Posée au premier appui avec les mots de confirmLcd et l'appareil ; retirée au bout de REMOTE_CONFIRM_MS (le délai de
-  // confirmReduce), la demande avec elle.
-  assert.ok(hook.includes('setAsk({ ...confirmLcd(key, live.current.here), seq: g.seq });'), 'la question et son numéro');
-  const open = hook.slice(hook.indexOf('const openAsk = '), hook.indexOf('const closeAsk = '));
-  assert.ok(/after\('ask', REMOTE_CONFIRM_MS, \(\) => \{\s*g\.confirm = null;\s*closeAsk\(\);\s*\}\);/.test(open), 'délai écoulé : la demande et la question tombent');
-  assert.ok(open.includes('if (!asking) dropMessage();'), 'le message que la question couvre s\'en va ; celui qui attend sous une question reste');
-  const close = hook.slice(hook.indexOf('const closeAsk = '), hook.indexOf('\n    };\n', hook.indexOf('const closeAsk = ')));
-  assert.ok(close.includes("stop('ask');") && close.includes('setAsk(null);'), 'l\'afficheur revient à son contenu');
-  assert.ok(close.includes("if (g.message !== null) after('message', REMOTE_MESSAGE_MS, dropMessage);"), 'le message arrivé pendant la question se lit ensuite');
-  // Un message (avis du Cast, refus des sous-titres) arrivé pendant la question ne l'écrase pas : son temps ne court pas.
-  const show = hook.slice(hook.indexOf('const showMessage = '), hook.indexOf('const dropMessage = '));
-  assert.ok(/if \(g\.confirm === null\) after\('message', REMOTE_MESSAGE_MS, dropMessage\);\s*else stop\('message'\);/.test(show), 'il attend sous la question');
-  const hold = hook.slice(hook.indexOf('const holdMessage = '), hook.indexOf('\n    };\n', hook.indexOf('const holdMessage = ')));
-  assert.ok(hold.includes('if (g.message === null || g.confirm !== null) return;'), 'pas de temps de lecture sous la question');
-  // Au fond de course : confirmation → la question tombe avant d'agir ; autre touche (STOP compris) → elle tombe, puis la
-  // touche agit normalement.
-  const fire = hook.slice(hook.indexOf('const fire = '), hook.indexOf('// ----- La course de la touche'));
-  assert.ok(fire.includes('const asking = g.confirm !== null;'), 'une question est à l\'écran tant que sa demande est armée');
-  assert.ok(/c\.act === 'confirm'\) \{\s*dropMessage\(\);\s*closeAsk\(\);/.test(fire), 'confirmée : la question tombe');
-  assert.ok(fire.includes('openAsk(key, asking);'), 'premier appui : la question');
-  assert.ok(fire.indexOf('if (asking) closeAsk();') < fire.indexOf('run(key, keyAction('), 'autre touche : la question tombe, puis la touche agit');
-  // Plus aucune confirmation sous forme de message clignotant.
-  assert.ok(!/\bblink: (true|false)\b/.test(hook) && !hook.includes('.blink'), 'un message ne clignote plus');
+  assert.ok(hook.includes('lcdReduce(') && hook.includes('lcdShown(') && hook.includes('lcdNextAt('), 'réducteur, affichage dérivé, prochaine échéance');
+  assert.ok(!hook.includes('confirmReduce('), 'plus de seconde demande tenue à côté du réducteur');
+  assert.ok(!/\bg\.(confirm|message)\b/.test(hook) && !/setAsk\(|setMessage\(/.test(hook), 'ni demande ni message tenus à la main');
+  assert.ok(/addEventListener\('visibilitychange', \w+\)/.test(hook) && /removeEventListener\('visibilitychange', \w+\)/.test(hook), 'un minuteur retardé en arrière-plan est rattrapé au retour de la page');
 });
 
 test('TÉLÉCOMMANDE 13c: l\'afficheur montre la question seule, en grand, la seconde ligne clignote lentement', () => {

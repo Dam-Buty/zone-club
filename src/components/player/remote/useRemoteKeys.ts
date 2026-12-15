@@ -9,23 +9,24 @@ import type { VolumeGesture } from '../../../cast/cast-labels';
 import type { VersionChoice, VersionOffer } from '../../../utils/version-choice';
 import { remotePressClick } from './remote-haptics';
 import {
-  IDLE_PRESS, REMOTE_BLINK_MS, REMOTE_CONFIRM_MS, REMOTE_DIODE_MS, REMOTE_MESSAGE_MS, REMOTE_REPEAT_DELAY_MS,
-  REMOTE_REPEAT_EVERY_MS, REMOTE_REWIND_MS, REMOTE_SUBTITLES_REFUSED_LCD, REMOTE_TRAVEL_MS, confirmLcd, confirmReduce,
-  focusedKeyBlocks, keyAction,
-  pressReduce, remoteNoticeLcd, remoteShortcut, rewindShown, volumeStep,
+  IDLE_LCD, IDLE_PRESS, REMOTE_BLINK_MS, REMOTE_DIODE_MS, REMOTE_REPEAT_DELAY_MS, REMOTE_REPEAT_EVERY_MS,
+  REMOTE_REWIND_MS, REMOTE_SUBTITLES_REFUSED_LCD, REMOTE_TRAVEL_MS, confirmLcd, focusedKeyBlocks, keyAction, lcdNextAt,
+  lcdReduce, lcdShown, pressReduce, remoteNoticeLcd, remoteShortcut, rewindShown, volumeStep,
 } from './remote-logic';
-import type { ConfirmAsk, ConfirmKey, ConfirmState, HereVariant, PressState, RemoteAction, RemoteKey } from './remote-logic';
+import type { ConfirmAsk, HereVariant, LcdEvent, LcdState, PressState, RemoteAction, RemoteKey } from './remote-logic';
 
 // Les gestes de la télécommande rétro (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 5 à 7) : la
 // course de chaque touche, le clac, la diode, les confirmations, la répétition du volume, les messages de l'afficheur,
 // les raccourcis du clavier du PC (qui appuient les touches comme le doigt) et le repli d'un changement de version.
-// Toutes les décisions sont celles, testées, de remote-logic.ts (pressReduce, confirmReduce, confirmLcd, keyAction…) ;
+// Toutes les décisions sont celles, testées, de remote-logic.ts (pressReduce, lcdReduce, confirmLcd, keyAction…) ;
 // ce crochet ne fait que les brancher sur le pointeur, le clavier, les minuteurs et la tranche `cast` du magasin, qu'il
 // LIT et à qui il DEMANDE.
 //
 // L'état des gestes vit hors de React, dans un moteur créé une fois : les minuteurs (fond de course à 40 ms, répétition,
-// messages) le lisent sans attendre un rendu. Ce que voit la page (touche enfoncée, diode, message, compteur, volume)
-// passe par l'état React.
+// afficheur) le lisent sans attendre un rendu. Ce que voit la page (touche enfoncée, diode, message, compteur, volume)
+// passe par l'état React. La question de confirmation et le message de la ligne 3 n'ont qu'UNE source de vérité, l'état
+// de lcdReduce : le crochet le fait avancer à chaque événement, à sa prochaine échéance (lcdNextAt) et au retour de la page
+// au premier plan (un minuteur retardé en arrière-plan), et montre ce qu'en dérive lcdShown.
 
 export type DiodeState = { mode: 'off' | 'on' | 'blink'; seq: number };
 /** Un message de l'afficheur : il remplace la ligne 3. */
@@ -60,7 +61,7 @@ export interface RemoteKeys {
   handlers: (key: RemoteKey) => RemoteKeyHandlers;
 }
 
-type TimerName = 'bottom' | 'repeat' | 'message' | 'ask' | 'diode' | 'giveUp';
+type TimerName = 'bottom' | 'repeat' | 'lcd' | 'diode' | 'giveUp';
 
 export function useRemoteKeys(i: {
   filmId: number;
@@ -87,8 +88,8 @@ export function useRemoteKeys(i: {
 
   const [pressed, setPressed] = useState<RemoteKey | null>(null);
   const [diode, setDiode] = useState<DiodeState>({ mode: 'off', seq: 0 });
-  const [message, setMessage] = useState<LcdMessage | null>(null);
-  const [ask, setAsk] = useState<LcdAsk | null>(null);
+  // L'afficheur (lcdReduce), et l'heure du dernier événement qui l'a fait avancer : ce qu'il montre en dérive (lcdShown).
+  const [lcd, setLcd] = useState<{ state: LcdState; at: number }>({ state: IDLE_LCD, at: 0 });
   const [draft, setDraft] = useState<{ level: number; base: number } | null>(null);
   const [rewind, setRewind] = useState<{ from: number; at: number } | null>(null);
   const [now, setNow] = useState(0);
@@ -108,14 +109,12 @@ export function useRemoteKeys(i: {
     // L'état des gestes : lu et écrit par les gestionnaires et les minuteurs, jamais par le rendu.
     const g: {
       press: PressState;
-      confirm: ConfirmState;
+      lcd: LcdState;
       gesture: VolumeGesture;
       draft: { level: number; base: number } | null;
-      message: LcdMessage | null;
       diode: DiodeState['mode'];
       diodeAt: number;
-      seq: number;
-    } = { press: IDLE_PRESS, confirm: null, gesture: NO_VOLUME_GESTURE, draft: null, message: null, diode: 'off', diodeAt: 0, seq: 0 };
+    } = { press: IDLE_PRESS, lcd: IDLE_LCD, gesture: NO_VOLUME_GESTURE, draft: null, diode: 'off', diodeAt: 0 };
     const timers: Partial<Record<TimerName, number>> = {};
 
     const stop = (name: TimerName) => {
@@ -133,48 +132,32 @@ export function useRemoteKeys(i: {
       }, ms);
     };
 
-    // ----- L'afficheur : un message sur la ligne 3, ou la question de confirmation sur tout l'afficheur (§ 7) -----
+    // ----- L'afficheur : la question de confirmation et le message de la ligne 3 (§ 7, § 8), décidés par lcdReduce -----
     /**
-     * Un message se lit REMOTE_MESSAGE_MS (davantage s'il défile : holdMessage). Arrivé pendant une question (un avis du
-     * Cast, un refus des sous-titres), il ne l'écrase pas : il attend sous elle, et son temps de lecture ne commence que
-     * quand elle tombe sans confirmation (closeAsk).
+     * Un événement de l'afficheur, à l'heure de l'horloge : l'état avance, la page le montre, et un seul minuteur attend
+     * la prochaine échéance (question échue, message lu) pour le faire avancer encore. Rend l'`act` d'un appui.
      */
-    const showMessage = (text: string) => {
-      g.seq += 1;
-      g.message = { text, seq: g.seq };
-      setMessage(g.message);
-      if (g.confirm === null) after('message', REMOTE_MESSAGE_MS, dropMessage);
-      else stop('message');
+    const lcdStep = (e: LcdEvent) => {
+      const r = lcdReduce(g.lcd, e);
+      if (r.state !== g.lcd) {
+        g.lcd = r.state;
+        setLcd({ state: r.state, at: e.at });
+      }
+      const next = lcdNextAt(r.state);
+      if (next === null) stop('lcd');
+      else after('lcd', Math.max(0, next - e.at), () => lcdTick(Date.now()));
+      return r.act;
     };
-    const dropMessage = () => {
-      stop('message');
-      g.message = null;
-      setMessage(null);
+    /** L'heure a passé (minuteur de l'échéance, retour de la page au premier plan) : l'afficheur la rattrape. */
+    const lcdTick = (at: number) => {
+      lcdStep({ type: 'tick', at });
+    };
+    /** Un message pour la ligne 3 ; pendant une question, il attend sous elle (lcdReduce). */
+    const showMessage = (text: string) => {
+      lcdStep({ type: 'message', text, at: Date.now() });
     };
     const holdMessage = (ms: number) => {
-      // Sous une question, le message attend : son temps ne court pas.
-      if (g.message === null || g.confirm !== null) return;
-      after('message', ms, dropMessage);
-    };
-    /**
-     * TÉLÉPHONE ou RETOUR, premier appui : la question efface l'afficheur et s'y écrit en grand. Le message qu'elle couvre
-     * s'en va (`asking` faux : rien n'était demandé) ; celui qui attend sous une question déjà posée reste. Elle tombe
-     * d'elle-même au bout de REMOTE_CONFIRM_MS — le délai de confirmReduce —, la demande avec elle.
-     */
-    const openAsk = (key: ConfirmKey, asking: boolean) => {
-      if (!asking) dropMessage();
-      g.seq += 1;
-      setAsk({ ...confirmLcd(key, live.current.here), seq: g.seq });
-      after('ask', REMOTE_CONFIRM_MS, () => {
-        g.confirm = null;
-        closeAsk();
-      });
-    };
-    /** La question tombe : l'afficheur revient à son contenu, et le message arrivé pendant elle se lit maintenant. */
-    const closeAsk = () => {
-      stop('ask');
-      setAsk(null);
-      if (g.message !== null) after('message', REMOTE_MESSAGE_MS, dropMessage);
+      lcdStep({ type: 'hold', ms, at: Date.now() });
     };
 
     // ----- La diode : allumée au fond de course, au moins REMOTE_DIODE_MS ; double clignotement pour un refus -----
@@ -280,24 +263,16 @@ export function useRemoteKeys(i: {
     const fire = (key: RemoteKey) => {
       const l = live.current;
       if (key !== 'light') lightDiode();
-      // Une question est à l'écran tant que sa demande est armée (le délai écoulé retire les deux : openAsk).
-      const asking = g.confirm !== null;
-      const c = confirmReduce(g.confirm, { key, at: Date.now() });
-      g.confirm = c.state;
+      // lcdReduce pose la question, la confirme, ou la fait tomber (autre touche, STOP compris) avant que la touche agisse.
+      const act = lcdStep({ type: 'press', key, at: Date.now() });
       if (key === 'telephone' || key === 'retour') {
         // Jamais `pass` pour elles : sans confirmation, rien ne part (le second appui dans les 3 s confirme).
-        if (c.act === 'confirm') {
-          dropMessage();
-          closeAsk();
+        if (act === 'confirm') {
           if (key === 'telephone') l.castToPhone();
           else l.onBack();
-        } else {
-          openAsk(key, asking);
         }
         return;
       }
-      // Une autre touche (STOP compris) fait tomber la demande en cours : la question quitte l'afficheur, puis la touche agit.
-      if (asking) closeAsk();
       run(key, keyAction(key, {
         busy: l.cast.busy,
         scan: l.cast.scan,
@@ -381,10 +356,20 @@ export function useRemoteKeys(i: {
       for (const name of Object.keys(timers) as TimerName[]) stop(name);
     };
 
-    return { handlers, holdMessage, settleVolume, tap, showNotice, dispose };
+    return { handlers, holdMessage, settleVolume, tap, showNotice, lcdTick, dispose };
   }, []);
 
   useEffect(() => () => engine.dispose(), [engine]);
+
+  // Un minuteur est retardé tant que la page est en arrière-plan : à son retour, l'afficheur rattrape l'heure (une question
+  // échue ne reste pas à l'écran, le message qui l'attendait se lit ou est déjà passé).
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') engine.lcdTick(Date.now());
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [engine]);
 
   // Le clavier du PC (§ 5) : Espace, ←, →, M et T appuient leur touche, comme le doigt (course, diode, attente de la télé,
   // confirmation en cours qui tombe). Échap et E restent au lecteur. Écouté tant que la télécommande est là.
@@ -444,11 +429,13 @@ export function useRemoteKeys(i: {
     };
   }, [rewind]);
 
+  // Ce que montre l'afficheur, dérivé de son état à l'heure de son dernier événement (lcdShown).
+  const shown = lcdShown(lcd.state, lcd.at);
   return {
     pressed,
     diode,
-    message,
-    ask,
+    message: shown.message,
+    ask: shown.ask === null ? null : { ...confirmLcd(shown.ask.key, i.here), seq: shown.ask.seq },
     counter: rewind === null ? null : rewindShown(rewind, now, Number.POSITIVE_INFINITY).position,
     volume: volumeShown(draft, cast.volume),
     holdMessage: engine.holdMessage,

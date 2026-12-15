@@ -118,6 +118,113 @@ export function confirmReduce(
   return { state: null, act: 'confirm' };
 }
 
+// ===== L'afficheur : la question armée et le message de la ligne 3, une seule logique (§ 7, § 8) =====
+
+/**
+ * L'état de l'afficheur, SEULE source de vérité pour la question de confirmation et le message de la ligne 3 (le crochet
+ * ne tient rien à côté). `ask` : la demande de TÉLÉPHONE ou RETOUR — sa touche, l'heure du premier appui, son numéro ;
+ * elle est armée tant que `at + REMOTE_CONFIRM_MS` n'est pas atteint. `message` : son texte, son numéro, et l'heure où il
+ * s'efface ; `until` null : il attend sous la question. `seq` : le dernier numéro donné (un nouveau nœud à l'écran, que le
+ * lecteur d'écran lit en entier). Heures en ms, d'une même horloge (Date.now dans le crochet).
+ */
+export type LcdState = {
+  ask: { key: ConfirmKey; at: number; seq: number } | null;
+  message: { text: string; seq: number; until: number | null } | null;
+  seq: number;
+};
+export const IDLE_LCD: LcdState = { ask: null, message: null, seq: 0 };
+
+/**
+ * `press` : le fond de course d'une touche ; `message` : un texte pour la ligne 3 (touche, avis du Cast, refus des
+ * sous-titres) ; `hold` : le message affiché défile et doit rester `ms` ; `tick` : l'heure a passé (minuteur, retour de la
+ * page au premier plan).
+ */
+export type LcdEvent =
+  | { type: 'press'; key: RemoteKey; at: number }
+  | { type: 'message'; text: string; at: number }
+  | { type: 'hold'; ms: number; at: number }
+  | { type: 'tick'; at: number };
+
+/**
+ * L'état à l'heure `now`, sans autre événement : une question échue tombe, la demande avec elle ; le message qui attendait
+ * sous elle se lit à partir de son échéance, son temps entier ; un message lu s'efface. Rend le même objet si rien ne change.
+ */
+function settleLcd(s: LcdState, now: number): LcdState {
+  let { ask, message } = s;
+  if (ask !== null && now - ask.at >= REMOTE_CONFIRM_MS) {
+    const end = ask.at + REMOTE_CONFIRM_MS;
+    ask = null;
+    if (message !== null && message.until === null) message = { ...message, until: end + REMOTE_MESSAGE_MS };
+  }
+  if (message !== null && message.until !== null && now >= message.until) message = null;
+  return ask === s.ask && message === s.message ? s : { ...s, ask, message };
+}
+
+/**
+ * Le cycle de la question et du message (§ 7, décision de Rusmir du 15/12). Pour un appui, `act` dit au crochet quoi
+ * faire, d'après `confirmReduce` sur la demande ENCORE armée à cette heure (une demande échue compte pour aucune, même si
+ * son minuteur n'est pas passé) :
+ * - premier appui de TÉLÉPHONE ou RETOUR, ou appui après l'échéance → `ask` : une question neuve, armée
+ *   REMOTE_CONFIRM_MS ; elle couvre le message affiché, qui s'en va ; un message qui attendait sous une question déjà
+ *   posée (l'autre touche à confirmer) continue d'attendre ;
+ * - même touche avant l'échéance → `confirm` : exécuter ; la question tombe et le message qui attendait est jeté (la
+ *   télécommande s'en va) ;
+ * - toute autre touche, STOP compris → `pass` : la question tombe, le message qui attendait se lit dès maintenant, et la
+ *   touche agit normalement (elle peut écrire son propre message ensuite : le plus récent gagne).
+ * Un `message` arrivé pendant la question attend sous elle (son temps ne court pas) ; sinon il se lit REMOTE_MESSAGE_MS.
+ * `hold` prolonge le message affiché (jamais ne l'abrège), jamais celui qui attend. `act` est null hors d'un appui.
+ */
+export function lcdReduce(s0: LcdState, e: LcdEvent): { state: LcdState; act: 'ask' | 'confirm' | 'pass' | null } {
+  const s = settleLcd(s0, e.at);
+  switch (e.type) {
+    case 'tick': return { state: s, act: null };
+    case 'message': {
+      const seq = s.seq + 1;
+      return { state: { ...s, seq, message: { text: e.text, seq, until: s.ask !== null ? null : e.at + REMOTE_MESSAGE_MS } }, act: null };
+    }
+    case 'hold': {
+      const m = s.message;
+      if (m === null || m.until === null) return { state: s, act: null };
+      return { state: { ...s, message: { ...m, until: Math.max(m.until, e.at + e.ms) } }, act: null };
+    }
+    case 'press': {
+      const asking = s.ask !== null;
+      const c = confirmReduce(s.ask === null ? null : { key: s.ask.key, at: s.ask.at }, { key: e.key, at: e.at });
+      if (c.act === 'confirm') return { state: { ...s, ask: null, message: null }, act: 'confirm' };
+      if (c.act === 'ask' && c.state !== null) {
+        const seq = s.seq + 1;
+        return { state: { ask: { key: c.state.key, at: e.at, seq }, message: asking ? s.message : null, seq }, act: 'ask' };
+      }
+      if (!asking) return { state: s, act: 'pass' };
+      const m = s.message;
+      return { state: { ...s, ask: null, message: m !== null && m.until === null ? { ...m, until: e.at + REMOTE_MESSAGE_MS } : m }, act: 'pass' };
+    }
+  }
+}
+
+/**
+ * Ce que l'afficheur montre à l'heure `now` : la question tant qu'elle est armée ; sinon le message en cours de lecture
+ * (jamais celui qui attend sous la question). Dérivé de l'état et de l'heure : une question échue ne s'affiche plus, même
+ * si le minuteur qui devait la retirer est en retard.
+ */
+export function lcdShown(s: LcdState, now: number): {
+  ask: { key: ConfirmKey; seq: number } | null;
+  message: { text: string; seq: number } | null;
+} {
+  const t = settleLcd(s, now);
+  const m = t.message;
+  return {
+    ask: t.ask === null ? null : { key: t.ask.key, seq: t.ask.seq },
+    message: t.ask === null && m !== null && m.until !== null ? { text: m.text, seq: m.seq } : null,
+  };
+}
+
+/** La prochaine heure où l'afficheur change de lui-même (échéance de la question, fin d'un message), ou null. */
+export function lcdNextAt(s: LcdState): number | null {
+  if (s.ask !== null) return s.ask.at + REMOTE_CONFIRM_MS;
+  return s.message?.until ?? null;
+}
+
 // ===== Pendant qu'une commande attend la télé (§ 6.4) et pendant un changement de version (§ 6.5) =====
 
 const ALWAYS_ACT: readonly RemoteKey[] = ['stop', 'telephone', 'retour', 'tv', 'light'];

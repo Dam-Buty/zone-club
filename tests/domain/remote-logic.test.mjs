@@ -290,6 +290,150 @@ test('TÉLÉCOMMANDE: pendant la question, aucune des trois lignes ; après, l\'
   }
 });
 
+// ===== Tâche 13c, tour 1 : UNE seule logique pure pour la question armée et le message de la ligne 3 (lcdReduce) =====
+// Toutes les heures en ms (Date.now côté crochet). La question posée à 1 000 ms est armée jusqu'à 4 000 ms exclu.
+
+const CONFIRM = REMOTE_CONFIRM_MS;
+const MSG = REMOTE_MESSAGE_MS;
+const NOTICE = 'LA VOSTFR NE SE LANCE PAS SUR SALON. LE FILM CONTINUE EN VF.';
+/** Rejoue des événements depuis l'afficheur au repos ; rend l'état et les `act` des appuis. */
+const play = (events, from = RL.IDLE_LCD) => {
+  let state = from;
+  const acts = [];
+  for (const e of events) {
+    const r = RL.lcdReduce(state, e);
+    state = r.state;
+    if (e.type === 'press') acts.push(r.act);
+  }
+  return { state, acts };
+};
+const press = (key, at) => ({ type: 'press', key, at });
+const shown = (state, now) => RL.lcdShown(state, now);
+
+test('AFFICHEUR 13c: premier appui → la question est armée, avec son échéance', () => {
+  for (const key of ['retour', 'telephone']) {
+    const { state, acts } = play([press(key, 1000)]);
+    assert.deepEqual(acts, ['ask'], key);
+    assert.deepEqual(shown(state, 1000), { ask: { key, seq: 1 }, message: null }, key);
+    assert.equal(RL.lcdNextAt(state), 1000 + CONFIRM, `${key} : l'afficheur changera de lui-même à l'échéance`);
+  }
+});
+
+test('AFFICHEUR 13c: second appui de la même touche avant l\'échéance → exécuter, la question tombe', () => {
+  for (const key of ['retour', 'telephone']) {
+    const { state, acts } = play([press(key, 1000), press(key, 1000 + CONFIRM - 1)]);
+    assert.deepEqual(acts, ['ask', 'confirm'], key);
+    assert.deepEqual(shown(state, 1000 + CONFIRM - 1), { ask: null, message: null }, key);
+    assert.equal(RL.lcdNextAt(state), null);
+  }
+});
+
+test('AFFICHEUR 13c: appui après l\'échéance → une nouvelle question, jamais une exécution', () => {
+  for (const late of [CONFIRM, CONFIRM + 1, CONFIRM + 60_000]) {
+    const { state, acts } = play([press('retour', 1000), press('retour', 1000 + late)]);
+    assert.deepEqual(acts, ['ask', 'ask'], `${late} ms après`);
+    assert.deepEqual(shown(state, 1000 + late), { ask: { key: 'retour', seq: 2 }, message: null }, 'un nouveau nœud : relue en entier');
+    assert.equal(RL.lcdNextAt(state), 1000 + late + CONFIRM, 'une échéance neuve');
+  }
+});
+
+test('AFFICHEUR 13c: minuteur en retard — à l\'échéance passée, plus de question à l\'écran, et un appui rouvre une question', () => {
+  // Aucun « tick » : l'affichage se dérive de l'état et de l'heure, pas du minuteur.
+  const { state } = play([press('telephone', 1000)]);
+  assert.deepEqual(shown(state, 1000 + CONFIRM - 1).ask, { key: 'telephone', seq: 1 }, 'encore armée');
+  assert.deepEqual(shown(state, 1000 + CONFIRM), { ask: null, message: null }, 'échue : l\'afficheur revient à son contenu');
+  assert.deepEqual(shown(state, 1000 + 10 * CONFIRM), { ask: null, message: null });
+  const again = RL.lcdReduce(state, press('telephone', 1000 + 10 * CONFIRM));
+  assert.equal(again.act, 'ask');
+});
+
+test('AFFICHEUR 13c: le délai écoulé (tick) → l\'afficheur revient à son contenu', () => {
+  const { state } = play([press('retour', 1000), { type: 'tick', at: 1000 + CONFIRM - 1 }]);
+  assert.deepEqual(shown(state, 1000 + CONFIRM - 1).ask, { key: 'retour', seq: 1 }, 'un tick avant l\'échéance ne fait rien tomber');
+  const after = play([{ type: 'tick', at: 1000 + CONFIRM }], state).state;
+  assert.equal(after.ask, null, 'la demande tombe avec la question');
+  assert.deepEqual(shown(after, 1000 + CONFIRM), { ask: null, message: null });
+  assert.equal(RL.lcdNextAt(after), null);
+  // La question tombée, le même appui redemande.
+  assert.equal(RL.lcdReduce(after, press('retour', 1000 + CONFIRM + 1)).act, 'ask');
+});
+
+test('AFFICHEUR 13c: une autre touche annule la question et agit ; STOP aussi', () => {
+  for (const other of ['stop', 'play', 'tv', 'light', 'vol-plus', 'st-fr']) {
+    const { state, acts } = play([press('retour', 1000), press(other, 1500)]);
+    assert.deepEqual(acts, ['ask', 'pass'], other);
+    assert.deepEqual(shown(state, 1500), { ask: null, message: null }, other);
+    // La demande est tombée : RETOUR redemande au lieu de confirmer.
+    assert.equal(RL.lcdReduce(state, press('retour', 1600)).act, 'ask', `${other} puis RETOUR`);
+  }
+  // L'autre touche à confirmer pose sa propre question (jamais une exécution de la première).
+  const swap = play([press('telephone', 1000), press('retour', 1500)]);
+  assert.deepEqual(swap.acts, ['ask', 'ask']);
+  assert.deepEqual(shown(swap.state, 1500).ask, { key: 'retour', seq: 2 });
+  // Sans question, une touche ordinaire passe et ne touche à rien.
+  const idle = RL.lcdReduce(RL.IDLE_LCD, press('play', 10));
+  assert.equal(idle.act, 'pass');
+  assert.equal(idle.state, RL.IDLE_LCD);
+});
+
+test('AFFICHEUR 13c: un message ordinaire se lit REMOTE_MESSAGE_MS, un plus récent le remplace, un long reste davantage', () => {
+  let { state } = play([{ type: 'message', text: 'DÉJÀ SUR LA TV', at: 100 }]);
+  assert.deepEqual(shown(state, 100), { ask: null, message: { text: 'DÉJÀ SUR LA TV', seq: 1 } });
+  assert.equal(RL.lcdNextAt(state), 100 + MSG);
+  assert.deepEqual(shown(state, 100 + MSG - 1).message, { text: 'DÉJÀ SUR LA TV', seq: 1 });
+  assert.equal(shown(state, 100 + MSG).message, null, 'lu : il s\'efface, même sans tick');
+  state = play([{ type: 'message', text: 'ST GRAND', at: 600 }], state).state;
+  assert.deepEqual(shown(state, 600).message, { text: 'ST GRAND', seq: 2 });
+  // Il défile : il reste le temps de son défilement (jamais moins que prévu).
+  state = play([{ type: 'hold', ms: 5000, at: 650 }], state).state;
+  assert.equal(RL.lcdNextAt(state), 650 + 5000);
+  assert.equal(play([{ type: 'hold', ms: 10, at: 700 }], state).state.message.until, 650 + 5000, 'un hold plus court ne l\'abrège pas');
+});
+
+test('AFFICHEUR 13c: la question couvre le message affiché, qui s\'en va', () => {
+  const { state } = play([{ type: 'message', text: 'DÉJÀ SUR LA TV', at: 100 }, press('retour', 500)]);
+  assert.equal(state.message, null);
+  assert.deepEqual(shown(state, 500), { ask: { key: 'retour', seq: 2 }, message: null });
+  assert.deepEqual(shown(state, 500 + CONFIRM), { ask: null, message: null }, 'il ne revient pas après la question');
+});
+
+test('AFFICHEUR 13c: un avis arrivé pendant la question attend sous elle, puis se lit quand elle tombe d\'elle-même', () => {
+  const { state } = play([press('retour', 1000), { type: 'message', text: NOTICE, at: 1600 }]);
+  assert.deepEqual(shown(state, 1600), { ask: { key: 'retour', seq: 1 }, message: null }, 'la question reste à l\'écran');
+  assert.equal(RL.lcdNextAt(state), 1000 + CONFIRM, 'son temps de lecture ne court pas');
+  // Un « hold » (défilement) sous la question ne fait pas courir son temps.
+  assert.deepEqual(play([{ type: 'hold', ms: 9000, at: 1700 }], state).state, state);
+  // Délai écoulé : l'avis se lit depuis l'échéance, son temps entier — dérivé de l'heure, tick ou pas.
+  assert.deepEqual(shown(state, 1000 + CONFIRM), { ask: null, message: { text: NOTICE, seq: 2 } });
+  assert.deepEqual(shown(state, 1000 + CONFIRM + MSG - 1).message, { text: NOTICE, seq: 2 });
+  assert.equal(shown(state, 1000 + CONFIRM + MSG).message, null);
+  const ticked = play([{ type: 'tick', at: 1000 + CONFIRM }], state).state;
+  assert.equal(RL.lcdNextAt(ticked), 1000 + CONFIRM + MSG);
+  // L'autre touche à confirmer pose sa question : l'avis attend toujours.
+  const swap = play([press('telephone', 2000)], state).state;
+  assert.deepEqual(shown(swap, 2000), { ask: { key: 'telephone', seq: 3 }, message: null });
+  assert.deepEqual(shown(swap, 2000 + CONFIRM).message, { text: NOTICE, seq: 2 });
+});
+
+test('AFFICHEUR 13c: l\'avis qui attend se lit dès qu\'une autre touche fait tomber la question', () => {
+  const { state, acts } = play([press('retour', 1000), { type: 'message', text: NOTICE, at: 1600 }, press('play', 2000)]);
+  assert.deepEqual(acts, ['ask', 'pass']);
+  assert.deepEqual(shown(state, 2000), { ask: null, message: { text: NOTICE, seq: 2 } });
+  assert.equal(RL.lcdNextAt(state), 2000 + MSG);
+  // La touche peut écrire son propre message ensuite : le plus récent gagne.
+  const own = play([{ type: 'message', text: 'DÉJÀ SUR LA TV', at: 2000 }], state).state;
+  assert.deepEqual(shown(own, 2000).message, { text: 'DÉJÀ SUR LA TV', seq: 3 });
+});
+
+test('AFFICHEUR 13c: l\'avis qui attend est jeté à la confirmation (la télécommande s\'en va)', () => {
+  for (const key of ['retour', 'telephone']) {
+    const { state, acts } = play([press(key, 1000), { type: 'message', text: NOTICE, at: 1600 }, press(key, 2000)]);
+    assert.deepEqual(acts, ['ask', 'confirm'], key);
+    assert.equal(state.message, null, key);
+    assert.deepEqual(shown(state, 2000 + CONFIRM), { ask: null, message: null }, key);
+  }
+});
+
 test('TÉLÉCOMMANDE: fitRemote — la zone utile reste entière, la diode n\'est jamais rognée', () => {
   const img = { w: 1080, h: 2400, zoneTop: 200, zoneBottom: 1900 };
   const screens = [[360, 780], [393, 852], [412, 915], [1440, 900]];
