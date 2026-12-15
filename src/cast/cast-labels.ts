@@ -70,7 +70,7 @@ export const CAST_UNAVAILABLE_TEXT = "Le Cast n'est pas disponible sur ce naviga
  * un nouvel essai a un sens (`retry`) ; ou, Cast absent du navigateur (`mirroring`), le panneau « recopie d'écran » avec
  * ce texte pour sous-titre. Un échec de connexion n'est pas une absence de Cast : il garde sa ligne (D7).
  */
-export function castNoticeView(code: CastNotice, deviceName: string | null): { text: string; retry: boolean; mirroring: boolean } {
+export function castNoticeView(code: CastNotice, deviceName: string | null, detail?: { failed: string; kept: string }): { text: string; retry: boolean; mirroring: boolean } {
   const tv = castDeviceLabel(deviceName);
   switch (code) {
     case 'stopped_elsewhere': return { text: `La diffusion sur ${tv} s'est arrêtée`, retry: false, mirroring: false };
@@ -80,6 +80,9 @@ export function castNoticeView(code: CastNotice, deviceName: string | null): { t
     case 'logged_out': return { text: 'Vous êtes déconnecté : le film sur la télé est arrêté. Votre location continue.', retry: false, mirroring: false };
     case 'connect_failed': return { text: `Impossible de joindre ${tv}`, retry: true, mirroring: false };
     case 'load_failed': return { text: `Le film n'a pas pu démarrer sur ${tv}`, retry: true, mirroring: false };
+    case 'version_failed':
+      // Le changement de version a échoué et l'ancienne version a repris : rien à réessayer, le film joue.
+      return { text: `La ${detail?.failed ?? 'nouvelle version'} ne se lance pas sur ${tv}. Le film continue en ${detail?.kept ?? "l'ancienne version"}.`, retry: false, mirroring: false };
     case 'no_source': return { text: "Ce film n'a pas de source vidéo à envoyer sur la télé", retry: false, mirroring: false };
     case 'unavailable': return { text: CAST_UNAVAILABLE_TEXT, retry: false, mirroring: true };
   }

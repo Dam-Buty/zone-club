@@ -194,3 +194,13 @@ test('CAST VOLUME: relâcher sur le volume de la TV n\'envoie rien et rend le cu
   assert.equal(none.send, null);
   assert.equal(none.clear, false);
 });
+
+test('CAST LIBELLÉS: une version qui ne se lance pas dit laquelle, et que le film continue dans l\'autre', () => {
+  const view = castNoticeView('version_failed', 'Salon', { failed: 'VO', kept: 'VF' });
+  assert.equal(view.text, 'La VO ne se lance pas sur Salon. Le film continue en VF.');
+  assert.equal(view.retry, false); assert.equal(view.mirroring, false);
+  assert.equal(castNoticeView('version_failed', null, { failed: 'VF', kept: 'VO' }).text, 'La VF ne se lance pas sur la télé. Le film continue en VO.');
+  // Les autres messages ne changent pas, avec ou sans détail.
+  assert.equal(castNoticeView('load_failed', 'Salon').text, "Le film n'a pas pu démarrer sur Salon");
+  assert.equal(castNoticeView('load_failed', 'Salon', { failed: 'VO', kept: 'VF' }).retry, true);
+});

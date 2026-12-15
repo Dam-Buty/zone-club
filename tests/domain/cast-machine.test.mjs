@@ -274,7 +274,7 @@ test('CAST MACHINE TABLE: état initial', () => {
   assert.deepEqual(initialCastState, {
     phase: 'idle', available: null, connected: false, deviceName: null, filmId: null, tracked: true,
     position: 0, duration: 0, paused: false, volume: 1, positionKnown: false, busy: false, stopping: false, rentalAsked: false,
-    notice: null, resume: null, media: null,
+    notice: null, resume: null, media: null, swap: null,
   });
 });
 test('CAST MACHINE TABLE: SDK indisponible → repos depuis toutes les phases', () => {
@@ -1062,4 +1062,125 @@ test('CAST MACHINE B6: le lecteur se ferme — son message et sa reprise en atte
   const ended = reach('ended');
   const closed = step(ended, { type: 'PLAYER_CLOSED', filmId: 7 });
   assert.equal(closed.state.phase, 'ended'); assert.equal(castOwnsFilm(closed.state), 7); assert.deepEqual(closed.effects, []);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Changer de version sur la télé (spec du 19/11, § 4.3 c ; spec du 15/12, § 6.5)
+// ---------------------------------------------------------------------------------------------------------
+
+const mediaVo = { ...media, url: 'https://s/vo.mp4', startAt: 123 };
+const toVo = { type: 'REQUEST_VERSION', filmId: 7, media: mediaVo, fallback: media, labels: { asked: 'VO', kept: 'VF' } };
+const swapping = () => step(reach('remote'), toVo).state;
+const swapDetail = { failed: 'VO', kept: 'VF' };
+
+test('CAST MACHINE: changer de version en télécommande recharge l\'autre fichier, sans sélecteur ni fermeture de séance', () => {
+  const { state, effects } = step(reach('remote'), toVo);
+  assert.equal(state.phase, 'loading'); assert.equal(state.filmId, 7); assert.equal(state.media, mediaVo);
+  assert.deepEqual(state.swap, { fallback: media, labels: { asked: 'VO', kept: 'VF' } });
+  assert.deepEqual(effects, [{ type: 'LOAD_MEDIA', filmId: 7, media: mediaVo }, { type: 'START_TIMER', timer: 'load', ms: CAST_LOAD_TIMEOUT_MS }]);
+  assert.ok(!effects.some(e => e.type === 'OPEN_PICKER' || e.type === 'SERVER_CLOSE'));
+});
+test('CAST MACHINE: changer de version est ignoré hors télécommande, pour un autre film, commande en vol, ou changement en cours', () => {
+  for (const phase of PHASES.filter(p => p !== 'remote')) {
+    const before = reach(phase);
+    const out = step(before, toVo);
+    assert.equal(out.state, before, `${phase} : état inchangé`); assert.deepEqual(out.effects, []);
+  }
+  const remote = reach('remote');
+  assert.equal(step(remote, { ...toVo, filmId: 8 }).state, remote);
+  const busy = step(remote, { type: 'COMMAND', command: { kind: 'toggle' } }).state;
+  assert.equal(step(busy, toVo).state, busy, 'commande en vol');
+  assert.deepEqual(step(busy, toVo).effects, []);
+});
+test('CAST MACHINE: demande de version répétée pendant le changement = un seul chargement', () => {
+  const { effects } = runFrom(reach('remote'), [toVo, toVo, { ...toVo, media: media8 }]);
+  assert.equal(ofType(effects, 'LOAD_MEDIA').length, 1);
+});
+test('CAST MACHINE: la nouvelle version qui joue → télécommande, même séance serveur (SERVER_REPORT, pas SERVER_OPEN)', () => {
+  const { state, effects } = step(swapping(), playing({ position: 124 }));
+  assert.equal(state.phase, 'remote'); assert.equal(state.swap, null); assert.equal(state.notice, null);
+  assert.equal(state.position, 124); assert.equal(state.tracked, true); assert.equal(state.media, null);
+  assert.deepEqual(effects, [
+    { type: 'CLEAR_TIMER', timer: 'load' },
+    { type: 'SERVER_REPORT', filmId: 7, position: 124, duration: 600 },
+    { type: 'REMEMBER_FILM', filmId: 7 },
+  ]);
+  assert.ok(!effects.some(e => e.type === 'SERVER_OPEN'));
+});
+test('CAST MACHINE: pendant le changement, l\'ancien média qui parle (IDLE, autre film) ne conclut rien', () => {
+  const before = swapping();
+  assert.equal(step(before, tvIdle('INTERRUPTED')).state, before);
+  assert.equal(step(before, playing({ filmId: 8 })).state, before);
+});
+test('CAST MACHINE: la nouvelle version ne charge pas → un repli sur l\'ancienne, avec son message, sans quitter loading', () => {
+  for (const fail of [{ type: 'LOAD_FAILED' }, { type: 'TIMEOUT', timer: 'load' }]) {
+    const { state, effects } = step(swapping(), fail);
+    assert.equal(state.phase, 'loading'); assert.equal(state.media, media);
+    assert.deepEqual(state.swap, { fallback: null, labels: { asked: 'VO', kept: 'VF' } });
+    assert.deepEqual(state.notice, { code: 'version_failed', filmId: 7, deviceName: 'Salon', detail: swapDetail });
+    assert.deepEqual(effects, [{ type: 'LOAD_MEDIA', filmId: 7, media }, { type: 'START_TIMER', timer: 'load', ms: CAST_LOAD_TIMEOUT_MS }]);
+  }
+});
+test('CAST MACHINE: l\'ancienne version qui rejoue → télécommande qui garde le message du repli', () => {
+  const failedOnce = step(swapping(), { type: 'LOAD_FAILED' }).state;
+  const { state, effects } = step(failedOnce, playing({ position: 125 }));
+  assert.equal(state.phase, 'remote'); assert.equal(state.swap, null);
+  assert.deepEqual(state.notice, { code: 'version_failed', filmId: 7, deviceName: 'Salon', detail: swapDetail });
+  assert.ok(ofType(effects, 'SERVER_REPORT').length === 1 && !ofType(effects, 'SERVER_OPEN').length);
+});
+test('CAST MACHINE: le repli échoue aussi → repos, load_failed, séance serveur close, reprise locale en pause, jamais de boucle', () => {
+  for (const fail of [{ type: 'LOAD_FAILED' }, { type: 'TIMEOUT', timer: 'load' }]) {
+    const failedOnce = step(swapping(), { type: 'LOAD_FAILED' }).state;
+    const { state, effects } = step(failedOnce, fail);
+    assert.equal(state.phase, 'idle'); assert.equal(state.filmId, null); assert.equal(state.swap, null); assert.equal(state.media, null);
+    assert.deepEqual(state.notice, { code: 'load_failed', filmId: 7, deviceName: 'Salon' });
+    assert.deepEqual(state.resume, { filmId: 7, position: 10, play: false });
+    assert.deepEqual(ofType(effects, 'SERVER_CLOSE'), [{ type: 'SERVER_CLOSE', filmId: 7, position: 10, finished: false }]);
+    assert.ok(!effects.some(e => e.type === 'LOAD_MEDIA'));
+  }
+  // Le refus de la TV laisse le délai en route : il est levé ; son propre délai dépassé n'a plus rien à lever.
+  const failedOnce = step(swapping(), { type: 'LOAD_FAILED' }).state;
+  assert.deepEqual(ofType(step(failedOnce, { type: 'LOAD_FAILED' }).effects, 'CLEAR_TIMER'), [{ type: 'CLEAR_TIMER', timer: 'load' }]);
+  assert.deepEqual(ofType(step(failedOnce, { type: 'TIMEOUT', timer: 'load' }).effects, 'CLEAR_TIMER'), []);
+});
+test('CAST MACHINE: un échec de chargement sans changement de version reste un load_failed sans reprise ni clôture', () => {
+  const { state, effects } = step(reach('loading'), { type: 'LOAD_FAILED' });
+  assert.equal(state.phase, 'idle'); assert.equal(state.notice.code, 'load_failed'); assert.equal(state.resume, null);
+  assert.ok(!effects.some(e => e.type === 'SERVER_CLOSE'));
+});
+test('CAST MACHINE: Arrêter ou « Sur ce téléphone » pendant un changement = comme en télécommande, délai levé', () => {
+  for (const [type, play] of [['USER_STOP', false], ['USER_TO_PHONE', true]]) {
+    for (const before of [swapping(), step(swapping(), { type: 'LOAD_FAILED' }).state]) {
+      const { state, effects } = step(before, { type });
+      assert.equal(state.phase, 'idle'); assert.equal(state.swap, null); assert.equal(state.notice, null);
+      assert.deepEqual(state.resume, { filmId: 7, position: 10, play });
+      assert.deepEqual(effects, [
+        { type: 'CLEAR_TIMER', timer: 'load' },
+        { type: 'STOP_AND_END_SESSION' },
+        { type: 'SERVER_CLOSE', filmId: 7, position: 10, finished: false },
+        { type: 'REMEMBER_FILM', filmId: null },
+      ]);
+    }
+  }
+  // Hors changement, un chargement ordinaire n'est pas concerné par ces gestes.
+  const loading = reach('loading');
+  assert.equal(step(loading, { type: 'USER_STOP' }).state, loading);
+});
+test('CAST MACHINE: swap est null hors de loading, sur tous les chemins existants', () => {
+  for (const phase of PHASES) assert.equal(reach(phase).swap, null, phase);
+  const paths = [
+    [...toRemote, toVo, playing()],
+    [...toRemote, toVo, { type: 'LOAD_FAILED' }, { type: 'LOAD_FAILED' }],
+    [...toRemote, toVo, { type: 'USER_CANCEL' }],
+    [...toRemote, toVo, { type: 'RENTAL_GONE', filmId: 7 }],
+    [...toRemote, toVo, { type: 'USER_STOP' }],
+    [...toRemote, toVo, { type: 'LOAD_FAILED' }, playing(), tvIdle('FINISHED')],
+  ];
+  for (const events of paths) {
+    let state = freeze(initialCastState);
+    for (const event of events) {
+      state = freeze(castReduce(state, freeze(event)).state);
+      if (state.phase !== 'loading') assert.equal(state.swap, null, `${event.type} → ${state.phase}`);
+    }
+  }
 });
