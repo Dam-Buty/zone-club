@@ -65,6 +65,8 @@ export function useRemoteKeys(i: {
   /** La version que joue la télé (décision unique) et ce que la location offre. */
   version: VersionChoice | null;
   offer: VersionOffer;
+  /** LIGHT, au fond de course : la télécommande passe du jour à la nuit ou l'inverse (useNightMode). */
+  onLight: () => void;
 }): RemoteKeys {
   const cast = useStore((s) => s.cast);
   const from = useStore((s) => s.playerFrom);
@@ -235,6 +237,7 @@ export function useRemoteKeys(i: {
             if (!ok) blinkDiode();
           });
           return;
+        case 'light': return l.onLight();
       }
     };
 

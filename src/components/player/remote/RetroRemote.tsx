@@ -11,7 +11,9 @@ import {
   lampsOn, lcdLines, lcdMessage, lcdScroll,
 } from './remote-logic';
 import type { HereVariant, RemoteKey, RemoteRect } from './remote-logic';
+import { NIGHT_FADE_MS, nightAt, nightLayers, readNightChoice } from './night-mode';
 import { RemoteDayLight } from './RemoteCanvas';
+import { nightStorage, useNightMode } from './useNightMode';
 import { useRemoteKeys } from './useRemoteKeys';
 import type { RemoteKeyHandlers } from './useRemoteKeys';
 import { askTiltPermission } from './useTiltLight';
@@ -23,8 +25,14 @@ import styles from './RetroRemote.module.css';
 // première vraie mesure d'inclinaison, le canevas du jour (RemoteCanvas.tsx, § 8 bis) mélange les couches de lumière
 // selon l'inclinaison du téléphone et peint lui-même la touche enfoncée ; sans mesure (PC), avec « moins de
 // mouvement », sur refus, sans WebGL ou à la perte du contexte, le rendu DOM reste seul ou reprend. Au-dessus de
-// tout, dessinés par la page : l'afficheur, les voyants, la diode, et une zone d'appui invisible sur chaque touche. La
-// nuit vient ensuite (tâche 13).
+// tout, dessinés par la page : l'afficheur, les voyants, la diode, et une zone d'appui invisible sur chaque touche.
+//
+// La nuit (§ 8 bis, night-mode.ts et useNightMode.ts) : après le coucher du soleil à Paris, ou à la main avec LIGHT, la
+// paire d'images de nuit (relevée, et la touche enfoncée reprise dans l'image « enfoncée » de nuit) se pose en fondu
+// par-dessus le jour, sous les voyants, la diode, l'afficheur et les zones d'appui. Pendant tout le fondu, le jour reste
+// tel qu'il est affiché (canevas ou rendu DOM) ; le canevas n'est coupé qu'une fois la nuit posée (pas de relief la nuit),
+// et il revient sous la nuit qui s'efface au retour du jour. L'afficheur prend alors une encre plus noire, sur sa vitre
+// rétroéclairée de l'image de nuit ; les voyants ne changent pas.
 //
 // Aucune position n'est inventée ici : toutes viennent de public/telecommande/suivi.json, en pixels de l'image. La
 // plaque garde ces pixels et une seule transformation la met à l'échelle de l'écran (`fitRemote`) ; les zones d'appui
@@ -45,12 +53,13 @@ function circle(c: { x: number; y: number; r: number }): CSSProperties {
 
 /**
  * La touche enfoncée : son rectangle `repeint` (trou et ombre portée, sans jamais toucher une autre touche) pris dans
- * l'image « enfoncée ». TÉLÉPHONE prend celle de la variante de l'appareil, qui couvre exactement ce rectangle.
+ * l'image « enfoncée » (`pressed` : celle du jour fixe ou celle de la nuit). TÉLÉPHONE prend celle de la variante de
+ * l'appareil (`phonePressed`), qui couvre exactement ce rectangle.
  */
-function pressedStyle(key: RemoteKey, phonePressed: string): CSSProperties {
+function pressedStyle(key: RemoteKey, phonePressed: string, pressed: string): CSSProperties {
   if (key === 'telephone') return { ...placed(suivi.varianteTelephone), backgroundImage: `url(${phonePressed})`, backgroundSize: '100% 100%' };
   const r = suivi.touches[key].repeint;
-  return { ...placed(r), backgroundImage: `url(${suivi.images.fixe.enfonce})`, backgroundPosition: `${-r.x}px ${-r.y}px`, backgroundSize: `${W}px ${H}px` };
+  return { ...placed(r), backgroundImage: `url(${pressed})`, backgroundPosition: `${-r.x}px ${-r.y}px`, backgroundSize: `${W}px ${H}px` };
 }
 
 const LAMP_KEYS: readonly RemoteKey[] = REMOTE_LAMPS;
@@ -155,7 +164,9 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
     [filmId, rentals, previewRental],
   );
   const { offer, version } = usePlayerVersion(filmId, urls);
-  const keys = useRemoteKeys({ filmId, onBack, here, version, offer });
+  const night = useNightMode();
+  const layers = nightLayers(night.phase);
+  const keys = useRemoteKeys({ filmId, onBack, here, version, offer, onLight: night.toggle });
 
   const root = useRef<HTMLDivElement>(null);
   const box = useBoxSize(root);
@@ -177,7 +188,14 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
     message: shown?.text ?? null,
   });
   const variant = suivi.images.telephone[here].fixe;
-  const rootStyle = { background: suivi.fond, '--remote-travel': `${REMOTE_TRAVEL_MS}ms`, '--remote-blink': `${REMOTE_BLINK_MS}ms` } as CSSProperties;
+  const nightVariant = suivi.images.telephone[here].nuit;
+  const rootStyle = {
+    background: suivi.fond,
+    '--remote-travel': `${REMOTE_TRAVEL_MS}ms`,
+    '--remote-blink': `${REMOTE_BLINK_MS}ms`,
+    // « Moins de mouvement » : le passage jour ↔ nuit est instantané (la phase saute aussi le fondu : nightPhase).
+    '--night-fade': `${night.reducedMotion ? 0 : NIGHT_FADE_MS}ms`,
+  } as CSSProperties;
 
   let plate = null;
   if (box !== null && fit !== null) {
@@ -206,12 +224,26 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
               key={key}
               aria-hidden="true"
               className={`${styles.press}${keys.pressed === key ? ` ${styles.pressDown}` : ''}`}
-              style={pressedStyle(key, variant.enfonce)}
+              style={pressedStyle(key, variant.enfonce, suivi.images.fixe.enfonce)}
             />
           ))}
 
-          {/* La lumière du jour selon l'inclinaison, et la touche enfoncée dans cette lumière : couvre ce qui précède. */}
-          <RemoteDayLight here={here} pressed={keys.pressed} />
+          {/* La lumière du jour selon l'inclinaison, et la touche enfoncée dans cette lumière : couvre ce qui précède.
+              Coupée seulement la nuit posée, après le fondu. */}
+          <RemoteDayLight here={here} pressed={keys.pressed} enabled={layers.dayLight} />
+
+          {/* La nuit : la paire de nuit en fondu par-dessus le jour ; seules les inscriptions luisent. Opaque une fois posée. */}
+          <div className={`${styles.night}${layers.nightShown ? ` ${styles.nightOn}` : ''}`} aria-hidden="true">
+            <img className={styles.photo} src={suivi.images.nuit.releve} alt="" draggable={false} decoding="async" />
+            <img className={styles.layer} style={placed(suivi.varianteTelephone)} src={nightVariant.releve} alt="" draggable={false} decoding="async" />
+            {REMOTE_KEYS.map((key) => (
+              <span
+                key={key}
+                className={`${styles.press}${keys.pressed === key ? ` ${styles.pressDown}` : ''}`}
+                style={pressedStyle(key, nightVariant.enfonce, suivi.images.nuit.enfonce)}
+              />
+            ))}
+          </div>
 
           {/* Le voyant descend avec sa touche (`dyEnfonce`), dans le même temps qu'elle. */}
           {REMOTE_LAMPS.map((lamp) => (
@@ -226,7 +258,7 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
           <span key={keys.diode.seq} aria-hidden="true" className={`${styles.diode}${diodeClass}`} style={circle(suivi.diode)} />
 
           {/* L'afficheur : lu par les lecteurs d'écran quand il change, sauf le compteur (consultable, jamais annoncé). */}
-          <div className={styles.lcd} style={placed(suivi.afficheur)} aria-live="polite" aria-atomic="false">
+          <div className={`${styles.lcd}${layers.nightShown ? ` ${styles.lcdNight}` : ''}`} style={placed(suivi.afficheur)} aria-live="polite" aria-atomic="false">
             <div className={styles.lcdFace}>
               <div className={styles.lcdTop}>
                 <span className={styles.lcdDevice}>{lines.top[0]}</span>
@@ -262,7 +294,7 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
               type="button"
               className={styles.key}
               style={placed(hitZone(suivi.touches[key], minHit, bounds))}
-              aria-pressed={LAMP_KEYS.includes(key) ? lamps.has(key as (typeof REMOTE_LAMPS)[number]) : undefined}
+              aria-pressed={key === 'light' ? layers.nightShown : LAMP_KEYS.includes(key) ? lamps.has(key as (typeof REMOTE_LAMPS)[number]) : undefined}
               {...withTiltRequest(keys.handlers(key))}
             />
           ))}
@@ -281,11 +313,23 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
 /** Les images de la télécommande déjà demandées et décodées (une fois par page) : gardées pour que le cache les garde. */
 const preloaded: HTMLImageElement[] = [];
 
+/** Demande et décode une image d'avance ; gardée pour que le cache la garde. */
+function decodeAhead(src: string): Promise<void> {
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = src;
+  preloaded.push(img);
+  return img.decode().catch(() => {
+    // Une image qui ne se décode pas d'avance se chargera au montage : rien n'est perdu.
+  });
+}
+
 /**
- * Charge et décode d'avance l'image fixe (relevée, enfoncée), la variante de TÉLÉPHONE de cet appareil et la police de
- * l'afficheur : la télécommande apparaît d'un coup, texte compris, quand la télé prend le film. Les couches du jour ne
- * sont jamais demandées d'avance : le canevas ne les charge qu'à la première vraie mesure d'inclinaison (RemoteDayLight),
- * et l'image fixe tient la place d'ici là. Idempotent.
+ * Charge et décode d'avance les images du mode en cours, puis celles de l'autre (§ 9 de la spec) : le jour, l'image fixe
+ * (relevée, enfoncée) et la variante de TÉLÉPHONE de cet appareil ; la nuit, la paire de nuit et sa variante. Avec la
+ * police de l'afficheur : la télécommande apparaît d'un coup, texte compris, quand la télé prend le film, et LIGHT trouve
+ * l'autre mode déjà décodé. Les couches du jour ne sont jamais demandées d'avance : le canevas ne les charge qu'à la
+ * première vraie mesure d'inclinaison (RemoteDayLight), et l'image fixe tient la place d'ici là. Idempotent.
  */
 export function preloadRetroRemote(): void {
   if (typeof window === 'undefined' || preloaded.length > 0) return;
@@ -297,16 +341,14 @@ export function preloadRetroRemote(): void {
   } catch {
     // Navigateur sans FontFaceSet : la police se chargera à l'affichage.
   }
-  const variant = suivi.images.telephone[hereVariant(readHereLabel())].fixe;
-  for (const src of [suivi.images.fixe.releve, suivi.images.fixe.enfonce, variant.releve, variant.enfonce]) {
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = src;
-    img.decode().catch(() => {
-      // Une image qui ne se décode pas d'avance se chargera au montage : rien n'est perdu.
-    });
-    preloaded.push(img);
-  }
+  const variant = suivi.images.telephone[hereVariant(readHereLabel())];
+  const day = [suivi.images.fixe.releve, suivi.images.fixe.enfonce, variant.fixe.releve, variant.fixe.enfonce];
+  const dark = [suivi.images.nuit.releve, suivi.images.nuit.enfonce, variant.nuit.releve, variant.nuit.enfonce];
+  const night = nightAt(new Date(), readNightChoice(nightStorage())).night;
+  const [first, then] = night ? [dark, day] : [day, dark];
+  void Promise.all(first.map(decodeAhead)).then(() => {
+    for (const src of then) void decodeAhead(src);
+  });
 }
 
 /**

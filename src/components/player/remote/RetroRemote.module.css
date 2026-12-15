@@ -88,7 +88,25 @@
   visibility: hidden;
 }
 
-/* Les petits voyants verts : éteints, c'est la photo qui les montre ; allumés, la page les fait luire. */
+/* La nuit (night-mode.ts) : la paire de nuit, opaque, par-dessus le jour (photo, touches DOM, canevas), en fondu de
+   --night-fade (900 ms, 0 avec « moins de mouvement », posé par RetroRemote.tsx). Effacée, elle n'est plus peinte
+   (visibility, à la fin du fondu seulement) ; posée, elle couvre le jour entier. */
+.night {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--night-fade) ease-in-out, visibility 0s linear var(--night-fade);
+}
+
+.nightOn {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--night-fade) ease-in-out, visibility 0s linear 0s;
+}
+
+/* Les petits voyants verts : éteints, c'est la photo qui les montre ; allumés, la page les fait luire (la nuit aussi). */
 .lamp {
   position: absolute;
   border-radius: 50%;
@@ -151,6 +169,14 @@
   color: rgba(20, 25, 18, 0.88);
   /* L'ombre des segments sur le fond de l'écran, comme sur un vrai afficheur à cristaux liquides. */
   text-shadow: 0.4cqh 0.7cqh 0 rgba(0, 0, 0, 0.13);
+  transition: color var(--night-fade) ease-in-out;
+}
+
+/* La nuit, la vitre de l'image est un vert rétroéclairé atténué, bien plus sombre que le gris-vert du jour : l'encre
+   passe au presque noir (mesuré sur nuit-releve.webp, fond moyen (30, 89, 65) : contraste 2,33:1, contre 2,03:1 avec
+   l'encre du jour ; le noir pur plafonnerait à environ 2,6:1). */
+.lcdNight .lcdFace {
+  color: rgba(4, 14, 9, 0.95);
 }
 
 .lcdTop,

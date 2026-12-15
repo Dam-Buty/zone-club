@@ -364,7 +364,9 @@ export type RemoteAction =
   | { kind: 'volume'; direction: 1 | -1 }
   /** À demander par `castVersion` ; un refus fait clignoter la diode. */
   | { kind: 'version'; version: VersionChoice }
-  | { kind: 'subtitle-size'; size: CastSubtitleSize; text: string };
+  | { kind: 'subtitle-size'; size: CastSubtitleSize; text: string }
+  /** LIGHT : la télécommande passe du jour à la nuit ou l'inverse (night-mode.ts) ; rien ne part vers la télé. */
+  | { kind: 'light' };
 
 /** Ce qu'il faut savoir de la télé et du film au fond de course. `scan` : le défilement en cours ; `swapping` : `cast.swap` non nul. */
 export type KeyContext = {
@@ -385,8 +387,8 @@ export function keyAction(key: Exclude<RemoteKey, ConfirmKey>, ctx: KeyContext):
   if (whileBusy(key, ctx) === 'blink') return { kind: 'blink' };
   switch (key) {
     case 'tv': return { kind: 'message', text: 'DÉJÀ SUR LA TV' };
-    // Le mode nuit arrive avec la tâche 13 : d'ici là LIGHT s'enfonce et fait son clac, rien d'autre.
-    case 'light': return { kind: 'none' };
+    // LIGHT inverse jour et nuit, attente de la télé ou pas (§ 5) : la diode infrarouge reste éteinte (useRemoteKeys).
+    case 'light': return { kind: 'light' };
     case 'stop': return { kind: 'stop' };
     case 'play': return { kind: 'toggle' };
     case 'back': return { kind: 'scan', direction: -1 };

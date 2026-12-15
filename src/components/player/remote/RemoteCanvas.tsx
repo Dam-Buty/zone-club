@@ -25,7 +25,8 @@ import styles from './RetroRemote.module.css';
 //
 // Il n'existe qu'avec une vraie inclinaison (RemoteDayLight, en bas) : ~74 Mo de textures et 483 Ko de couches ne se
 // justifient que si la lumière bouge. Sur un PC sans gyroscope, avec « moins de mouvement » ou sur refus, rien n'est
-// monté ni chargé : l'image fixe du rendu DOM est la pose de repos.
+// monté ni chargé : l'image fixe du rendu DOM est la pose de repos. La nuit posée, il est démonté (pas de relief la
+// nuit, night-mode.ts) ; pendant le fondu entre le jour et la nuit, il reste tel quel sous la paire de nuit.
 
 const [W, H] = suivi.taille;
 const FULL: RemoteRect = { x: 0, y: 0, l: W, h: H };
@@ -395,10 +396,14 @@ export const RemoteCanvas = memo(function RemoteCanvas({ here, pressed, pose, on
  * mouvement » ou sur refus, seule l'image fixe du rendu DOM est là. Le canevas dessine d'abord à la pose de repos, puis
  * la lumière glisse vers la mesure : aucun saut. Séparé de RetroRemote pour que la pose, qui change à chaque image
  * pendant un geste, ne fasse rendre que lui.
+ *
+ * `enabled` : faux seulement la nuit posée (nightLayers de night-mode.ts), une fois le fondu fini — le canevas est alors
+ * démonté, ses textures rendues, et l'inclinaison n'est plus écoutée. Au retour du jour, il revient à la pose de repos
+ * (celle de l'image fixe dessous) puis glisse vers la dernière mesure, sous la nuit qui s'efface : aucun saut.
  */
-export const RemoteDayLight = memo(function RemoteDayLight({ here, pressed }: { here: HereVariant; pressed: RemoteKey | null }) {
+export const RemoteDayLight = memo(function RemoteDayLight({ here, pressed, enabled }: { here: HereVariant; pressed: RemoteKey | null; enabled: boolean }) {
   const [drawing, setDrawing] = useState(false);
-  const { pose, surface } = useTiltLight({ enabled: true, drawing });
+  const { pose, surface } = useTiltLight({ enabled, drawing });
   if (!surface.mount) return null;
   return <RemoteCanvas here={here} pressed={pressed} pose={pose} onDrawing={setDrawing} />;
 });

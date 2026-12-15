@@ -82,6 +82,11 @@ function subscribeVisibility(listener: () => void): () => void {
 const readHidden = () => document.visibilityState === 'hidden';
 const serverFalse = () => false;
 
+/** « Moins de mouvement », suivi s'il change : la lumière reste au repos, et le passage jour ↔ nuit se fait sans fondu. */
+export function useReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, readReducedMotion, serverFalse);
+}
+
 /** Ce que rend le crochet : la pose lissée, et le canevas ou l'image fixe (lightSurface). */
 export interface TiltLight {
   pose: TiltPose;
@@ -89,7 +94,8 @@ export interface TiltLight {
 }
 
 /**
- * La lumière du jour selon l'inclinaison. `enabled` : la lumière du jour est allumée (la nuit l'éteindra, tâche 13) ;
+ * La lumière du jour selon l'inclinaison. `enabled` : la lumière du jour est allumée (éteinte la nuit posée, après le
+ * fondu : nightLayers de night-mode.ts) ;
  * `drawing` : le canevas a dessiné, avec un contexte vivant.
  *
  * L'écoute commence dès le montage (`watch`) : la première mesure valable fait monter le canevas (`surface.mount`), mais
@@ -100,7 +106,7 @@ export interface TiltLight {
  */
 export function useTiltLight({ enabled, drawing }: { enabled: boolean; drawing: boolean }): TiltLight {
   const granted = useSyncExternalStore(subscribePermission, readPermission, serverPermission);
-  const reducedMotion = useSyncExternalStore(subscribeReducedMotion, readReducedMotion, serverFalse);
+  const reducedMotion = useReducedMotion();
   const hidden = useSyncExternalStore(subscribeVisibility, readHidden, serverFalse);
   const mode = tiltMode({ enabled, reducedMotion, permission: granted, hidden, drawing });
   // Une mesure valable est-elle déjà arrivée ? Une fois vrai, le reste pour la vie de la télécommande.

@@ -39,8 +39,8 @@ test('TÉLÉCOMMANDE PHOTO: chaque touche, la télé libre', () => {
   assert.deepEqual(act('stop'), { kind: 'stop' });
   assert.deepEqual(act('mute'), { kind: 'mute' });
   assert.deepEqual(act('tv'), { kind: 'message', text: 'DÉJÀ SUR LA TV' });
-  // LIGHT s'enfonce et fait son clac, rien d'autre (son effet arrive avec le mode nuit).
-  assert.deepEqual(act('light'), { kind: 'none' });
+  // LIGHT inverse jour et nuit (tâche 13) : rien ne part vers la télé.
+  assert.deepEqual(act('light'), { kind: 'light' });
   assert.deepEqual(act('vol-plus'), { kind: 'volume', direction: 1 });
   assert.deepEqual(act('vol-moins'), { kind: 'volume', direction: -1 });
   // ▲ rétablit le son coupé, comme sur une télé ; ▼ baisse toujours.
@@ -78,7 +78,7 @@ test('TÉLÉCOMMANDE PHOTO: pendant qu\'une commande attend la télé (§ 6.4)',
   // STOP, TV, LIGHT agissent toujours ; le volume s'accumule.
   assert.deepEqual(act('stop', busy), { kind: 'stop' });
   assert.deepEqual(act('tv', busy), { kind: 'message', text: 'DÉJÀ SUR LA TV' });
-  assert.deepEqual(act('light', busy), { kind: 'none' });
+  assert.deepEqual(act('light', busy), { kind: 'light' });
   assert.deepEqual(act('vol-plus', busy), { kind: 'volume', direction: 1 });
   assert.deepEqual(act('vol-moins', busy), { kind: 'volume', direction: -1 });
   // Les autres commandes du film : la diode clignote deux fois, rien ne part.
@@ -103,6 +103,7 @@ test('TÉLÉCOMMANDE PHOTO: pendant un changement de version (§ 6.5)', () => {
   assert.deepEqual(act('stop', swap), { kind: 'stop' });
   assert.deepEqual(act('tv', swap), { kind: 'message', text: 'DÉJÀ SUR LA TV' });
   assert.deepEqual(act('vol-moins', swap), { kind: 'volume', direction: -1 });
+  assert.deepEqual(act('light', swap), { kind: 'light' });
   // La télé recharge : un « rétablir le son » serait ignoré par la machine.
   assert.deepEqual(act('vol-plus', { swapping: true, muted: true }), { kind: 'blink' });
 });
@@ -261,10 +262,11 @@ test('TÉLÉCOMMANDE PHOTO: toutes les positions viennent du fichier de suivi', 
     assert.ok(!/\b(left|top|width|height|right|bottom)\s*:\s*-?\d/.test(text), `${rel} : aucune position numérique en dur`);
   }
   assert.ok(!/(^|[\s;{])(left|top|width|height)\s*:\s*-?\d+(\.\d+)?px/m.test(read(CSS)), 'la feuille ne place rien en pixels');
-  // Le rendu DOM : la paire « fixe » ; les couches du jour sont lues par RemoteCanvas.tsx (tâche 12, voir
-  // remote-light.test.mjs), la nuit vient après (tâche 13).
+  // Le rendu DOM : la paire « fixe » et la paire de nuit (tâche 13, voir night-mode.test.mjs) ; les couches du jour sont
+  // lues par RemoteCanvas.tsx seul (tâche 12, voir remote-light.test.mjs).
   assert.ok(src.includes('images.fixe'), 'image fixe');
-  assert.ok(!/images\.(jour|nuit)\b/.test(src), 'ni les couches du jour (RemoteCanvas.tsx) ni la nuit dans le rendu DOM');
+  assert.ok(src.includes('images.nuit'), 'paire de nuit');
+  assert.ok(!/images\.jour\b/.test(src), 'les couches du jour ne sont pas dans le rendu DOM (RemoteCanvas.tsx)');
   assert.ok(src.includes('varianteTelephone') && src.includes('images.telephone'), 'la variante de TÉLÉPHONE est posée sur son rectangle');
   assert.ok(src.includes('repeint'), 'la touche enfoncée reprend son rectangle « repeint »');
   assert.ok(src.includes('dyEnfonce'), 'le voyant descend avec sa touche');
