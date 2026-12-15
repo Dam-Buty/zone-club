@@ -880,3 +880,43 @@ test('CAST SERVICE F7: liaison saine, film fini → le film suivant part directe
   assert.equal(fake.calls.loadMedia.length, 1);
   assert.equal(state().phase, 'loading');
 });
+
+// Tâche 5 (télécommande rétro) : la taille des sous-titres, par le style des pistes texte du récepteur standard
+// (chrome.cast.media.EditTracksInfoRequest(activeTrackIds, textTrackStyle), TextTrackStyle.fontScale ; doc lue le 15/12/2026).
+test('CAST SERVICE T5: la taille part avec les pistes actives COURANTES et le style, sans changer de piste', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.activeTrackIds = [2];
+  assert.equal(await service.setCastSubtitleScale(1.5), true);
+  assert.equal(fake.calls.trackEdits.length, 1);
+  assert.deepEqual(fake.calls.trackEdits[0].activeTrackIds, [2], 'la piste en cours reste');
+  assert.equal(fake.calls.trackEdits[0].textTrackStyle.fontScale, 1.5);
+});
+
+test('CAST SERVICE T5: sans piste connue, les pistes ne sont pas touchées (paramètre absent)', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.activeTrackIds = null;
+  assert.equal(await service.setCastSubtitleScale(2), true);
+  assert.equal(fake.calls.trackEdits[0].activeTrackIds, undefined);
+  assert.equal(fake.calls.trackEdits[0].textTrackStyle.fontScale, 2);
+});
+
+test('CAST SERVICE T5: refus ou silence de la télé → faux et la liaison est revérifiée ; sans média → faux', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.answer = 'error';
+  const before = fake.getStatusCount();
+  assert.equal(await service.setCastSubtitleScale(1.5), false);
+  assert.equal(fake.getStatusCount(), before + 1, 'échec → demande de statut');
+  playing.answer = 'silent';
+  const pending = service.setCastSubtitleScale(2);
+  t.mock.timers.tick(CAST_ACK_TIMEOUT_MS);
+  assert.equal(await pending, false, 'le silence vaut échec à l\'échéance');
+  playing.update({ playerState: 'IDLE', idleReason: 'FINISHED' }, false);
+  assert.equal(await service.setCastSubtitleScale(1), false, 'média mort : rien n\'est envoyé');
+});
+
+test('CAST SERVICE T5: le chargement porte le style de la taille retenue', async (t) => {
+  const { fake, tv } = await start(t, { session: true });
+  service.sendCast({ type: 'REQUEST_CAST', filmId: 8, tracked: true, media: { ...getOut, subtitleScale: 1.5 } });
+  await flush();
+  assert.equal(fake.calls.loadMedia[0].media.textTrackStyle.fontScale, 1.5);
+});

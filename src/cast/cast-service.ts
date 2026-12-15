@@ -208,20 +208,27 @@ export function setCastSubtitle(trackId: number | null): Promise<boolean> {
   const current = media;
   if (!current || !sdk) return Promise.resolve(false);
   if ((current.activeTrackIds?.[0] ?? null) === trackId) return Promise.resolve(true);
+  return orderTracks({ trackIds: trackId === null ? [] : [trackId], fontScale: null });
+}
+
+/**
+ * Change la taille des sous-titres sur la TV sans recharger le film ni changer de piste : les pistes actives COURANTES
+ * du média repartent avec le style (`fontScale`). Même règle d'accusé que setCastSubtitle : vrai quand la TV a accusé
+ * réception ; faux sans média, sur refus ou sans réponse — la liaison est alors revérifiée.
+ */
+export function setCastSubtitleScale(scale: number): Promise<boolean> {
+  const current = media;
+  if (!current || !sdk) return Promise.resolve(false);
+  return orderTracks({ trackIds: current.activeTrackIds ?? null, fontScale: scale });
+}
+
+/** Un ordre de pistes/style à la TV : un seul verdict, l'échéance vaut un échec, un échec fait revérifier la liaison. */
+function orderTracks(request: { trackIds: number[] | null; fontScale: number | null }): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
-    let done = false;
-    const deadline = setTimeout(() => finish(false), CAST_ACK_TIMEOUT_MS);
-    function finish(ok: boolean): void {
-      if (done) return;
-      done = true;
-      clearTimeout(deadline);
+    editTvTracks(tvTarget(), request, timedAck(CAST_ACK_TIMEOUT_MS, (ok) => {
       if (!ok) requestStatus();
       resolve(ok);
-    }
-    editTvTracks(tvTarget(), { trackIds: trackId === null ? [] : [trackId], fontScale: null }, {
-      done: () => finish(true),
-      failed: () => finish(false),
-    });
+    }));
   });
 }
 

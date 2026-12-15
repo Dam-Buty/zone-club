@@ -29,7 +29,7 @@ export type CastPhase = 'idle' | 'choosing' | 'connecting' | 'loading' | 'remote
 // `link_lost` : la séance a pris fin sans que la TV ait dit d'arrêt (Wi-Fi coupé) — elle joue peut-être encore.
 // `logged_out` : le compte s'est déconnecté pendant le Cast — la TV est arrêtée, la location continue.
 export type CastNotice = 'stopped_elsewhere' | 'link_lost' | 'tv_error' | 'rental_over' | 'logged_out' | 'connect_failed' | 'load_failed' | 'unavailable' | 'no_source' | 'version_failed';
-export interface CastMediaRequest { url: string; title: string; startAt: number; subtitles: { id: number; url: string; language: 'fr' | 'en'; label: string }[]; activeSubtitleId: number | null }
+export interface CastMediaRequest { url: string; title: string; startAt: number; subtitles: { id: number; url: string; language: 'fr' | 'en'; label: string }[]; activeSubtitleId: number | null; subtitleScale: number }
 export interface CastState {
   phase: CastPhase;
   available: boolean | null;      // null tant que le SDK n'a pas répondu

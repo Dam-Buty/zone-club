@@ -35,6 +35,7 @@ test('CAST STORE: seul lastCastFilmId est persisté, jamais l\'état du Cast', (
   const store = read(STORE);
   const partialize = between(store, 'partialize:', '}),');
   assert.ok(partialize.includes('lastCastFilmId'), 'lastCastFilmId est persisté (le film dont le Cast court peut-être encore)');
+  assert.ok(partialize.includes('castSubtitleSize'), 'la taille des sous-titres est retenue sur l\'appareil');
   assert.ok(!partialize.includes('cast:'), 'l\'état du Cast n\'est pas persisté (cast:)');
   assert.ok(!/\bcast,/.test(partialize), 'l\'état du Cast n\'est pas persisté (cast,)');
 });
@@ -292,4 +293,15 @@ test('CAST STORE B11: la fiche de la K7 ne bloque plus un autre film, et le cham
   for (const file of walkFiles(path.join(ROOT, 'src'), new Set(['.ts', '.tsx']))) {
     assert.ok(!readText(file).includes('activeCastFilmId'), `${toPosix(path.relative(ROOT, file))} ne connaît plus activeCastFilmId`);
   }
+});
+
+test('CAST STORE T5: la taille des sous-titres — retenue toujours, appliquée à la télé seulement si elle a un média', () => {
+  const slice = read(SLICE);
+  assert.ok(/castSubtitleSize: 'normal'/.test(slice), 'taille normale par défaut');
+  const body = between(slice, 'setCastSubtitleSize: (size) => {', 'takeCastResume: (filmId) => {');
+  assert.ok(body.indexOf('set({ castSubtitleSize: size })') !== -1, 'retenue');
+  assert.ok(body.indexOf('set({ castSubtitleSize: size })') < body.indexOf('setCastSubtitleScale(castSubtitleScale(size))'), 'retenue AVANT l\'envoi');
+  assert.ok(body.includes('Promise.resolve(true)'), 'pas de média : vrai');
+  const film = between(slice, 'castFilm: (filmId, opts) => {', 'castToggle: () => ask(');
+  assert.ok(film.includes('subtitleScale: castSubtitleScale(s.castSubtitleSize)'), 'chaque chargement porte l\'échelle retenue');
 });

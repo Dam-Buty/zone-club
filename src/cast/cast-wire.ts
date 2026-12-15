@@ -27,6 +27,8 @@ export interface CastLoadData {
   autoplay: true;
   tracks: { trackId: number; trackContentId: string; language: string; name: string }[];
   activeTrackIds: number[];
+  /** Le style des pistes texte au chargement : la taille des sous-titres retenue (absent, le récepteur suivrait les préférences de l'appareil). */
+  textTrackStyle: { fontScale: number };
 }
 
 /**
@@ -97,6 +99,8 @@ export function castMediaRequest(i: {
   audio: 'vf' | 'vo';
   title: string | null | undefined;
   startAt?: number;
+  /** L'échelle de la taille de sous-titres retenue (castSubtitleScale) : chaque chargement la porte. */
+  subtitleScale: number;
   subtitles: CastMediaRequest['subtitles'];
   subtitle: 'off' | 'fr' | 'en';
 }): CastMediaRequest | null {
@@ -112,6 +116,7 @@ export function castMediaRequest(i: {
     startAt: castStartAt(i.rental, i.startAt, null),
     subtitles: i.subtitles,
     activeSubtitleId: castSubtitleId(i.subtitles, i.subtitle),
+    subtitleScale: i.subtitleScale,
   };
 }
 
@@ -174,6 +179,7 @@ export function loadRequestData(filmId: number, media: CastMediaRequest, tracked
     autoplay: true,
     tracks,
     activeTrackIds,
+    textTrackStyle: { fontScale: media.subtitleScale },
   };
 }
 

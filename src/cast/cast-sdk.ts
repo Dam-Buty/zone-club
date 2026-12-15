@@ -90,6 +90,12 @@ export interface CafMediaInfo {
   metadata?: { title?: string };
   customData?: unknown;
   tracks?: CafTrack[];
+  textTrackStyle?: CafTextTrackStyle;
+}
+
+/** `chrome.cast.media.TextTrackStyle` : `fontScale` est le facteur d'échelle du texte (1.0 par défaut). */
+export interface CafTextTrackStyle {
+  fontScale?: number;
 }
 
 export interface CafLoadRequest {
@@ -119,7 +125,9 @@ export interface CafChromeCast {
     LoadRequest: new (mediaInfo: CafMediaInfo) => CafLoadRequest;
     SeekRequest: new () => CafSeekRequest;
     ResumeState: { PLAYBACK_START: string; PLAYBACK_PAUSE: string };
-    EditTracksInfoRequest: new (activeTrackIds: number[]) => object;
+    TextTrackStyle: new () => CafTextTrackStyle;
+    /** Les deux paramètres sont facultatifs : absents, les pistes actives et le style existant restent. */
+    EditTracksInfoRequest: new (activeTrackIds?: number[], textTrackStyle?: CafTextTrackStyle) => object;
   };
 }
 

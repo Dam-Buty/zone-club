@@ -3,8 +3,10 @@ import api from '../../api'
 import type { VideoClubState } from '../index'
 import { castOwnsFilm, initialCastState } from '../../cast/cast-machine'
 import type { CastEvent, CastState } from '../../cast/cast-machine'
+import { castSubtitleScale } from '../../cast/cast-labels'
+import type { CastSubtitleSize } from '../../cast/cast-labels'
 import { castMediaRequest, rentalGoneFilm, settle } from '../../cast/cast-wire'
-import { getCastState, initCast, sendCast, setCastSubtitle, subscribeCast } from '../../cast/cast-service'
+import { getCastState, initCast, sendCast, setCastSubtitle, setCastSubtitleScale, subscribeCast } from '../../cast/cast-service'
 import { holdBackGuards } from '../../hooks/useBackGuard'
 import type { CastPorts } from '../../cast/cast-service'
 import { buildCastSubtitleTracks } from '../../utils/cast-subtitles'
@@ -22,6 +24,8 @@ export interface CastSlice {
   cast: CastState
   /** Le film dont le Cast court peut-être encore, pour la page rechargée. Persisté ; écrit par le service (REMEMBER_FILM). */
   lastCastFilmId: number | null
+  /** La taille des sous-titres sur la télé, retenue sur l'appareil. Persistée ; chaque chargement du Cast la porte. */
+  castSubtitleSize: CastSubtitleSize
   /** Démarre le service du Cast (SDK chargé et initialisé une fois) et s'y abonne. Idempotent : à appeler à l'entrée. */
   startCast: () => void
   /**
@@ -51,6 +55,11 @@ export interface CastSlice {
    * accusé réception ; faux sans média, sur refus ou sans réponse (la liaison est alors revérifiée par le service).
    */
   castSubtitle: (trackId: number | null) => Promise<boolean>
+  /**
+   * Retient la taille des sous-titres (toujours), puis l'applique à la télé si elle a un média. Rend le verdict de la
+   * télé (vrai quand elle a accusé réception), ou vrai quand elle n'a pas de média : la taille partira au chargement.
+   */
+  setCastSubtitleSize: (size: CastSubtitleSize) => Promise<boolean>
   /**
    * La reprise locale de `filmId` demandée par le Cast (arrêt, « Continuer sur ce téléphone »), prise une seule fois.
    * `position` null : inconnue, le lecteur reprend à celle de la location. `play` : lancer la lecture (sinon en pause).
@@ -146,6 +155,7 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
   return {
     cast: initialCastState,
     lastCastFilmId: null,
+    castSubtitleSize: 'normal',
 
     startCast: () => {
       if (started) return
@@ -176,6 +186,7 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
         startAt: opts?.startAt,
         subtitles: buildCastSubtitleTracks(rental?.streamingUrls),
         subtitle: version.subtitle,
+        subtitleScale: castSubtitleScale(s.castSubtitleSize),
       })
       if (!media) {
         noSource = { code: 'no_source', filmId, deviceName: null }
@@ -204,6 +215,13 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
     },
 
     castSubtitle: (trackId) => setCastSubtitle(trackId),
+
+    setCastSubtitleSize: (size) => {
+      set({ castSubtitleSize: size })
+      // Une télé qui joue : la taille part tout de suite. Sinon elle partira au prochain chargement (castFilm).
+      if (getCastState().phase !== 'remote') return Promise.resolve(true)
+      return setCastSubtitleScale(castSubtitleScale(size))
+    },
 
     takeCastResume: (filmId) => {
       const resume = get().cast.resume

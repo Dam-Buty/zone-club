@@ -19,7 +19,7 @@ const emit = (map, type, data) => { for (const fn of map[type] ?? []) fn(data); 
  * chargeur pose sa balise de script : `fake.scripts[0].onerror()` simule un navigateur sans Cast.
  */
 export function installFakeCastSdk({ sdk = true } = {}) {
-  const calls = { setOptions: [], requestSession: 0, requestSessionById: [], endCurrentSession: [], sendMessage: [], loadMedia: [], commands: [], setVolume: [], seeks: [], setMute: [] };
+  const calls = { setOptions: [], requestSession: 0, requestSessionById: [], endCurrentSession: [], sendMessage: [], loadMedia: [], commands: [], setVolume: [], seeks: [], setMute: [], trackEdits: [] };
   const docListeners = {};
   const scripts = [];
   globalThis.window = globalThis;
@@ -108,7 +108,10 @@ export function installFakeCastSdk({ sdk = true } = {}) {
           calls.seeks.push({ currentTime: request.currentTime, resumeState: request.resumeState });
           command('seek', media, ok, ko, request.currentTime);
         },
-        editTracksInfo: (request, ok, ko) => command('editTracksInfo', media, ok, ko, request.activeTrackIds),
+        editTracksInfo: (request, ok, ko) => {
+          calls.trackEdits.push({ activeTrackIds: request.activeTrackIds, textTrackStyle: request.textTrackStyle });
+          command('editTracksInfo', media, ok, ko, request.activeTrackIds);
+        },
         /** Statut reçu du récepteur pour cet objet ; `isAlive` faux : la séance média est finie. */
         update(patch, isAlive = true) {
           Object.assign(media, patch);
@@ -217,7 +220,9 @@ export function installFakeCastSdk({ sdk = true } = {}) {
         LoadRequest: class { constructor(media) { this.media = media; } },
         SeekRequest: class {},
         ResumeState: { PLAYBACK_START: 'PLAYBACK_START', PLAYBACK_PAUSE: 'PLAYBACK_PAUSE' },
-        EditTracksInfoRequest: class { constructor(activeTrackIds) { this.activeTrackIds = activeTrackIds; } },
+        TextTrackStyle: class { constructor() { this.fontScale = 1; } },
+        /** Comme le vrai : les deux paramètres sont facultatifs (absent : inchangé). */
+        EditTracksInfoRequest: class { constructor(activeTrackIds, textTrackStyle) { this.activeTrackIds = activeTrackIds; this.textTrackStyle = textTrackStyle; } },
       },
     },
   };

@@ -7,7 +7,7 @@
 import type { CastCommand } from './cast-machine.ts';
 import { mediaStatusEvent } from './cast-wire.ts';
 import type { CastLoadData, CastMediaLike } from './cast-wire.ts';
-import type { CafCastSession, CafChromeCast, CafLoadRequest, CafMedia } from './cast-sdk.ts';
+import type { CafCastSession, CafChromeCast, CafLoadRequest, CafMedia, CafTextTrackStyle } from './cast-sdk.ts';
 
 /** Ce que le service tient de la TV à l'instant de l'ordre. `session` peut être une lecture à la demande. */
 export interface TvTarget {
@@ -53,6 +53,12 @@ export function mediaStateOf(session: CafCastSession): string {
   }
 }
 
+function textStyle(chromeCast: CafChromeCast, fontScale: number): CafTextTrackStyle {
+  const style = new chromeCast.media.TextTrackStyle();
+  style.fontScale = fontScale;
+  return style;
+}
+
 export function buildLoadRequest(chromeCast: CafChromeCast, data: CastLoadData): CafLoadRequest {
   const m = chromeCast.media;
   const info = new m.MediaInfo(data.contentId, data.contentType);
@@ -61,6 +67,7 @@ export function buildLoadRequest(chromeCast: CafChromeCast, data: CastLoadData):
   metadata.title = data.title;
   info.metadata = metadata;
   info.customData = data.customData;
+  info.textTrackStyle = textStyle(chromeCast, data.textTrackStyle.fontScale);
   // WebVTT side-loadés : le récepteur standard ne lit que les pistes texte. Déclarer des pistes impose le CORS au
   // MP4 comme au VTT (le stockage l'envoie sur les deux).
   if (data.tracks.length > 0) {
@@ -159,8 +166,9 @@ export function timedAck(ms: number, conclude: (ok: boolean) => void): TvAck {
 }
 
 /**
- * Pistes et style des sous-titres sur la TV, sans recharger le film. `trackIds` : les pistes actives (`[]` les coupe).
- * `fontScale` : réservé au style des sous-titres (pas encore envoyé : le service n'en demande pas).
+ * Pistes et style des sous-titres sur la TV, sans recharger le film. `trackIds` : les pistes actives (`[]` les coupe,
+ * `null` les laisse comme elles sont). `fontScale` : la taille du texte (`null` garde le style existant). Les deux
+ * paramètres de la demande sont facultatifs dans le SDK : un paramètre absent ne change rien.
  */
 export function editTvTracks(
   t: TvTarget, request: { trackIds: number[] | null; fontScale: number | null }, ack: TvAck,
@@ -169,7 +177,8 @@ export function editTvTracks(
   const chromeCast = t.chromeCast;
   if (!current || !chromeCast) return ack.failed();
   try {
-    const edit = new chromeCast.media.EditTracksInfoRequest(request.trackIds ?? []);
+    const style = request.fontScale === null ? undefined : textStyle(chromeCast, request.fontScale);
+    const edit = new chromeCast.media.EditTracksInfoRequest(request.trackIds ?? undefined, style);
     // Documenté avec des rappels ; selon les versions la CAF rend aussi une promesse : on accepte les deux.
     const pending = current.editTracksInfo(edit, ack.done, ack.failed);
     if (pending && typeof pending.then === 'function') pending.then(ack.done, ack.failed);

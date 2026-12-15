@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CAST_CHOOSING_TEXT, CAST_UNAVAILABLE_TEXT, NO_VOLUME_GESTURE, castBackLabel, castChipLabel, castChipLook, castDeviceLabel,
   castNoticeView, castOtherFilmText, castScanLabel, castWaitingParts, continueHereLabel, formatCastTime, volumeDragged, volumeSettle,
-  volumeShown,
+  volumeShown, castSubtitleScale, castSubtitleSizeLcd, nextSubtitleSize,
 } from '../../src/cast/cast-labels.ts';
 import { castOwnsFilm, initialCastState } from '../../src/cast/cast-machine.ts';
 import { watchHereLabel } from '../../src/components/kiosk/kiosk-logic.ts';
@@ -211,4 +211,12 @@ test('CAST LIBELLÉS: le défilement se lit FF ou REW suivi de sa vitesse, rien 
   assert.equal(castScanLabel({ direction: -1, speed: 2 }), 'REW x2');
   assert.equal(castScanLabel({ direction: -1, speed: 4 }), 'REW x4');
   assert.equal(castScanLabel(null), null);
+});
+
+test('CAST LIBELLÉS: la taille des sous-titres — échelle, libellé de l\'écran et cycle', () => {
+  assert.deepEqual(['normal', 'grand', 'tres-grand'].map(castSubtitleScale), [1, 1.5, 2]);
+  assert.deepEqual(['normal', 'grand', 'tres-grand'].map(castSubtitleSizeLcd), ['ST NORMAL', 'ST GRAND', 'ST TRÈS GRAND']);
+  assert.equal(nextSubtitleSize('normal'), 'grand');
+  assert.equal(nextSubtitleSize('grand'), 'tres-grand');
+  assert.equal(nextSubtitleSize('tres-grand'), 'normal', 'la boucle se referme');
 });

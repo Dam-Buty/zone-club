@@ -178,3 +178,33 @@ export function castScanLabel(scan: Pick<CastScan, 'direction' | 'speed'> | null
   if (scan === null) return null;
   return `${scan.direction === 1 ? 'FF' : 'REW'} x${scan.speed}`;
 }
+
+/** La taille des sous-titres sur la télé : normale, grande, très grande (la touche TAILLE ST de la télécommande les fait défiler). */
+export type CastSubtitleSize = 'normal' | 'grand' | 'tres-grand';
+
+/** Le facteur d'échelle du texte envoyé à la télé (`TextTrackStyle.fontScale`, 1.0 par défaut). */
+export function castSubtitleScale(size: CastSubtitleSize): number {
+  switch (size) {
+    case 'normal': return 1;
+    case 'grand': return 1.5;
+    case 'tres-grand': return 2;
+  }
+}
+
+/** Ce que dit l'écran de la télécommande. */
+export function castSubtitleSizeLcd(size: CastSubtitleSize): string {
+  switch (size) {
+    case 'normal': return 'ST NORMAL';
+    case 'grand': return 'ST GRAND';
+    case 'tres-grand': return 'ST TRÈS GRAND';
+  }
+}
+
+/** La taille suivante : normale → grande → très grande → normale. */
+export function nextSubtitleSize(size: CastSubtitleSize): CastSubtitleSize {
+  switch (size) {
+    case 'normal': return 'grand';
+    case 'grand': return 'tres-grand';
+    case 'tres-grand': return 'normal';
+  }
+}
