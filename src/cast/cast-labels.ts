@@ -102,16 +102,6 @@ export function castOtherFilmText(title: string | null, deviceName: string | nul
   };
 }
 
-/** « 4:07 », « 1:02:05 ». Un temps que la TV n'a pas donné (NaN, négatif) s'affiche 0:00. */
-export function formatCastTime(seconds: number): string {
-  const whole = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  const h = Math.floor(whole / 3600);
-  const m = Math.floor((whole % 3600) / 60);
-  const s = Math.floor(whole % 60);
-  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
 /**
  * Ce que dessine la puce flottante selon la phase : un point (`live` vert qui clignote, `warn` orange fixe, ou aucun)
  * et si la puce « respire ». Le vert et la respiration disent « la télécommande est vivante » : ils ne vont qu'à

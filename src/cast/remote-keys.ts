@@ -83,6 +83,17 @@ export function planVersionChange(i: {
 }
 
 /**
+ * La télé a répondu à une bascule de sous-titres seuls (même piste audio, sans rechargement). `kept` : elle l'a prise.
+ * `refused` : elle refuse, et le choix du film vaut encore la version demandée (`chosen`) — il revient à l'ancienne et la
+ * télécommande le dit (spec 2026-12-15, § 2 et § 6.4 : jamais un appui perdu sans signe). `stale` : un appui plus récent
+ * a déjà remplacé ce choix, ou il n'y en a plus — rien à rendre, rien à dire.
+ */
+export function subtitleSwitchVerdict(i: { ok: boolean; asked: VersionChoice; chosen: VersionChoice | null }): 'kept' | 'refused' | 'stale' {
+  if (i.ok) return 'kept';
+  return sameVersion(i.chosen, i.asked) ? 'refused' : 'stale';
+}
+
+/**
  * Que fait un appui de version selon ce que tient la télé ? `send` : elle joue CE film et accepte (phase `remote`, rien en
  * vol) ; `retain` : elle n'a pas ce film (ou rien), seul le choix du film est retenu ; `ignore` : elle tient ce film mais
  * ne peut pas répondre (chargement, sélecteur, connexion, liaison perdue, commande en vol) — retenir le choix le

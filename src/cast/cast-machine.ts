@@ -333,13 +333,19 @@ function enterRemote(state: CastState, e: MediaStatus, filmId: number, opening: 
  * Fin du film sur la TV (F3) : la location est vue, la séance serveur close. La durée gardée est celle d'avant
  * la remise à zéro du SDK (D4) ; la position revient à 0, comme celle de la location (100 %, position 0). Le
  * film reste mémorisé jusqu'au rembobinage ou à l'éjection : c'est lui qui fait la puce « Film terminé ». La
- * séance avec la TV reste ouverte pour le film suivant.
+ * séance avec la TV reste ouverte pour le film suivant. Le repli d'un changement de version de ce film (« Le film
+ * continue en VF ») n'est plus vrai : il part (`endedNotice`).
  */
 function finish(state: CastState, filmId: number): Step {
   return {
-    state: { ...state, phase: 'ended', position: 0, busy: false, media: null, rentalAsked: false, scan: null },
+    state: { ...state, phase: 'ended', position: 0, busy: false, media: null, rentalAsked: false, scan: null, notice: endedNotice(state, filmId) },
     effects: ifTracked(state, { type: 'SERVER_CLOSE', filmId, position: null, finished: true }),
   };
+}
+
+/** Le message qui survit à la fin de `filmId` : tous, sauf le repli de sa version (le film ne « continue » plus). */
+function endedNotice(state: CastState, filmId: number): CastState['notice'] {
+  return state.notice?.code === 'version_failed' && state.notice.filmId === filmId ? null : state.notice;
 }
 
 /**
@@ -626,7 +632,7 @@ function onRentalState(state: CastState, e: Extract<CastEvent, { type: 'RENTAL_S
 function concludeFromRental(state: CastState, e: Extract<CastEvent, { type: 'RENTAL_STATE' }>): Step {
   // Vue jusqu'au bout : fin vue par la TV avant un gel de la page, ou fin estimée par le serveur.
   if (e.watchProgress >= 100) {
-    return { state: { ...state, phase: 'ended', position: 0, busy: false, media: null, rentalAsked: false, scan: null }, effects: [] };
+    return { state: { ...state, phase: 'ended', position: 0, busy: false, media: null, rentalAsked: false, scan: null, notice: endedNotice(state, e.filmId) }, effects: [] };
   }
   // Arrêtée en route pendant notre absence. La reprise locale part de la dernière position non nulle que la machine
   // a lue sur la TV ; sinon (page rechargée) de celle du serveur, désormais connue. La séance serveur est close sans

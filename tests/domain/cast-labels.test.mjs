@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CAST_CHOOSING_TEXT, CAST_UNAVAILABLE_TEXT, NO_VOLUME_GESTURE, castBackLabel, castChipLabel, castChipLook, castDeviceLabel,
-  castNoticeView, castOtherFilmText, castScanLabel, castWaitingParts, continueHereLabel, formatCastTime, volumeDragged, volumeSettle,
+  castNoticeView, castOtherFilmText, castScanLabel, castWaitingParts, continueHereLabel, volumeDragged, volumeSettle,
   volumeShown, castSubtitleScale, castSubtitleSizeLcd, nextSubtitleSize,
 } from '../../src/cast/cast-labels.ts';
 import { castOwnsFilm, initialCastState } from '../../src/cast/cast-machine.ts';
@@ -103,25 +103,6 @@ test('CAST MESSAGES: un autre film sur la TV — bandeau et confirmation avant d
   // Titre inconnu (rayon pas chargé) : « Un film », en minuscule au milieu de la question ; nom inconnu : « la télé ».
   assert.deepEqual(castOtherFilmText(null, null), { banner: 'Un film est en cours sur la télé', confirm: 'Remplacer un film sur la télé ?' });
   assert.equal(castOtherFilmText('   ', 'Salon').banner, 'Un film est en cours sur Salon');
-});
-
-test('CAST LIBELLÉS: le temps, en m:ss puis h:mm:ss', () => {
-  assert.equal(formatCastTime(0), '0:00');
-  assert.equal(formatCastTime(9), '0:09');
-  assert.equal(formatCastTime(59), '0:59');
-  assert.equal(formatCastTime(61), '1:01');
-  assert.equal(formatCastTime(600), '10:00');
-  assert.equal(formatCastTime(3599), '59:59');
-  assert.equal(formatCastTime(3600), '1:00:00');
-  assert.equal(formatCastTime(3725), '1:02:05');
-  // Les secondes se tronquent, elles ne s'arrondissent pas : 59,9 s n'est pas encore une minute.
-  assert.equal(formatCastTime(59.9), '0:59');
-});
-
-test('CAST LIBELLÉS: un temps que la TV n\'a pas donné s\'affiche 0:00, pas NaN', () => {
-  assert.equal(formatCastTime(NaN), '0:00');
-  assert.equal(formatCastTime(Infinity), '0:00');
-  assert.equal(formatCastTime(-5), '0:00');
 });
 
 test('CAST LIBELLÉS: la puce n\'a un point que si elle a quelque chose à dire, et ne respire que télécommande allumée', () => {

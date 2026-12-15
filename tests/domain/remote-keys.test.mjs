@@ -134,3 +134,18 @@ test('REMOTE KEYS: taille inconnue — plus aucun undefined', () => {
     assert.ok(['normal', 'grand', 'tres-grand'].includes(nextSubtitleSize(odd)));
   }
 });
+
+// Tâche 11, correction avant relecture : un refus tardif des sous-titres par la télé se voit (spec § 2 et § 6.4), sauf
+// si un appui plus récent a déjà remplacé le choix refusé.
+test('REMOTE KEYS: la réponse de la télé à des sous-titres seuls — prise, refusée, ou dépassée par un appui plus récent', async () => {
+  const RK = await import('../../src/cast/remote-keys.ts');
+  // Prise : rien à faire, quel que soit le choix du moment.
+  assert.equal(RK.subtitleSwitchVerdict({ ok: true, asked: VOSTFR, chosen: VOSTFR }), 'kept');
+  assert.equal(RK.subtitleSwitchVerdict({ ok: true, asked: VOSTFR, chosen: VO_STEN }), 'kept');
+  // Refusée, le choix vaut encore la version demandée : il revient à l'ancienne, et la télécommande le dit.
+  assert.equal(RK.subtitleSwitchVerdict({ ok: false, asked: VOSTFR, chosen: VOSTFR }), 'refused');
+  assert.equal(RK.subtitleSwitchVerdict({ ok: false, asked: VO, chosen: { audio: 'vo', subtitle: 'off' } }), 'refused', 'même couple, autre objet');
+  // Refusée, mais un appui plus récent a remplacé le choix (ou il n'y en a plus) : rien à rendre, rien à dire.
+  assert.equal(RK.subtitleSwitchVerdict({ ok: false, asked: VOSTFR, chosen: VO_STEN }), 'stale');
+  assert.equal(RK.subtitleSwitchVerdict({ ok: false, asked: VOSTFR, chosen: null }), 'stale');
+});

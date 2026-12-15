@@ -6,12 +6,12 @@ import type { CastEvent, CastState } from '../../cast/cast-machine'
 import { castSubtitleScale, readableSubtitleSize } from '../../cast/cast-labels'
 import type { CastSubtitleSize } from '../../cast/cast-labels'
 import { castMediaRequest, rentalGoneFilm, settle } from '../../cast/cast-wire'
-import { planVersionChange, versionPressGate } from '../../cast/remote-keys'
+import { planVersionChange, subtitleSwitchVerdict, versionPressGate } from '../../cast/remote-keys'
 import { getCastState, initCast, sendCast, setCastSubtitle, setCastSubtitleScale, subscribeCast } from '../../cast/cast-service'
 import { holdBackGuards } from '../../hooks/useBackGuard'
 import type { CastPorts } from '../../cast/cast-service'
 import { buildCastSubtitleTracks } from '../../utils/cast-subtitles'
-import { filmChoiceIn, resolvedVersion, sameVersion } from '../../utils/version-choice'
+import { filmChoiceIn, resolvedVersion } from '../../utils/version-choice'
 import type { VersionChoice } from '../../utils/version-choice'
 import { versionDecisionFor } from './version'
 
@@ -52,17 +52,14 @@ export interface CastSlice {
   /** Ferme le message du Cast ; film terminé : rembobiné ou éjecté, la puce disparaît. */
   castDismiss: () => void
   /**
-   * Bascule les sous-titres de la TV pendant qu'elle joue, sans recharger le film (`null` les coupe). Vrai quand la TV a
-   * accusé réception ; faux sans média, sur refus ou sans réponse (la liaison est alors revérifiée par le service).
-   */
-  castSubtitle: (trackId: number | null) => Promise<boolean>
-  /**
    * Change la version jouée sur la télé (touches VF, VO, ST FR, ST EN). Le choix du film est retenu d'abord. Même piste
-   * audio : les sous-titres seuls changent, sans coupure. Autre piste : la télé recharge l'autre fichier à la même
-   * seconde, et revient à l'ancienne version s'il ne se lance pas (le choix du film revient avec elle). Rend vrai quand
-   * l'appui est pris en compte (envoyé, ou choix retenu hors télé), faux quand il est ignoré (télé occupée, rien à changer).
+   * audio : les sous-titres seuls changent, sans coupure ; si la télé les refuse ensuite, le choix revient à l'ancien et
+   * le rappel de refus est appelé (jamais pour un choix qu'un appui plus récent a déjà remplacé). Autre piste : la télé
+   * recharge l'autre fichier à la même seconde, et revient à l'ancienne version s'il ne se lance pas (le choix du film
+   * revient avec elle, le message `version_failed` le dit). Rend vrai quand l'appui est pris en compte (envoyé, ou choix
+   * retenu hors télé), faux quand il est ignoré (télé occupée, rien à changer).
    */
-  castVersion: (filmId: number, next: VersionChoice) => boolean
+  castVersion: (filmId: number, next: VersionChoice, onRefused?: () => void) => boolean
   /** Défilement par sauts : 1 avance, -1 recule. */
   castScan: (direction: 1 | -1) => void
   /** Retour au début du film. */
@@ -237,9 +234,7 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
       ask({ type: 'USER_DISMISS' })
     },
 
-    castSubtitle: (trackId) => setCastSubtitle(trackId),
-
-    castVersion: (filmId, next) => {
+    castVersion: (filmId, next, onRefused) => {
       get().startCast()
       const s = get()
       const service = getCastState()
@@ -265,8 +260,10 @@ export const createCastSlice: StateCreator<VideoClubState, [['zustand/persist', 
       s.chooseFilmVersion(filmId, next)
       if (plan.kind === 'subtitles') {
         void setCastSubtitle(plan.trackId).then((ok) => {
-          // Un appui plus récent a pu changer le choix : on ne rend l'ancien que si c'est encore le nôtre.
-          if (!ok && sameVersion(filmChoiceIn(get().filmVersions, filmId), next)) get().chooseFilmVersion(filmId, current)
+          // Un appui plus récent a pu changer le choix : on ne rend l'ancien, et on ne le dit, que si c'est encore le nôtre.
+          if (subtitleSwitchVerdict({ ok, asked: next, chosen: filmChoiceIn(get().filmVersions, filmId) }) !== 'refused') return
+          get().chooseFilmVersion(filmId, current)
+          onRefused?.()
         })
         return true
       }

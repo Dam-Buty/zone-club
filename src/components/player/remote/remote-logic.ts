@@ -19,6 +19,11 @@ export const REMOTE_TRAVEL_MS = 40;
 export const REMOTE_CONFIRM_MS = 3000;
 /** Temps de lecture d'un message court sur l'afficheur (« ST GRAND »…). */
 export const REMOTE_MESSAGE_MS = 1500;
+/**
+ * La télé refuse, après coup, des sous-titres qu'on lui a demandés (ST FR, ST EN, T) : ce que dit l'afficheur, avec le
+ * double clignotement de la diode (texte du contrôleur, dans l'esprit de l'ancien « Sous-titres indisponibles sur la TV. »).
+ */
+export const REMOTE_SUBTITLES_REFUSED_LCD = 'ST INDISPONIBLES SUR LA TV';
 /** Un cran de volume (fraction de 1). */
 export const REMOTE_VOLUME_STEP = 0.05;
 /** Touche de volume maintenue : attente avant la première répétition, puis cadence. */

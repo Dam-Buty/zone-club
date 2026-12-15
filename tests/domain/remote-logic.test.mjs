@@ -392,3 +392,9 @@ test('TÉLÉCOMMANDE LECTEUR: une touche qui a le focus — une seule action par
   // Le reste passe : Tab déplace le focus, les raccourcis vont à la fenêtre.
   for (const k of ['Tab', 'ArrowLeft', 'm', 'Escape']) assert.equal(RL.focusedKeyBlocks({ key: k, repeat: false }), false, k);
 });
+
+test('TÉLÉCOMMANDE LECTEUR: un refus tardif des sous-titres par la télé se lit sur l\'afficheur', () => {
+  // Texte choisi par le contrôleur (15/12), dans l'esprit de l'ancien « Sous-titres indisponibles sur la TV. ».
+  assert.equal(RL.REMOTE_SUBTITLES_REFUSED_LCD, 'ST INDISPONIBLES SUR LA TV');
+  assert.equal(lcdLines({ ...base, message: RL.REMOTE_SUBTITLES_REFUSED_LCD }).bottom[0], 'ST INDISPONIBLES SUR LA TV');
+});

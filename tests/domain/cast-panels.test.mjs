@@ -194,3 +194,11 @@ test('CAST PANNEAUX: la puce dessine son point et sa respiration d\'après castC
   assert.ok(/look\.pulse \? 'activeCastChipPulse/.test(src), 'la respiration ne tourne que si la phase le veut');
   assert.ok(/look\.dot !== null/.test(src), 'sans point quand il n\'y a rien à dire');
 });
+
+// Correction avant relecture (tâche 11) : ce qui ne servait qu'à l'ancienne télécommande et à la rangée STFR/STEN du lecteur
+// n'a plus aucun appelant hors des tests (src/, app/, lib/, scripts/, sous-projets vérifiés) : parti avec elle.
+test('CAST PANNEAUX: ce qui ne servait qu\'à l\'ancienne télécommande est parti', () => {
+  assert.ok(!/export function formatCastTime\(/.test(read('src/cast/cast-labels.ts')), 'formatCastTime (temps de l\'ancienne télécommande)');
+  assert.ok(!/export function activeSubtitleId\(/.test(read('src/utils/cast-subtitles.ts')), 'activeSubtitleId (rangée STFR/STEN du lecteur)');
+  assert.ok(!/\bcastSubtitle\b/.test(read('src/store/slices/cast.ts')), 'castSubtitle (bascule des sous-titres par le lecteur)');
+});

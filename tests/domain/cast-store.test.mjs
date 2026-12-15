@@ -137,9 +137,12 @@ test('CAST STORE: initCast d\'abord, une seule fois, avant tout sendCast', () =>
   assert.ok(start.indexOf('initCast(') < start.indexOf('subscribeCast('), 'initCast précède l\'abonnement');
   // Une seule inscription au magasin et au service pour toute la page, quel que soit le nombre d'appels.
   assert.ok(/if\s*\(\s*started\s*\)\s*return/.test(start), 'startCast est idempotent');
-  for (const action of ['castToggle', 'castVolume', 'castStop', 'castToPhone', 'castRetry', 'castCancel', 'castSubtitle']) {
+  for (const action of ['castToggle', 'castVolume', 'castStop', 'castToPhone', 'castRetry', 'castCancel', 'castVersion']) {
     assert.ok(slice.includes(`${action}:`), `la tranche expose ${action}`);
   }
+  // Depuis la télécommande rétro, les sous-titres de la télé changent par castVersion : l'ancienne action, sans appelant,
+  // est partie (tâche 11).
+  assert.ok(!/\bcastSubtitle\b/.test(slice), 'plus d\'action castSubtitle');
   assert.ok(slice.includes('takeCastResume:') && slice.includes('castDismiss:'), 'la tranche expose takeCastResume et castDismiss');
 });
 
@@ -309,20 +312,32 @@ test('CAST STORE T5: la taille des sous-titres — retenue toujours, appliquée 
 // Les gestes de la télécommande (tâche 6) : la tranche applique les décisions pures de src/cast/remote-keys.ts.
 test('CAST STORE TÉLÉCOMMANDE: castVersion — le choix d\'abord, sous-titres seuls ou REQUEST_VERSION à la position de la télé', () => {
   const slice = read(SLICE);
-  assert.match(slice, /castVersion: \(filmId: number, next: VersionChoice\) => boolean/);
-  const body = between(slice, 'castVersion: (filmId, next) => {', 'castScan: (direction)');
+  assert.match(slice, /castVersion: \(filmId: number, next: VersionChoice, onRefused\?: \(\) => void\) => boolean/);
+  const body = between(slice, 'castVersion: (filmId, next, onRefused) => {', 'castScan: (direction)');
   assert.ok(body.includes('planVersionChange('), 'le calcul est la fonction pure');
   assert.ok(body.includes('position: service.position'), 'la même seconde : la position de la télé');
   assert.ok(body.includes('resolvedVersion(versionDecisionFor(s, filmId))'), 'la version en cours se lit comme partout');
   assert.ok(body.indexOf('chooseFilmVersion(filmId, next)') < body.indexOf("type: 'REQUEST_VERSION'"), 'le choix précède l\'envoi');
   assert.ok(body.includes('setCastSubtitle(plan.trackId)'), 'même piste : les sous-titres par castSubtitle, sans recharger');
-  assert.ok(/!ok && sameVersion\([^\n]*get\(\)\.chooseFilmVersion\(filmId, current\)/.test(body), 'refus de la télé : le choix revient à l\'ancien');
+  assert.ok(/subtitleSwitchVerdict\(\{ ok, asked: next, chosen: filmChoiceIn\(get\(\)\.filmVersions, filmId\) \}\) !== 'refused'\) return;?\s*get\(\)\.chooseFilmVersion\(filmId, current\)/.test(body), 'refus de la télé : le choix revient à l\'ancien');
   assert.ok(body.includes('fallback: plan.fallback') && body.includes('labels: plan.labels'), 'repli et libellés');
   assert.ok(body.includes('versionPressGate(') && body.includes("gate === 'ignore'"), 'la garde de phase : demande ignorée comme par la machine');
   assert.ok(body.indexOf('kept.set(filmId, current)') < body.indexOf('sendCast({ type: \'REQUEST_VERSION\''), 'la version gardée est posée AVANT l\'envoi (échec synchrone)');
   const sub = between(body, "if (plan.kind === 'subtitles') {", 'kept.set(');
   assert.ok(!sub.includes('sendCast') && /return true/.test(sub), 'branche des sous-titres : retour avant tout envoi');
-  assert.ok(sub.includes('sameVersion(filmChoiceIn('), 'échec tardif : ne revient que si le choix vaut encore next');
+  assert.ok(sub.includes('subtitleSwitchVerdict('), 'échec tardif : ne revient que si le choix vaut encore next (verdict pur)');
+});
+
+// Tâche 11, correction avant relecture (spec § 2 et § 6.4) : un refus tardif des sous-titres seuls se dit à l'appelant —
+// la télécommande fait clignoter sa diode et l'écrit — sauf si un appui plus récent a remplacé le choix refusé.
+test('CAST STORE TÉLÉCOMMANDE: castVersion prévient d\'un refus tardif des sous-titres, jamais d\'un choix dépassé', () => {
+  const body = between(read(SLICE), 'castVersion: (filmId, next, onRefused) => {', 'castScan: (direction)');
+  const sub = between(body, "if (plan.kind === 'subtitles') {", 'kept.set(');
+  const verdict = sub.indexOf("!== 'refused') return");
+  assert.ok(verdict > 0, 'le verdict pur décide (kept, refused, stale)');
+  assert.ok(sub.indexOf('onRefused?.()') > verdict, 'l\'appelant n\'est prévenu qu\'après un refus de CE choix');
+  assert.equal(body.split('onRefused').length - 1, 2, 'reçu, puis appelé à ce seul endroit');
+  assert.ok(read('src/cast/remote-keys.ts').includes('export function subtitleSwitchVerdict('), 'la décision vit dans remote-keys.ts');
 });
 
 test('CAST STORE TÉLÉCOMMANDE: version_failed → le choix du film revient à la version gardée, par le seul abonnement', () => {

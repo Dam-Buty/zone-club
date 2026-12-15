@@ -1196,6 +1196,27 @@ test('CAST MACHINE: un second changement réussi après un repli efface le messa
   assert.equal(step(other, toVo).state.notice.filmId, 8);
 });
 
+// Tâche 11, correction avant relecture : « Le film continue en VF » n'est plus vrai quand le film est fini — sinon le
+// lecteur, en vue « ended », le remontrait dans son en-tête sous « BE KIND REWIND ».
+test('CAST MACHINE: un film fini sur la télé efface le message du repli de sa version', () => {
+  const afterFallback = runFrom(reach('remote'), [toVo, { type: 'LOAD_FAILED' }, playing({ position: 590 })]).state;
+  assert.equal(afterFallback.phase, 'remote'); assert.equal(afterFallback.notice.code, 'version_failed');
+  // Fin dite par la télé.
+  const finished = step(afterFallback, tvIdle('FINISHED')).state;
+  assert.equal(finished.phase, 'ended'); assert.equal(finished.notice, null, 'IDLE FINISHED');
+  // Plus de média, près de la fin : la machine juge sur la dernière position (D4).
+  const gone = step(afterFallback, { type: 'NO_MEDIA' }).state;
+  assert.equal(gone.phase, 'ended'); assert.equal(gone.notice, null, 'plus de média près de la fin');
+  // Plus de média en route : la location relue dit le film vu jusqu'au bout.
+  const asked = step({ ...afterFallback, position: 100 }, { type: 'NO_MEDIA' }).state;
+  assert.equal(asked.rentalAsked, true);
+  const read = step(asked, { type: 'RENTAL_STATE', filmId: 7, exists: true, watchProgress: 100, watchPosition: 0 }).state;
+  assert.equal(read.phase, 'ended'); assert.equal(read.notice, null, 'fin lue sur la location');
+  // Le message d'un AUTRE film n'est pas le sien : il reste.
+  const other = { ...afterFallback, notice: { code: 'tv_error', filmId: 8, deviceName: 'Salon' } };
+  assert.equal(step(other, tvIdle('FINISHED')).state.notice.filmId, 8);
+});
+
 // ---------------------------------------------------------------------------------------------------------
 // Défilement par sauts (spec 2026-11-19, § 7.2 ; mesures du 21/11), retour au début, son coupé
 // ---------------------------------------------------------------------------------------------------------

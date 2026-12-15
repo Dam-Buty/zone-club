@@ -10,7 +10,8 @@ import type { VersionChoice, VersionOffer } from '../../../utils/version-choice'
 import { remotePressClick } from './remote-haptics';
 import {
   IDLE_PRESS, REMOTE_BLINK_MS, REMOTE_CONFIRM_MS, REMOTE_DIODE_MS, REMOTE_MESSAGE_MS, REMOTE_REPEAT_DELAY_MS,
-  REMOTE_REPEAT_EVERY_MS, REMOTE_REWIND_MS, REMOTE_TRAVEL_MS, confirmLcd, confirmReduce, focusedKeyBlocks, keyAction,
+  REMOTE_REPEAT_EVERY_MS, REMOTE_REWIND_MS, REMOTE_SUBTITLES_REFUSED_LCD, REMOTE_TRAVEL_MS, confirmLcd, confirmReduce,
+  focusedKeyBlocks, keyAction,
   pressReduce, remoteNoticeLcd, remoteShortcut, rewindShown, volumeStep,
 } from './remote-logic';
 import type { ConfirmState, HereVariant, PressState, RemoteAction, RemoteKey } from './remote-logic';
@@ -199,6 +200,15 @@ export function useRemoteKeys(i: {
     };
 
     // ----- Ce que fait la touche -----
+    /**
+     * La télé a refusé, après coup, les sous-titres demandés (ST FR, ST EN, T) et le choix est revenu à l'ancien : jamais
+     * un appui perdu sans signe (§ 6.4) — la diode clignote deux fois, l'afficheur l'écrit le temps de le lire. La tranche
+     * ne l'appelle pas pour un choix qu'un appui plus récent a déjà remplacé.
+     */
+    const refuseSubtitles = () => {
+      blinkDiode();
+      showMessage(REMOTE_SUBTITLES_REFUSED_LCD, false, REMOTE_MESSAGE_MS);
+    };
     const run = (key: RemoteKey, action: RemoteAction) => {
       const l = live.current;
       switch (action.kind) {
@@ -216,7 +226,7 @@ export function useRemoteKeys(i: {
           stepVolume(action.direction);
           return startRepeat(key, action.direction);
         case 'version':
-          if (!l.castVersion(l.filmId, action.version)) blinkDiode();
+          if (!l.castVersion(l.filmId, action.version, refuseSubtitles)) blinkDiode();
           return;
         case 'subtitle-size':
           showMessage(action.text, false, REMOTE_MESSAGE_MS);

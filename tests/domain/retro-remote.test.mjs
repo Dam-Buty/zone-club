@@ -391,3 +391,16 @@ test('TÉLÉCOMMANDE LECTEUR: l\'appareil se lit dans un module neutre, RETOUR d
   assert.ok(/castBackLabel\((\w+\.)?from\)/.test(logic), 'la destination de RETOUR (confirmation, nom de la touche) vient de castBackLabel(playerFrom)');
   assert.ok(/confirmLcd[\s\S]*backPlace\(ctx\.from\)/.test(logic) && /keyLabel[\s\S]*backPlace\(ctx\.from\)/.test(logic), 'à la confirmation et dans le nom de la touche');
 });
+
+// Correction avant relecture (spec § 2, § 6.4) : la télé refuse plus tard des sous-titres seuls → la diode clignote deux
+// fois et l'afficheur écrit REMOTE_SUBTITLES_REFUSED_LCD le temps de le lire. La tranche ne prévient que d'un refus du
+// choix encore en place (subtitleSwitchVerdict) : un choix déjà remplacé ne dit rien.
+test('TÉLÉCOMMANDE LECTEUR: un refus tardif des sous-titres fait clignoter la diode et s\'écrit', () => {
+  const hook = read(HOOK);
+  assert.ok(hook.includes('if (!l.castVersion(l.filmId, action.version, refuseSubtitles)) blinkDiode();'), 'castVersion reçoit le signal du refus tardif');
+  const at = hook.indexOf('const refuseSubtitles = () => {');
+  assert.ok(at > 0, 'un signal nommé');
+  const body = hook.slice(at, hook.indexOf('};', at));
+  assert.ok(body.includes('blinkDiode();'), 'double clignotement de la diode');
+  assert.ok(body.includes('showMessage(REMOTE_SUBTITLES_REFUSED_LCD, false, REMOTE_MESSAGE_MS);'), 'le message, le temps de le lire');
+});

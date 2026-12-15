@@ -246,8 +246,14 @@ test('TÉLÉCOMMANDE LECTEUR: pendant un Cast, Échap et E referment ; Espace, �
   assert.deepEqual(command('ArrowRight'), { kind: 'scan', direction: 1 });
   assert.deepEqual(command('m'), { kind: 'mute' });
   assert.deepEqual(command('t'), { kind: 'version', version: { audio: 'vo', subtitle: 'fr' } }, 'T : tout changement de version par castVersion');
+  // Arbitrage du contrôleur (tâche 11) : les raccourcis vivent dans la télécommande (useRemoteKeys), qui les écoute tant
+  // qu'elle est affichée ; le lecteur ne garde qu'Échap et E.
   const hook = read('src/components/player/remote/useRemoteKeys.ts');
-  for (const call of ["case 'toggle': return l.castToggle();", "case 'scan': return l.castScan(action.direction);", "case 'mute': return l.castMute();", 'if (!l.castVersion(l.filmId, action.version)) blinkDiode();']) {
+  assert.ok(/window\.addEventListener\('keydown', \w+\)/.test(hook), 'la télécommande écoute le clavier');
+  const shortcut = hook.slice(hook.indexOf('remoteShortcut('), hook.indexOf('remoteShortcut(') + 400);
+  assert.ok(shortcut.includes('engine.tap(key)'), 'un raccourci est une tape sur la touche');
+  assert.ok(!src.includes('remoteShortcut') && !src.includes('castScan') && !src.includes('castMute'), 'aucun raccourci de la télé dans VHSPlayer.tsx');
+  for (const call of ["case 'toggle': return l.castToggle();", "case 'scan': return l.castScan(action.direction);", "case 'mute': return l.castMute();", 'if (!l.castVersion(l.filmId, action.version, refuseSubtitles)) blinkDiode();']) {
     assert.ok(hook.includes(call), `la télécommande demande à la tranche : ${call}`);
   }
 });
