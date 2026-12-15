@@ -47,26 +47,41 @@ export function lampsOn(i: { version: VersionChoice | null; muted: boolean }): S
 
 // ===== L'appui (§ 6.1) =====
 
-export type PressState = { key: RemoteKey | null; down: boolean };
-export const IDLE_PRESS: PressState = { key: null, down: false };
+/**
+ * La course en cours. `key` : la touche enfoncée à l'image (null au repos) ; `down` : elle descend encore (le fond de course
+ * n'est pas atteint) ; `lifted` : le doigt s'est levé pendant la descente — la course va quand même au bout.
+ */
+export type PressState = { key: RemoteKey | null; down: boolean; lifted: boolean };
+export const IDLE_PRESS: PressState = { key: null, down: false, lifted: false };
 
 /**
- * `down` enfonce ; `bottom` (le minuteur du composant, REMOTE_TRAVEL_MS après) donne `fire` et `click`, une seule fois ;
- * `up` ou `leave` avant `bottom` : ni l'un ni l'autre. Un `bottom` qui arrive après l'abandon (minuteur non annulé) ou
- * pour une autre touche ne fait rien.
+ * `down` enfonce (une seule course à la fois : un appui sur une autre touche remplace celle qui descendait). `bottom` (le
+ * minuteur du composant, REMOTE_TRAVEL_MS après) donne `fire` et `click`, une seule fois. `release` : la touche remonte.
+ *
+ * Seul le doigt qui QUITTE la touche avant le fond de course annule (§ 6.1 : glissement, défilement) — `leave` (sorti de
+ * la touche) ou `cancel` (geste repris par le navigateur) : ni `fire` ni `click`, la touche remonte. Un doigt LEVÉ avant
+ * (`up`) n'annule rien : une tape brève, ou un « toucher pour cliquer » de pavé tactile, va au bout de sa course — au fond,
+ * `fire`, `click` et `release` ensemble. Une fois levé, `leave` et `cancel` ne changent plus rien (le toucher envoie
+ * pointerleave juste après pointerup). Après le fond de course, `up`, `leave` ou `cancel` sont un relâchement ordinaire.
+ * Un événement d'une autre touche, ou un `bottom` arrivé après l'abandon (minuteur non annulé), ne fait rien.
  */
 export function pressReduce(
   p: PressState,
-  e: { type: 'down' | 'bottom' | 'up' | 'leave'; key: RemoteKey },
-): { state: PressState; fire: boolean; click: boolean } {
-  switch (e.type) {
-    case 'down': return { state: { key: e.key, down: true }, fire: false, click: false };
-    case 'bottom':
-      if (!p.down || p.key !== e.key) return { state: p, fire: false, click: false };
-      // La touche reste enfoncée (key conservée) jusqu'à `up` ; `down: false` interdit un second départ.
-      return { state: { key: e.key, down: false }, fire: true, click: true };
-    case 'up': case 'leave': return { state: IDLE_PRESS, fire: false, click: false };
+  e: { type: 'down' | 'bottom' | 'up' | 'leave' | 'cancel'; key: RemoteKey },
+): { state: PressState; fire: boolean; click: boolean; release: boolean } {
+  const nothing = { state: p, fire: false, click: false, release: false };
+  if (e.type === 'down') return { state: { key: e.key, down: true, lifted: false }, fire: false, click: false, release: false };
+  if (p.key !== e.key) return nothing;
+  if (e.type === 'bottom') {
+    if (!p.down) return nothing;
+    // Doigt encore posé : la touche reste enfoncée jusqu'au relâchement ; `down: false` interdit un second départ.
+    if (!p.lifted) return { state: { key: e.key, down: false, lifted: false }, fire: true, click: true, release: false };
+    return { state: IDLE_PRESS, fire: true, click: true, release: true };
   }
+  // up, leave, cancel
+  if (p.down && p.lifted) return nothing;
+  if (p.down && e.type === 'up') return { state: { ...p, lifted: true }, fire: false, click: false, release: false };
+  return { state: IDLE_PRESS, fire: false, click: false, release: true };
 }
 
 // ===== Les confirmations (§ 7) =====

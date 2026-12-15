@@ -37,28 +37,69 @@ test('TÉLÉCOMMANDE: les voyants (TV toujours, TÉLÉPHONE jamais)', () => {
   }
 });
 
+/** [fire, click, release] d'un pas de pressReduce. */
+const out = (r) => [r.fire, r.click, r.release];
+
 test('TÉLÉCOMMANDE: appui complet — fire et click au fond de course, une seule fois', () => {
   let r = pressReduce(IDLE_PRESS, { type: 'down', key: 'play' });
-  assert.deepEqual([r.fire, r.click], [false, false]);
+  assert.deepEqual(out(r), [false, false, false]);
   r = pressReduce(r.state, { type: 'bottom', key: 'play' });
-  assert.deepEqual([r.fire, r.click], [true, true]);
+  assert.deepEqual(out(r), [true, true, false], 'doigt encore posé : la touche reste enfoncée');
   const again = pressReduce(r.state, { type: 'bottom', key: 'play' });
-  assert.deepEqual([again.fire, again.click], [false, false]);
+  assert.deepEqual(out(again), [false, false, false]);
+  // Un relâchement après le fond de course est ordinaire : la touche remonte, rien ne repart.
   const up = pressReduce(r.state, { type: 'up', key: 'play' });
-  assert.deepEqual([up.fire, up.click], [false, false]);
+  assert.deepEqual(out(up), [false, false, true]);
   assert.deepEqual(up.state, IDLE_PRESS);
+  for (const type of ['leave', 'cancel']) {
+    const gone = pressReduce(r.state, { type, key: 'play' });
+    assert.deepEqual(out(gone), [false, false, true], type);
+    assert.deepEqual(gone.state, IDLE_PRESS, type);
+  }
 });
 
-test('TÉLÉCOMMANDE: appui abandonné — le doigt part à 20 ms, rien n\'est envoyé', () => {
-  for (const ev of ['leave', 'up']) {
+test('TÉLÉCOMMANDE: tape brève — le doigt levé à 5 ms, la course va au bout et la commande part une fois', () => {
+  let r = pressReduce(IDLE_PRESS, { type: 'down', key: 'play' });
+  r = pressReduce(r.state, { type: 'up', key: 'play' });
+  // Levé avant le fond de course : rien ne part encore, la touche continue de descendre.
+  assert.deepEqual(out(r), [false, false, false]);
+  assert.equal(r.state.key, 'play');
+  // Le toucher envoie pointerleave juste après pointerup : la course n'est pas abandonnée pour autant.
+  for (const type of ['leave', 'cancel', 'up']) {
+    const after = pressReduce(r.state, { type, key: 'play' });
+    assert.deepEqual(out(after), [false, false, false], type);
+    assert.deepEqual(after.state, r.state, type);
+  }
+  // À 40 ms : fond de course (clac, commande), puis la touche remonte aussitôt.
+  r = pressReduce(r.state, { type: 'bottom', key: 'play' });
+  assert.deepEqual(out(r), [true, true, true]);
+  assert.deepEqual(r.state, IDLE_PRESS);
+  // Une seule fois.
+  const late = pressReduce(r.state, { type: 'bottom', key: 'play' });
+  assert.deepEqual(out(late), [false, false, false]);
+});
+
+test('TÉLÉCOMMANDE: appui abandonné — le doigt glisse hors de la touche à 10 ms, ou le geste est annulé : rien n\'est envoyé', () => {
+  for (const ev of ['leave', 'cancel']) {
     let r = pressReduce(IDLE_PRESS, { type: 'down', key: 'ff' });
     r = pressReduce(r.state, { type: ev, key: 'ff' });
-    assert.deepEqual([r.fire, r.click], [false, false], ev);
+    assert.deepEqual(out(r), [false, false, true], `${ev} : la touche remonte sans rien envoyer`);
     assert.deepEqual(r.state, IDLE_PRESS);
     // Le minuteur de 40 ms, s'il tombe quand même après, ne fait rien.
     const late = pressReduce(r.state, { type: 'bottom', key: 'ff' });
-    assert.deepEqual([late.fire, late.click], [false, false], ev);
+    assert.deepEqual(out(late), [false, false, false], ev);
   }
+});
+
+test('TÉLÉCOMMANDE: un relâchement d\'une autre touche ne touche pas à la course', () => {
+  const r = pressReduce(IDLE_PRESS, { type: 'down', key: 'ff' });
+  for (const type of ['up', 'leave', 'cancel']) {
+    const other = pressReduce(r.state, { type, key: 'back' });
+    assert.deepEqual(out(other), [false, false, false], type);
+    assert.deepEqual(other.state, r.state, type);
+  }
+  // Au repos, un relâchement ne fait rien non plus.
+  assert.deepEqual(out(pressReduce(IDLE_PRESS, { type: 'up', key: 'ff' })), [false, false, false]);
 });
 
 test('TÉLÉCOMMANDE: un fond de course d\'une autre touche ne part pas', () => {

@@ -51,7 +51,7 @@ export interface RemoteKeys {
   handlers: (key: RemoteKey) => RemoteKeyHandlers;
 }
 
-type TimerName = 'bottom' | 'repeat' | 'message' | 'diode' | 'giveUp' | 'tap';
+type TimerName = 'bottom' | 'repeat' | 'message' | 'diode' | 'giveUp';
 
 export function useRemoteKeys(i: {
   filmId: number;
@@ -254,20 +254,26 @@ export function useRemoteKeys(i: {
       }));
     };
 
-    // ----- La course de la touche -----
-    const release = (key: RemoteKey, type: 'up' | 'leave') => {
-      // Le pointeur quitte une touche qui n'est pas enfoncée (souris qui passe) : rien à faire.
-      if (g.press.key !== key) return;
-      g.press = pressReduce(g.press, { type, key }).state;
-      stop('bottom');
+    // ----- La course de la touche : pressReduce décide, le crochet ne fait qu'exécuter -----
+    /** La touche remonte : son image, la répétition, la diode ; un geste de volume part. */
+    const lift = (key: RemoteKey) => {
       stop('repeat');
       setPressed(null);
       releaseDiode();
       if (key === 'vol-plus' || key === 'vol-moins') settleVolume(true);
     };
+    /** Le doigt se lève (`up`), sort de la touche (`leave`), ou le navigateur reprend le geste (`cancel`). */
+    const end = (key: RemoteKey, type: 'up' | 'leave' | 'cancel') => {
+      const step = pressReduce(g.press, { type, key });
+      g.press = step.state;
+      // Doigt levé pendant la descente : la course continue, le fond de course remontera la touche.
+      if (!step.release) return;
+      stop('bottom');
+      lift(key);
+    };
     const down = (key: RemoteKey) => {
-      // Un second doigt sur une autre touche : la première remonte d'abord.
-      if (g.press.key !== null && g.press.key !== key) release(g.press.key, 'leave');
+      // Un second doigt sur une autre touche : la première remonte d'abord (une seule course à la fois).
+      if (g.press.key !== null && g.press.key !== key) end(g.press.key, 'cancel');
       g.press = pressReduce(g.press, { type: 'down', key }).state;
       setPressed(key);
       after('bottom', REMOTE_TRAVEL_MS, () => {
@@ -275,12 +281,14 @@ export function useRemoteKeys(i: {
         g.press = step.state;
         if (step.click) remotePressClick();
         if (step.fire) fire(key);
+        // Une tape brève : la touche remonte aussitôt après son fond de course (VOL : un seul cran, la répétition s'arrête).
+        if (step.release) lift(key);
       });
     };
-    /** Clavier ou lecteur d'écran (un clic sans pointeur) : un appui complet, course comprise. */
+    /** Clavier ou lecteur d'écran (un clic sans pointeur) : une tape, qui va au bout de sa course. */
     const tap = (key: RemoteKey) => {
       down(key);
-      after('tap', REMOTE_TRAVEL_MS * 3, () => release(key, 'up'));
+      end(key, 'up');
     };
 
     const handlers = (key: RemoteKey): RemoteKeyHandlers => ({
@@ -291,9 +299,9 @@ export function useRemoteKeys(i: {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
         down(key);
       },
-      onPointerUp: () => release(key, 'up'),
-      onPointerLeave: () => release(key, 'leave'),
-      onPointerCancel: () => release(key, 'leave'),
+      onPointerUp: () => end(key, 'up'),
+      onPointerLeave: () => end(key, 'leave'),
+      onPointerCancel: () => end(key, 'cancel'),
       onClick: (e) => {
         if (e.detail === 0) tap(key);
       },

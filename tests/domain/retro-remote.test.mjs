@@ -327,6 +327,12 @@ test('TÉLÉCOMMANDE PHOTO: le crochet applique la logique pure et ne perd aucun
   assert.ok(hook.includes('REMOTE_REPEAT_DELAY_MS') && hook.includes('REMOTE_REPEAT_EVERY_MS'), 'VOL ▲ ▼ répètent');
   assert.ok(hook.includes('castRestart()') && hook.includes('rewindShown('), '⏮ REW fait défiler le compteur');
   assert.ok(hook.includes('releasePointerCapture('), 'un doigt qui glisse hors de la touche la fait remonter sans rien envoyer');
+  // Une tape brève va au bout de sa course : le crochet suit `release` de pressReduce, sans seconde logique.
+  assert.ok(/onPointerUp: \(\) => end\(key, 'up'\)/.test(hook), 'pointerup = up');
+  assert.ok(/onPointerLeave: \(\) => end\(key, 'leave'\)/.test(hook), 'pointerleave = leave');
+  assert.ok(/onPointerCancel: \(\) => end\(key, 'cancel'\)/.test(hook), 'pointercancel = cancel');
+  assert.ok(/if \(step\.release\) lift\(key\)/.test(hook), 'au fond d\'une course levée, la touche remonte');
+  assert.ok(/if \(!step\.release\) return;/.test(hook), 'un doigt levé pendant la descente ne coupe pas le fond de course');
   // Sélecteurs individuels, jamais le magasin entier.
   for (const rel of [COMPONENT, HOOK]) {
     const src = read(rel);
