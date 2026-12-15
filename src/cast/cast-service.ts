@@ -33,6 +33,7 @@
 import {
   castReduce, initialCastState, CAST_ACK_TIMEOUT_MS, CAST_REPORT_EVERY_MS, CAST_STATUS_TIMEOUT_MS,
 } from './cast-machine.ts';
+import { CAST_SCAN_MIN_INTERVAL_MS } from './cast-scan.ts';
 import type { CastCommand, CastEffect, CastEvent, CastMediaRequest, CastState } from './cast-machine.ts';
 import { loadRequestData, mediaStatusEvent } from './cast-wire.ts';
 import { __resetCastSdkForTests, castNamespaces, loadCastSdk } from './cast-sdk.ts';
@@ -41,8 +42,8 @@ import type {
   CafRemotePlayer, CafRemotePlayerController,
 } from './cast-sdk.ts';
 import {
-  askRejoin, buildLoadRequest, deviceNameOf, editTvTracks, keepLoop, mediaStateOf, mediaStatusList, sendTvCommand,
-  statusEntry, trace,
+  askRejoin, buildLoadRequest, deviceNameOf, editTvTracks, keepLoop, mediaStateOf, mediaStatusList, seekTv, sendTvCommand,
+  sessionMuted, statusEntry, timedAck, trace,
 } from './cast-tv.ts';
 import type { TvTarget } from './cast-tv.ts';
 
@@ -108,6 +109,10 @@ let tickLoop: ReturnType<typeof setInterval> | null = null;
 let positionLoop: ReturnType<typeof setInterval> | null = null;
 let loadLoop: ReturnType<typeof setInterval> | null = null;
 let serverQueue: Promise<unknown> = Promise.resolve();
+/** Minuteur de l'intervalle entre deux sauts du défilement : tant qu'il court, un nouveau saut attend (voir scanSeek). */
+let scanHot: ReturnType<typeof setTimeout> | null = null;
+/** Le saut retardé, le plus récent seul : un saut plus récent le remplace (le dernier ordre gagne). */
+let pendingScan: Extract<CastEffect, { type: 'SCAN_SEEK' }> | null = null;
 
 // ---------------------------------------------------------------------------------------------------------
 // API
@@ -159,6 +164,9 @@ export function __resetCastForTests(): void {
   tickLoop = null;
   positionLoop = null;
   loadLoop = null;
+  if (scanHot !== null) clearTimeout(scanHot);
+  scanHot = null;
+  pendingScan = null;
   ports = null;
   state = initialCastState;
   listeners.clear();
@@ -288,8 +296,7 @@ function runEffect(effect: CastEffect): void {
     case 'OPEN_PICKER': openPicker(); return;
     case 'LOAD_MEDIA': loadMedia(effect.filmId, effect.media); return;
     case 'REQUEST_STATUS': requestStatus(); return;
-    // Bouchon de la tâche 3 : la tâche 4 exécute le saut du défilement ; ici il échoue aussitôt.
-    case 'SCAN_SEEK': sendCast({ type: 'SCAN_STEP_FAILED', id: effect.id }); return;
+    case 'SCAN_SEEK': scanSeek(effect); return;
     case 'SEND_COMMAND': sendCommand(effect.command, effect.position, effect.paused); return;
     case 'STOP_AND_END_SESSION': stopAndEndSession(); return;
     case 'START_TIMER': startPhaseTimer(effect.timer, effect.ms); return;
@@ -467,7 +474,7 @@ function onMediaUpdate(updated: CafMedia, isAlive: boolean): void {
 function reportMedia(from: CafMedia): void {
   let event: CastEvent;
   try {
-    event = mediaStatusEvent(from, receiverVolume());
+    event = mediaStatusEvent(from, receiverVolume(), sessionMuted(currentSession()));
   } catch {
     event = { type: 'STATUS_FAILED' };              // objet média illisible : la liaison est à vérifier
   }
@@ -734,20 +741,43 @@ function statusFailed(): void {
  * COMMAND_DONE ; refus, exception ou silence au-delà de CAST_ACK_TIMEOUT_MS → COMMAND_FAILED.
  */
 function sendCommand(command: CastCommand, position: number, paused: boolean): void {
-  sendTvCommand(tvTarget(), command, position, paused, state.duration, commandAck());
+  const ack = commandAck();
+  // Le récepteur est à jour quand la promesse de setMute se règle : le statut dit alors `muted` (le SDK n'en parle pas seul).
+  const done = command.kind === 'mute' ? () => { ack.done(); if (media) reportMedia(media); } : ack.done;
+  sendTvCommand(tvTarget(), command, position, paused, state.duration, { done, failed: ack.failed });
 }
 
 /** Un accusé par commande : le premier verdict compte, l'échéance est toujours levée. */
 function commandAck(): { done: () => void; failed: () => void } {
-  let settledAck = false;
-  const deadline = setTimeout(() => verdict('COMMAND_FAILED'), CAST_ACK_TIMEOUT_MS);
-  function verdict(type: 'COMMAND_DONE' | 'COMMAND_FAILED'): void {
-    if (settledAck) return;
-    settledAck = true;
-    clearTimeout(deadline);
-    sendCast({ type });
+  return timedAck(CAST_ACK_TIMEOUT_MS, (ok) => sendCast({ type: ok ? 'COMMAND_DONE' : 'COMMAND_FAILED' }));
+}
+
+/**
+ * SCAN_SEEK : un saut du défilement. Deux sauts ne partent jamais à moins de CAST_SCAN_MIN_INTERVAL_MS : un saut trop
+ * tôt attend (un seul en attente, le plus récent), puis part ; deux sauts peuvent être en vol à la fois (changement de
+ * vitesse, arrêt), chacun avec son accusé — celui d'un `id` périmé, la machine l'ignore. Seul le dernier ordre compte :
+ * le saut remplacé n'est pas envoyé.
+ */
+function scanSeek(effect: Extract<CastEffect, { type: 'SCAN_SEEK' }>): void {
+  if (scanHot !== null) {
+    pendingScan = effect;
+    return;
   }
-  return { done: () => verdict('COMMAND_DONE'), failed: () => verdict('COMMAND_FAILED') };
+  scanHot = setTimeout(releaseScanGate, CAST_SCAN_MIN_INTERVAL_MS);   // avant l'envoi : un accusé immédiat doit déjà attendre
+  sendScanSeek(effect);
+}
+
+function releaseScanGate(): void {
+  scanHot = null;
+  const waiting = pendingScan;
+  pendingScan = null;
+  if (waiting) scanSeek(waiting);
+}
+
+function sendScanSeek({ id, position, resume }: Extract<CastEffect, { type: 'SCAN_SEEK' }>): void {
+  // `at` : l'horloge d'ICI, à l'accusé (la machine ne lit jamais la sienne).
+  const ack = timedAck(CAST_ACK_TIMEOUT_MS, (ok) => sendCast(ok ? { type: 'SCAN_STEP_DONE', id, at: Date.now() } : { type: 'SCAN_STEP_FAILED', id }));
+  seekTv(tvTarget(), position, resume, ack);
 }
 
 /**

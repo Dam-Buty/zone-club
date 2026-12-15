@@ -35,6 +35,10 @@ export interface CafCastSession {
   addMessageListener: (namespace: string, listener: (namespace: string, message: unknown) => void) => void;
   addEventListener: (type: string, handler: (event: { mediaSession?: CafMedia | null }) => void) => void;
   setVolume: (level: number) => Promise<unknown>;
+  /** Documenté dans `cast.framework.CastSession` : la promesse se règle quand le récepteur est à jour, rejette avec un code d'erreur. */
+  setMute: (isMute: boolean) => Promise<unknown>;
+  /** Booléen, ou null « si indisponible ». */
+  isMute: () => boolean | null;
 }
 
 /** Données des événements CAST_STATE_CHANGED et SESSION_STATE_CHANGED du contexte. */
@@ -94,8 +98,10 @@ export interface CafLoadRequest {
   activeTrackIds?: number[];
 }
 
+/** `resumeState` : `chrome.cast.media.ResumeState.PLAYBACK_START` ou `PLAYBACK_PAUSE` (les deux acceptés par la vraie télé, mesuré le 21/11/2026). */
 export interface CafSeekRequest {
   currentTime?: number;
+  resumeState?: string;
 }
 
 export interface CafChromeCast {
@@ -112,6 +118,7 @@ export interface CafChromeCast {
     Track: new (trackId: number, trackType: string) => CafTrack;
     LoadRequest: new (mediaInfo: CafMediaInfo) => CafLoadRequest;
     SeekRequest: new () => CafSeekRequest;
+    ResumeState: { PLAYBACK_START: string; PLAYBACK_PAUSE: string };
     EditTracksInfoRequest: new (activeTrackIds: number[]) => object;
   };
 }

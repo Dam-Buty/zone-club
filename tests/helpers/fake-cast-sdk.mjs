@@ -19,7 +19,7 @@ const emit = (map, type, data) => { for (const fn of map[type] ?? []) fn(data); 
  * chargeur pose sa balise de script : `fake.scripts[0].onerror()` simule un navigateur sans Cast.
  */
 export function installFakeCastSdk({ sdk = true } = {}) {
-  const calls = { setOptions: [], requestSession: 0, requestSessionById: [], endCurrentSession: [], sendMessage: [], loadMedia: [], commands: [], setVolume: [] };
+  const calls = { setOptions: [], requestSession: 0, requestSessionById: [], endCurrentSession: [], sendMessage: [], loadMedia: [], commands: [], setVolume: [], seeks: [], setMute: [] };
   const docListeners = {};
   const scripts = [];
   globalThis.window = globalThis;
@@ -59,6 +59,8 @@ export function installFakeCastSdk({ sdk = true } = {}) {
         sendMessageImpl: () => Promise.resolve(),
         loadMediaImpl: () => Promise.resolve(),
         setVolumeImpl: () => Promise.resolve(),
+        setMuteImpl: () => Promise.resolve(),
+        muted: false,
         getCastDevice: () => ({ friendlyName }),
         getMediaSession: () => session.mediaSession,
         loadMedia: (request) => { calls.loadMedia.push(request); return session.loadMediaImpl(request); },
@@ -66,6 +68,12 @@ export function installFakeCastSdk({ sdk = true } = {}) {
         addMessageListener: (namespace, fn) => { messageListeners.push({ namespace, fn }); },
         addEventListener: (type, fn) => on(listeners, type, fn),
         setVolume: (level) => { calls.setVolume.push(level); return session.setVolumeImpl(level); },
+        /** Comme le vrai : la promesse se règle quand le récepteur est à jour ; `isMute` rend un booléen (ou null : inconnu). */
+        setMute: (isMute) => {
+          calls.setMute.push(isMute);
+          return session.setMuteImpl(isMute).then((value) => { session.muted = isMute; return value; });
+        },
+        isMute: () => session.muted,
         /** Réponse du récepteur sur le canal média, telle que le SDK la remet (chaîne JSON). */
         reply(message) {
           for (const { namespace, fn } of messageListeners) if (namespace === MEDIA_NAMESPACE) fn(namespace, JSON.stringify(message));
@@ -88,13 +96,18 @@ export function installFakeCastSdk({ sdk = true } = {}) {
         currentTime,
         activeTrackIds: [],
         media: { duration, customData: preview ? { filmId, preview: true } : { filmId } },
-        /** Réponse aux commandes : 'ok', 'error', ou 'silent' (ni succès ni échec). */
+        /** Réponse aux commandes : 'ok', 'error', 'silent' (ni succès ni échec) ou 'hold' (accusés rendus à la main, voir `held`). */
         answer: 'ok',
+        /** Les commandes en attente d'accusé (réponse 'hold') : `ok()` ou `ko()` les règle dans l'ordre voulu par le test. */
+        held: [],
         getEstimatedTime: () => media.currentTime,
         addUpdateListener: (fn) => { updateListeners.push(fn); },
         play: (_request, ok, ko) => command('play', media, ok, ko),
         pause: (_request, ok, ko) => command('pause', media, ok, ko),
-        seek: (request, ok, ko) => command('seek', media, ok, ko, request.currentTime),
+        seek: (request, ok, ko) => {
+          calls.seeks.push({ currentTime: request.currentTime, resumeState: request.resumeState });
+          command('seek', media, ok, ko, request.currentTime);
+        },
         editTracksInfo: (request, ok, ko) => command('editTracksInfo', media, ok, ko, request.activeTrackIds),
         /** Statut reçu du récepteur pour cet objet ; `isAlive` faux : la séance média est finie. */
         update(patch, isAlive = true) {
@@ -108,7 +121,8 @@ export function installFakeCastSdk({ sdk = true } = {}) {
 
   function command(kind, media, ok, ko, value) {
     calls.commands.push(value === undefined ? kind : [kind, value]);
-    if (media.answer === 'ok') ok();
+    if (media.answer === 'hold') media.held.push({ ok, ko: () => ko({ code: 'session_error' }) });
+    else if (media.answer === 'ok') ok();
     else if (media.answer === 'error') ko({ code: 'session_error' });
   }
 
@@ -202,6 +216,7 @@ export function installFakeCastSdk({ sdk = true } = {}) {
         Track: class { constructor(trackId, trackType) { this.trackId = trackId; this.type = trackType; } },
         LoadRequest: class { constructor(media) { this.media = media; } },
         SeekRequest: class {},
+        ResumeState: { PLAYBACK_START: 'PLAYBACK_START', PLAYBACK_PAUSE: 'PLAYBACK_PAUSE' },
         EditTracksInfoRequest: class { constructor(activeTrackIds) { this.activeTrackIds = activeTrackIds; } },
       },
     },

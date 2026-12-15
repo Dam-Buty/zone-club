@@ -97,8 +97,15 @@ export function sendTvCommand(
         if (paused) current.play(null, ack.done, ack.failed);
         else current.pause(null, ack.done, ack.failed);
         return;
-      // Bouchons de la tâche 3 : la tâche 4 donne à `restart` et `mute` leur vraie exécution.
-      case 'restart': case 'mute': return ack.failed();
+      case 'restart':
+        seekTv(t, 0, 'pause', ack);                  // au début, en pause : le visiteur relance quand il veut
+        return;
+      case 'mute': {
+        const session = t.session;
+        if (!session) return ack.failed();
+        session.setMute(command.on).then(ack.done, ack.failed);
+        return;
+      }
       case 'volume': {
         const session = t.session;
         if (!session) return ack.failed();
@@ -109,6 +116,46 @@ export function sendTvCommand(
   } catch {
     ack.failed();
   }
+}
+
+/**
+ * Un saut sur la TV : `resume` dit ce que fait la lecture après (`play` la relance, `pause` la laisse en pause). Accusé →
+ * `ack.done` ; refus ou exception → `ack.failed`.
+ */
+export function seekTv(t: TvTarget, position: number, resume: 'pause' | 'play', ack: TvAck): void {
+  const current = t.media;
+  const chromeCast = t.chromeCast;
+  if (!current || !chromeCast) return ack.failed();
+  try {
+    const request = new chromeCast.media.SeekRequest();
+    request.currentTime = position;
+    request.resumeState = resume === 'play' ? chromeCast.media.ResumeState.PLAYBACK_START : chromeCast.media.ResumeState.PLAYBACK_PAUSE;
+    current.seek(request, ack.done, ack.failed);
+  } catch {
+    ack.failed();
+  }
+}
+
+/** Le son est-il coupé sur la télé ? Faux quand le SDK ne sait pas (null, absent ou qui lève). */
+export function sessionMuted(session: CafCastSession | null): boolean {
+  try {
+    return session?.isMute?.() === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Un accusé qui conclut une seule fois : le premier verdict compte, et l'échéance (`ms`) vaut un échec. */
+export function timedAck(ms: number, conclude: (ok: boolean) => void): TvAck {
+  let concluded = false;
+  const deadline = setTimeout(() => verdict(false), ms);
+  function verdict(ok: boolean): void {
+    if (concluded) return;
+    concluded = true;
+    clearTimeout(deadline);
+    conclude(ok);
+  }
+  return { done: () => verdict(true), failed: () => verdict(false) };
 }
 
 /**
