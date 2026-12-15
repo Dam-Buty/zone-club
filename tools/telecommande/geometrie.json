@@ -244,13 +244,6 @@
    "h": 1.6
   },
   {
-   "texte": "AU VIDÉOCLUB",
-   "x": 39.81,
-   "y": 32.36,
-   "l": 17.86,
-   "h": 1.6
-  },
-  {
    "texte": "— SON —",
    "x": 3.97,
    "y": 48.27,
@@ -281,5 +274,6 @@
  "zone_utile": {
   "haut": 0.0,
   "bas": 105.45
- }
+ },
+ "_retour": "15/12 : légende « AU VIDÉOCLUB » sous RETOUR retirée (choix de Rusmir, spec § 4 : « RETOUR » seul ; venu de la borne, RETOUR ramène à la borne, la destination s'écrit sur l'afficheur)"
 }

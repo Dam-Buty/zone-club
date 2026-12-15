@@ -35,6 +35,8 @@ image que la scène de travail (écart moyen nul).
 
 - **Trois pièces**, comme la maquette et sa Philco : vitre infrarouge rouge presque noire sur tout le haut (diode au
   milieu, LIGHT en pilule dedans), boîtier, embout d'aluminium brossé vertical en bas avec « ZONE CLUB » (Arial Black).
+- **« RETOUR » seul**, sans « AU VIDÉOCLUB » dessous (retiré le 15/12) : venu de la borne, RETOUR y ramène ; la
+  destination s'écrit sur l'afficheur à la confirmation (spec § 4).
 - **Teintes** mesurées contre la maquette (rendu « Standard », pas AgX qui délavait RETOUR en rose) : boîtier ≈ (42, 43, 45)
   contre (46, 48, 52).
 - **Touches** : 0,7 mm hors du boîtier relevées ; enfoncées, le dessus finit **0,25 mm sous la face**, dans son trou.
@@ -95,9 +97,9 @@ chaque couche.
 
 | Mode | Ce que la page charge | Poids |
 |---|---|---|
-| Jour (relief selon l'inclinaison) | 4 couches × relevée et enfoncée | 483 Ko |
-| Repli sans WebGL | `fixe` relevée et enfoncée | 144 Ko |
-| Nuit | relevée et enfoncée | 87 Ko |
+| Jour (relief selon l'inclinaison) | 4 couches × relevée et enfoncée | 474 Ko |
+| Repli sans WebGL | `fixe` relevée et enfoncée | 142 Ko |
+| Nuit | relevée et enfoncée | 86 Ko |
 | Variantes de TÉLÉPHONE | 3 appareils × 6 images × 2 états (un visiteur n'en charge qu'une, ~30 Ko) | 90 Ko |
 
 **Qualité WebP 90**, choisie sur ce que la page affiche vraiment, la somme des quatre couches décodées (pose de 40°,
