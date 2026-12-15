@@ -2,7 +2,7 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import suivi from '../../../../public/telecommande/suivi.json';
-import { LIGHT_LAYERS, fadeLevel, fadesMoving, lightWeights, pressFades, weightsMoved } from './remote-light';
+import { LIGHT_LAYERS, fadeLevel, fadesMoving, firstLayerRefusal, lightWeights, pressFades, weightsMoved } from './remote-light';
 import type { KeyFades, LightWeights, TiltPose } from './remote-light';
 import type { HereVariant, RemoteKey, RemoteRect } from './remote-logic';
 import { useTiltLight } from './useTiltLight';
@@ -100,29 +100,34 @@ interface DayResources {
   alpha: WebGLUniformLocation | null;
 }
 
+/** Un shader compilé ; refusé (un pilote qui ne l'accepte pas), l'erreur porte le journal du compilateur. */
 function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
-  if (!shader) throw new Error('shader impossible à créer');
+  const what = type === gl.VERTEX_SHADER ? 'shader de sommets' : 'shader de fragments';
+  if (!shader) throw new Error(`${what} impossible à créer`);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'shader refusé');
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`${what} refusé : ${gl.getShaderInfoLog(shader) || '(journal vide)'}`);
   return shader;
 }
 
 /** Les octets de l'image tels quels : ni profil de couleur appliqué au décodage, ni prémultiplication. */
 async function loadBitmap(url: string): Promise<ImageBitmap> {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url} : ${response.status}`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
 
-/** Toutes les images, ou aucune : une seule qui manque, et celles déjà décodées sont rendues. */
+/**
+ * Toutes les images, ou aucune : une seule qui manque, et celles déjà décodées sont rendues. L'erreur garde la première
+ * couche refusée et sa raison (adresse et statut HTTP, ou l'erreur de décodage), pour la trace en console.
+ */
 async function loadAll(urls: string[]): Promise<ImageBitmap[]> {
   const settled = await Promise.allSettled(urls.map(loadBitmap));
   const bitmaps = settled.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
   if (bitmaps.length === urls.length) return bitmaps;
   for (const bitmap of bitmaps) bitmap.close();
-  throw new Error('couches du jour incomplètes');
+  throw new Error(`couches du jour incomplètes (${urls.length - bitmaps.length} sur ${urls.length}) ; première : ${firstLayerRefusal(urls, settled)}`);
 }
 
 function upload(gl: WebGLRenderingContext, image: ImageBitmap): WebGLTexture {
@@ -149,7 +154,7 @@ async function setup(gl: WebGLRenderingContext, urls: ReturnType<typeof dayLayer
   gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
   gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? 'programme refusé');
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`édition des liens refusée : ${gl.getProgramInfoLog(program) || '(journal vide)'}`);
 
   const order = [urls.full.releve, urls.full.enfonce, urls.phone.releve, urls.phone.enfonce];
   const bitmaps = await loadAll(order.flat());
@@ -222,7 +227,11 @@ function createDayCanvas(
   const gl = canvas.getContext('webgl', {
     alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, preserveDrawingBuffer: false,
   });
-  if (gl === null) return { setPose: () => {}, setPressed: () => {}, dispose: () => {} };
+  if (gl === null) {
+    // Repli silencieux pour le visiteur (l'image fixe reste), mais une fonction absente se dit en console.
+    console.warn('[télécommande] lumière du jour indisponible (WebGL refusé par le navigateur), image fixe');
+    return { setPose: () => {}, setPressed: () => {}, dispose: () => {} };
+  }
 
   const urls = dayLayerUrls(i.here);
   let resources: DayResources | null = null;
@@ -291,8 +300,10 @@ function createDayCanvas(
       resources = r;
       drawn = null;
       request();
-    } catch {
-      // Images introuvables, shader refusé, contexte perdu : le rendu DOM reste à l'écran.
+    } catch (err) {
+      // Couche introuvable, image indécodable, shader refusé, contexte perdu : le rendu DOM reste à l'écran, sans rien
+      // dire au visiteur ; la console garde la raison (adresses publiques /telecommande/… et journaux du compilateur).
+      console.warn('[télécommande] lumière du jour indisponible, image fixe', err);
     }
   };
 

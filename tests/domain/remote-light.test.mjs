@@ -4,8 +4,8 @@ import path from 'node:path';
 import { readText } from '../helpers/repo.mjs';
 import {
   KEY_DOWN_MS, KEY_UP_MS, LIGHT_LAYERS, LIGHT_WEIGHT_EPSILON, REST_POSE, TILT_DEADBAND_DEG, TILT_SETTLED_DEG,
-  TILT_SMOOTH_MS, fadeLevel, fadesMoving, lightSurface, lightWeights, poseMoved, poseSettled, pressFades, readablePose,
-  resumeTarget, smoothPose, tiltMode, tiltPermissionAnswer, tiltReading, weightsMoved,
+  TILT_SMOOTH_MS, fadeLevel, fadesMoving, firstLayerRefusal, lightSurface, lightWeights, poseMoved, poseSettled, pressFades,
+  readablePose, resumeTarget, smoothPose, tiltMode, tiltPermissionAnswer, tiltReading, weightsMoved,
 } from '../../src/components/player/remote/remote-light.ts';
 import { REMOTE_TRAVEL_MS } from '../../src/components/player/remote/remote-logic.ts';
 
@@ -259,6 +259,55 @@ test('LUMIÈRE: une autre touche pendant la remontée, ou la même rappuyée en 
   fades = pressFades(fades, 'stop', 130);
   close(fadeLevel(fades.stop, 130), level, 1e-12, 'pas de saut');
   assert.equal(fadeLevel(fades.stop, 130 + KEY_DOWN_MS), 1);
+});
+
+// ===== Une panne de la lumière du jour laisse une trace (relecture de la tâche 12) =====
+
+test('LUMIÈRE: la raison du premier refus d\'une couche est gardée, adresse et motif', () => {
+  const urls = ['/telecommande/jour-ambiance-releve.webp', '/telecommande/jour-haut-gauche-releve.webp', '/telecommande/jour-haut-droite-releve.webp'];
+  const ok = { status: 'fulfilled', value: {} };
+  assert.equal(firstLayerRefusal(urls, [ok, ok, ok]), null, 'tout est arrivé');
+  // Une couche absente au déploiement : son adresse et le statut HTTP.
+  assert.equal(
+    firstLayerRefusal(urls, [ok, { status: 'rejected', reason: new Error('HTTP 404') }, { status: 'rejected', reason: new Error('HTTP 500') }]),
+    '/telecommande/jour-haut-gauche-releve.webp : HTTP 404',
+    'la PREMIÈRE refusée',
+  );
+  // Une image qui ne se décode pas (DOMException du navigateur) : son nom reste.
+  const decode = Object.assign(new Error('The source image could not be decoded.'), { name: 'InvalidStateError' });
+  assert.equal(firstLayerRefusal(urls, [{ status: 'rejected', reason: decode }, ok, ok]), '/telecommande/jour-ambiance-releve.webp : InvalidStateError : The source image could not be decoded.');
+  // Une raison qui n'est pas une erreur.
+  assert.equal(firstLayerRefusal(urls, [ok, ok, { status: 'rejected', reason: 'réseau coupé' }]), '/telecommande/jour-haut-droite-releve.webp : réseau coupé');
+});
+
+test('LUMIÈRE: aucune panne de la lumière du jour n\'est avalée sans trace dans le canevas', () => {
+  const src = read(CANVAS);
+  // Aucun catch vide (ni corps vide, ni corps fait de seuls commentaires), et chacun laisse une trace en console.
+  let at = src.indexOf('catch');
+  let seen = 0;
+  while (at >= 0) {
+    const open = src.indexOf('{', at);
+    let depth = 0;
+    let end = open;
+    for (; end < src.length; end++) {
+      if (src[end] === '{') depth += 1;
+      else if (src[end] === '}' && --depth === 0) break;
+    }
+    const body = src.slice(open + 1, end).replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    assert.ok(body.length > 0, `catch vide à la position ${at} : ${src.slice(at, end + 1).slice(0, 120)}`);
+    assert.ok(/console\.warn\('\[télécommande\]/.test(body), `le catch à la position ${at} laisse une trace en console`);
+    seen += 1;
+    at = src.indexOf('catch', end);
+  }
+  assert.ok(seen >= 1, 'le chargement des couches a son catch');
+  // La raison du premier refus (adresse + statut) part dans l'erreur ; le statut HTTP est dans le motif.
+  assert.ok(src.includes('firstLayerRefusal('), 'loadAll garde la première raison');
+  assert.ok(/throw new Error\(`HTTP \$\{response\.status\}`\)/.test(src), 'le statut HTTP d\'une couche refusée');
+  // WebGL absent : le repli reste silencieux pour le visiteur, mais la console le dit.
+  assert.ok(/if \(gl === null\) \{[^}]*console\.warn\('\[télécommande\]/.test(src), 'getContext à null laisse une trace');
+  // Shader refusé (un pilote Mali, par exemple) : le journal du compilateur et de l'édition des liens part avec l'erreur.
+  assert.ok(/throw new Error\(`[^`]*\$\{[^}]*getShaderInfoLog/.test(src), 'le journal du compilateur dans le message');
+  assert.ok(/throw new Error\(`[^`]*\$\{[^}]*getProgramInfoLog/.test(src), 'le journal de l\'édition des liens dans le message');
 });
 
 // ===== Gardes statiques =====

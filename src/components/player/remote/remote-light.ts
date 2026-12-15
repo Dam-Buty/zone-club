@@ -245,3 +245,23 @@ export function pressFades(fades: KeyFades, pressed: RemoteKey | null, now: numb
 export function fadesMoving(fades: KeyFades, now: number): boolean {
   return Object.values(fades).some((fade) => fade !== undefined && now < fade.at + fade.ms);
 }
+
+// ===== Une panne laisse une trace =====
+
+/**
+ * La première couche refusée et sa raison, pour la trace en console quand la lumière du jour ne peut pas venir (une
+ * couche absente au déploiement, une image qui ne se décode pas) : « /telecommande/jour-face-releve.webp : HTTP 404 ».
+ * Null si tout est arrivé. Les adresses des couches sont publiques ; rien d'autre n'entre dans ce texte.
+ */
+export function firstLayerRefusal(
+  urls: readonly string[],
+  settled: readonly { status: 'fulfilled' | 'rejected'; reason?: unknown }[],
+): string | null {
+  const i = settled.findIndex((s) => s.status === 'rejected');
+  if (i < 0) return null;
+  const reason = settled[i].reason;
+  const why = reason instanceof Error
+    ? (reason.name && reason.name !== 'Error' ? `${reason.name} : ${reason.message}` : reason.message)
+    : String(reason);
+  return `${urls[i] ?? '?'} : ${why}`;
+}
