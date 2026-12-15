@@ -1,0 +1,413 @@
+{
+ "version": 1,
+ "taille": [
+  1080,
+  2153
+ ],
+ "fond": "#000000",
+ "zoneUtile": {
+  "haut": 34,
+  "bas": 1810
+ },
+ "touches": {
+  "tv": {
+   "x": 66,
+   "y": 451,
+   "l": 284,
+   "h": 118,
+   "repeint": {
+    "x": 58,
+    "y": 445,
+    "l": 301,
+    "h": 161
+   },
+   "dyEnfonce": 4.28
+  },
+  "telephone": {
+   "x": 398,
+   "y": 451,
+   "l": 284,
+   "h": 118,
+   "repeint": {
+    "x": 389,
+    "y": 445,
+    "l": 302,
+    "h": 161
+   },
+   "dyEnfonce": 4.28
+  },
+  "retour": {
+   "x": 729,
+   "y": 451,
+   "l": 284,
+   "h": 118,
+   "repeint": {
+    "x": 721,
+    "y": 445,
+    "l": 301,
+    "h": 161
+   },
+   "dyEnfonce": 4.28
+  },
+  "vf": {
+   "x": 94,
+   "y": 700,
+   "l": 267,
+   "h": 136,
+   "repeint": {
+    "x": 85,
+    "y": 695,
+    "l": 285,
+    "h": 178
+   },
+   "dyEnfonce": 4.28
+  },
+  "vo": {
+   "x": 406,
+   "y": 700,
+   "l": 267,
+   "h": 136,
+   "repeint": {
+    "x": 398,
+    "y": 695,
+    "l": 284,
+    "h": 178
+   },
+   "dyEnfonce": 4.28
+  },
+  "mute": {
+   "x": 719,
+   "y": 700,
+   "l": 267,
+   "h": 136,
+   "repeint": {
+    "x": 710,
+    "y": 695,
+    "l": 285,
+    "h": 178
+   },
+   "dyEnfonce": 4.28
+  },
+  "st-fr": {
+   "x": 94,
+   "y": 901,
+   "l": 267,
+   "h": 136,
+   "repeint": {
+    "x": 85,
+    "y": 895,
+    "l": 285,
+    "h": 179
+   },
+   "dyEnfonce": 4.28
+  },
+  "st-en": {
+   "x": 406,
+   "y": 901,
+   "l": 267,
+   "h": 136,
+   "repeint": {
+    "x": 398,
+    "y": 895,
+    "l": 284,
+    "h": 179
+   },
+   "dyEnfonce": 4.28
+  },
+  "taille-st": {
+   "x": 719,
+   "y": 901,
+   "l": 267,
+   "h": 136,
+   "repeint": {
+    "x": 710,
+    "y": 895,
+    "l": 285,
+    "h": 179
+   },
+   "dyEnfonce": 4.28
+  },
+  "light": {
+   "x": 823,
+   "y": 51,
+   "l": 163,
+   "h": 79,
+   "repeint": {
+    "x": 814,
+    "y": 45,
+    "l": 180,
+    "h": 122
+   },
+   "dyEnfonce": 4.28
+  },
+  "rew": {
+   "x": 91,
+   "y": 1283,
+   "l": 207,
+   "h": 211,
+   "repeint": {
+    "x": 82,
+    "y": 1278,
+    "l": 225,
+    "h": 252
+   },
+   "dyEnfonce": 4.28
+  },
+  "back": {
+   "x": 337,
+   "y": 1283,
+   "l": 208,
+   "h": 211,
+   "repeint": {
+    "x": 329,
+    "y": 1278,
+    "l": 225,
+    "h": 252
+   },
+   "dyEnfonce": 4.28
+  },
+  "ff": {
+   "x": 584,
+   "y": 1283,
+   "l": 207,
+   "h": 211,
+   "repeint": {
+    "x": 575,
+    "y": 1278,
+    "l": 225,
+    "h": 252
+   },
+   "dyEnfonce": 4.28
+  },
+  "stop": {
+   "x": 91,
+   "y": 1530,
+   "l": 207,
+   "h": 247,
+   "repeint": {
+    "x": 82,
+    "y": 1525,
+    "l": 225,
+    "h": 289
+   },
+   "dyEnfonce": 4.28
+  },
+  "play": {
+   "x": 350,
+   "y": 1530,
+   "l": 429,
+   "h": 247,
+   "repeint": {
+    "x": 341,
+    "y": 1525,
+    "l": 447,
+    "h": 289
+   },
+   "dyEnfonce": 4.28
+  },
+  "vol-plus": {
+   "x": 828,
+   "y": 1297,
+   "l": 164,
+   "h": 214,
+   "repeint": {
+    "x": 819,
+    "y": 1292,
+    "l": 181,
+    "h": 256
+   },
+   "dyEnfonce": 4.28
+  },
+  "vol-moins": {
+   "x": 828,
+   "y": 1551,
+   "l": 164,
+   "h": 213,
+   "repeint": {
+    "x": 819,
+    "y": 1546,
+    "l": 181,
+    "h": 255
+   },
+   "dyEnfonce": 4.28
+  }
+ },
+ "voyants": {
+  "tv": {
+   "x": 317.7,
+   "y": 480.2,
+   "r": 9.6
+  },
+  "telephone": {
+   "x": 649.2,
+   "y": 480.2,
+   "r": 9.6
+  },
+  "vf": {
+   "x": 328.3,
+   "y": 729.2,
+   "r": 9.6
+  },
+  "vo": {
+   "x": 640.7,
+   "y": 729.2,
+   "r": 9.6
+  },
+  "mute": {
+   "x": 953.2,
+   "y": 729.2,
+   "r": 9.6
+  },
+  "st-fr": {
+   "x": 328.3,
+   "y": 930.1,
+   "r": 9.6
+  },
+  "st-en": {
+   "x": 640.7,
+   "y": 930.1,
+   "r": 9.6
+  }
+ },
+ "diode": {
+  "x": 540.0,
+  "y": 83.8,
+  "r": 8.9
+ },
+ "afficheur": {
+  "x": 71,
+  "y": 177,
+  "l": 938,
+  "h": 231
+ },
+ "varianteTelephone": {
+  "x": 389,
+  "y": 445,
+  "l": 302,
+  "h": 161
+ },
+ "couches": [
+  "ambiance",
+  "haut-gauche",
+  "haut-droite",
+  "face"
+ ],
+ "poseFixe": {
+  "beta": 40,
+  "gamma": 0,
+  "poids": {
+   "ambiance": 1.0,
+   "haut-gauche": 0.5868,
+   "haut-droite": 0.5868,
+   "face": 0.4132
+  }
+ },
+ "images": {
+  "jour": {
+   "ambiance": {
+    "releve": "/telecommande/jour-ambiance-releve.webp",
+    "enfonce": "/telecommande/jour-ambiance-enfonce.webp"
+   },
+   "haut-gauche": {
+    "releve": "/telecommande/jour-haut-gauche-releve.webp",
+    "enfonce": "/telecommande/jour-haut-gauche-enfonce.webp"
+   },
+   "haut-droite": {
+    "releve": "/telecommande/jour-haut-droite-releve.webp",
+    "enfonce": "/telecommande/jour-haut-droite-enfonce.webp"
+   },
+   "face": {
+    "releve": "/telecommande/jour-face-releve.webp",
+    "enfonce": "/telecommande/jour-face-enfonce.webp"
+   }
+  },
+  "fixe": {
+   "releve": "/telecommande/fixe-releve.webp",
+   "enfonce": "/telecommande/fixe-enfonce.webp"
+  },
+  "nuit": {
+   "releve": "/telecommande/nuit-releve.webp",
+   "enfonce": "/telecommande/nuit-enfonce.webp"
+  },
+  "telephone": {
+   "telephone": {
+    "ambiance": {
+     "releve": "/telecommande/telephone-telephone-ambiance-releve.webp",
+     "enfonce": "/telecommande/telephone-telephone-ambiance-enfonce.webp"
+    },
+    "haut-gauche": {
+     "releve": "/telecommande/telephone-telephone-haut-gauche-releve.webp",
+     "enfonce": "/telecommande/telephone-telephone-haut-gauche-enfonce.webp"
+    },
+    "haut-droite": {
+     "releve": "/telecommande/telephone-telephone-haut-droite-releve.webp",
+     "enfonce": "/telecommande/telephone-telephone-haut-droite-enfonce.webp"
+    },
+    "face": {
+     "releve": "/telecommande/telephone-telephone-face-releve.webp",
+     "enfonce": "/telecommande/telephone-telephone-face-enfonce.webp"
+    },
+    "nuit": {
+     "releve": "/telecommande/telephone-telephone-nuit-releve.webp",
+     "enfonce": "/telecommande/telephone-telephone-nuit-enfonce.webp"
+    },
+    "fixe": {
+     "releve": "/telecommande/telephone-telephone-fixe-releve.webp",
+     "enfonce": "/telecommande/telephone-telephone-fixe-enfonce.webp"
+    }
+   },
+   "ordinateur": {
+    "ambiance": {
+     "releve": "/telecommande/telephone-ordinateur-ambiance-releve.webp",
+     "enfonce": "/telecommande/telephone-ordinateur-ambiance-enfonce.webp"
+    },
+    "haut-gauche": {
+     "releve": "/telecommande/telephone-ordinateur-haut-gauche-releve.webp",
+     "enfonce": "/telecommande/telephone-ordinateur-haut-gauche-enfonce.webp"
+    },
+    "haut-droite": {
+     "releve": "/telecommande/telephone-ordinateur-haut-droite-releve.webp",
+     "enfonce": "/telecommande/telephone-ordinateur-haut-droite-enfonce.webp"
+    },
+    "face": {
+     "releve": "/telecommande/telephone-ordinateur-face-releve.webp",
+     "enfonce": "/telecommande/telephone-ordinateur-face-enfonce.webp"
+    },
+    "nuit": {
+     "releve": "/telecommande/telephone-ordinateur-nuit-releve.webp",
+     "enfonce": "/telecommande/telephone-ordinateur-nuit-enfonce.webp"
+    },
+    "fixe": {
+     "releve": "/telecommande/telephone-ordinateur-fixe-releve.webp",
+     "enfonce": "/telecommande/telephone-ordinateur-fixe-enfonce.webp"
+    }
+   },
+   "tablette": {
+    "ambiance": {
+     "releve": "/telecommande/telephone-tablette-ambiance-releve.webp",
+     "enfonce": "/telecommande/telephone-tablette-ambiance-enfonce.webp"
+    },
+    "haut-gauche": {
+     "releve": "/telecommande/telephone-tablette-haut-gauche-releve.webp",
+     "enfonce": "/telecommande/telephone-tablette-haut-gauche-enfonce.webp"
+    },
+    "haut-droite": {
+     "releve": "/telecommande/telephone-tablette-haut-droite-releve.webp",
+     "enfonce": "/telecommande/telephone-tablette-haut-droite-enfonce.webp"
+    },
+    "face": {
+     "releve": "/telecommande/telephone-tablette-face-releve.webp",
+     "enfonce": "/telecommande/telephone-tablette-face-enfonce.webp"
+    },
+    "nuit": {
+     "releve": "/telecommande/telephone-tablette-nuit-releve.webp",
+     "enfonce": "/telecommande/telephone-tablette-nuit-enfonce.webp"
+    },
+    "fixe": {
+     "releve": "/telecommande/telephone-tablette-fixe-releve.webp",
+     "enfonce": "/telecommande/telephone-tablette-fixe-enfonce.webp"
+    }
+   }
+  }
+ }
+}

@@ -6,6 +6,7 @@ Source de toutes les cotes : geometrie.json (relevé de la maquette v12 validée
 face avant, y vers le bas). Ici : 1 unité Blender = 1 m ; X vers la droite, Y vers le haut, la face avant est le plan
 Z = 0 et regarde vers +Z.
 """
+import contextlib
 import json
 import math
 import os
@@ -723,29 +724,38 @@ def mathutils_vector(t):
     return mathutils.Vector(t)
 
 
-def essai(sortie, echantillons=64, groupes=None):
-    """Rendu court (images clés) : Cycles, débruité. `groupes` : ne garder que ces Light Groups (les autres éteints)."""
+@contextlib.contextmanager
+def lumieres_seules(groupes):
+    """Le temps d'un rendu, ne garder que ces Light Groups : les autres lumières éteintes, l'ambiance (le monde) à 0 si
+    elle n'en fait pas partie. `None` : tout reste comme avant. Tout est rétabli à la sortie."""
     sc = bpy.context.scene
-    sc.cycles.samples = echantillons
-    sc.cycles.use_denoising = True
+    fond = sc.world.node_tree.nodes['Background'].inputs['Strength']
+    force = fond.default_value
     eteints = []
     if groupes is not None:
         for ob in bpy.data.objects:
             if ob.type == 'LIGHT' and ob.lightgroup not in groupes and not ob.hide_render:
                 ob.hide_render = True
                 eteints.append(ob)
-    w = sc.world
-    force = w.node_tree.nodes['Background'].inputs['Strength'].default_value
-    if groupes is not None and 'ambiance' not in groupes:
-        w.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.0
-    sc.render.filepath = sortie
-    sc.render.image_settings.file_format = 'PNG'
+        if 'ambiance' not in groupes:
+            fond.default_value = 0.0
     try:
-        bpy.ops.render.render(write_still=True)
+        yield
     finally:
         for ob in eteints:
             ob.hide_render = False
-        w.node_tree.nodes['Background'].inputs['Strength'].default_value = force
+        fond.default_value = force
+
+
+def essai(sortie, echantillons=64, groupes=None):
+    """Rendu court (images clés) : Cycles, débruité. `groupes` : ne garder que ces Light Groups (les autres éteints)."""
+    sc = bpy.context.scene
+    sc.cycles.samples = echantillons
+    sc.cycles.use_denoising = True
+    sc.render.filepath = sortie
+    sc.render.image_settings.file_format = 'PNG'
+    with lumieres_seules(groupes):
+        bpy.ops.render.render(write_still=True)
     return sortie
 
 

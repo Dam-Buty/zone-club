@@ -48,3 +48,45 @@ image que la scène de travail (écart moyen nul).
   large, 2 mm de marge en haut, 0,6 mm sous la face (vu d'en dessous, le bout du boîtier ferait une bande noire).
 
 Le texte de l'afficheur, les voyants allumés et la diode ne sont **pas** dans les images : la page les dessine en direct.
+
+## Fabriquer les images du site
+
+```bash
+tools/telecommande/fabrique.sh          # 128 échantillons par défaut
+```
+
+1. `rendu.py` (Blender en tâche de fond, `--factory-startup`, GPU Metal) reconstruit la scène et rend **une image par
+   couche de lumière** (`ambiance`, `haut-gauche`, `haut-droite`, `face`), relevée et enfoncée, plus la paire de nuit
+   et les variantes ORDINATEUR / TABLETTE de la touche TÉLÉPHONE (son seul rectangle). Une image par couche plutôt que
+   les passes de Light Group : Cycles ne débruite pas ces passes. Vérifié le 15/12 : la somme des quatre couches
+   redonne le rendu complet de Blender (écart moyen 1,7 sur 255). Il écrit aussi `projections.json` : chaque position
+   projetée par la caméra de la scène — **la page n'en invente aucune**.
+2. `sorties.py` passe chaque rendu en WebP sRGB (la courbe de la vue « Standard »), compose `fixe-*` (les couches
+   mélangées en lumière linéaire à la pose de repos, téléphone tenu à 40°) et écrit `public/telecommande/suivi.json`.
+
+Les images sont **opaques, sur fond noir** : la page pose la télécommande sur `#000` (champ `fond` du suivi).
+
+### Le fichier de suivi (`public/telecommande/suivi.json`)
+
+Pixels de l'image (origine en haut à gauche), image de `taille` = [1080, 2153].
+
+| Champ | Contenu |
+|---|---|
+| `zoneUtile` | `{haut, bas}` : de la vitre infrarouge au bas du magnétoscope, toujours visible (§ 9.1 de la spec) |
+| `touches.<id>` | `{x, y, l, h}` : le trou de la touche (zone d'appui) ; `repeint` : le rectangle à reprendre dans l'image « enfoncée » quand la touche s'enfonce (son trou et son ombre portée, sans jamais toucher une autre touche, puisque l'image « enfoncée » les a toutes enfoncées) ; `dyEnfonce` : de combien de pixels le dessus de la touche descend à l'image |
+| `voyants.<id>`, `diode` | `{x, y, r}` : centre et rayon (voyant : sur la touche relevée ; il descend de `dyEnfonce` avec elle) |
+| `afficheur` | `{x, y, l, h}` : la vitre de l'afficheur, où la page écrit |
+| `varianteTelephone` | le rectangle que couvrent les images `telephone-*` |
+| `couches`, `poseFixe` | l'ordre des couches ; la pose de repos (`beta` 40, `gamma` 0) et ses poids |
+| `images` | `jour.<couche>.<état>`, `fixe.<état>`, `nuit.<état>`, `telephone.<variante>.<couche\|nuit\|fixe>.<état>` |
+
+### Les poids des couches (`poids()` de `sorties.py`)
+
+`beta` : 0 = téléphone à plat, 90 = redressé vers la télé ; `gamma` < 0 : penché à gauche.
+`haut-gauche` = cos²(beta) × borne(1 − c), `haut-droite` = cos²(beta) × borne(1 + c), avec c = gamma / 45 borné à ±1
+et borne() qui ramène dans [0, 1] (en penchant, la rasante du côté opposé s'éteint) ;
+`face` = sin²(beta) ; `ambiance` = 1. À plat et redressé sont les deux images clés validées par Rusmir. **La page
+(tâche 12, `lightWeights`) reprend ce modèle** : à la pose de repos, elle doit retrouver `poseFixe.poids`.
+
+Les couches sont en couleur et non en luminance seule : RETOUR, l'afficheur et l'aluminium portent leur teinte dans
+chaque couche.
