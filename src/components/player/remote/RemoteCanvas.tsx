@@ -22,6 +22,10 @@ import styles from './RetroRemote.module.css';
 // en fondu. Il reste caché tant qu'il n'a rien dessiné ; sans WebGL, faute d'images, ou à la perte du contexte, il se
 // cache et le rendu DOM dessous reprend (repli à la pose de repos). Il ne redessine que si les poids ou une touche ont
 // changé : au repos, aucune image n'est dessinée.
+//
+// Il n'existe qu'avec une vraie inclinaison (RemoteDayLight, en bas) : ~74 Mo de textures et 483 Ko de couches ne se
+// justifient que si la lumière bouge. Sur un PC sans gyroscope, avec « moins de mouvement » ou sur refus, rien n'est
+// monté ni chargé : l'image fixe du rendu DOM est la pose de repos.
 
 const [W, H] = suivi.taille;
 const FULL: RemoteRect = { x: 0, y: 0, l: W, h: H };
@@ -31,7 +35,7 @@ type KeyState = 'releve' | 'enfonce';
 type LayerUrls = Record<KeyState, string[]>;
 
 /** Les adresses des couches du jour, dans l'ordre de LIGHT_LAYERS : l'image entière et la variante de TÉLÉPHONE. */
-export function dayLayerUrls(here: HereVariant): { full: LayerUrls; phone: LayerUrls } {
+function dayLayerUrls(here: HereVariant): { full: LayerUrls; phone: LayerUrls } {
   const pick = (layers: Record<(typeof LIGHT_LAYERS)[number], Record<KeyState, string>>, state: KeyState) => LIGHT_LAYERS.map((layer) => layers[layer][state]);
   const phone = suivi.images.telephone[here];
   return {
@@ -336,24 +340,26 @@ export interface RemoteCanvasProps {
   here: HereVariant;
   /** La touche enfoncée à l'image (de l'appui au relâchement), comme pour le rendu DOM. */
   pressed: RemoteKey | null;
+  /** La pose lissée à dessiner (useTiltLight). */
+  pose: TiltPose;
+  /** Vrai à la première image dessinée ; faux à la perte du contexte et au démontage. */
+  onDrawing: (drawing: boolean) => void;
 }
 
-/** Les couches du jour mélangées selon l'inclinaison du téléphone, par-dessus le rendu DOM de la télécommande. */
-export const RemoteCanvas = memo(function RemoteCanvas({ here, pressed }: RemoteCanvasProps) {
+/** Les couches du jour mélangées à la pose donnée, par-dessus le rendu DOM de la télécommande. */
+export const RemoteCanvas = memo(function RemoteCanvas({ here, pressed, pose, onDrawing }: RemoteCanvasProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const view = useRef<DayCanvas | null>(null);
-  const [ready, setReady] = useState(false);
-  // La pose n'est suivie que quand le canevas dessine : sinon, rien à éclairer.
-  const pose = useTiltLight({ enabled: ready });
-  const latest = useRef({ pose, pressed });
+  const latest = useRef({ pose, pressed, onDrawing });
   useLayoutEffect(() => {
-    latest.current = { pose, pressed };
+    latest.current = { pose, pressed, onDrawing };
   });
 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const v = createDayCanvas(canvas, { here, ...latest.current, onReady: setReady });
+    const { pose: at, pressed: down } = latest.current;
+    const v = createDayCanvas(canvas, { here, pose: at, pressed: down, onReady: (on) => latest.current.onDrawing(on) });
     view.current = v;
     return () => {
       v.dispose();
@@ -370,4 +376,18 @@ export const RemoteCanvas = memo(function RemoteCanvas({ here, pressed }: Remote
   }, [pressed]);
 
   return <canvas ref={ref} className={styles.canvas} width={W} height={H} aria-hidden="true" />;
+});
+
+/**
+ * La lumière du jour : écoute l'inclinaison (useTiltLight) et ne monte le canevas, donc ne charge ses couches, qu'à la
+ * première mesure valable (lightSurface, arbitrage du contrôleur du 15/12). Jusque-là, et sans mesure, avec « moins de
+ * mouvement » ou sur refus, seule l'image fixe du rendu DOM est là. Le canevas dessine d'abord à la pose de repos, puis
+ * la lumière glisse vers la mesure : aucun saut. Séparé de RetroRemote pour que la pose, qui change à chaque image
+ * pendant un geste, ne fasse rendre que lui.
+ */
+export const RemoteDayLight = memo(function RemoteDayLight({ here, pressed }: { here: HereVariant; pressed: RemoteKey | null }) {
+  const [drawing, setDrawing] = useState(false);
+  const { pose, surface } = useTiltLight({ enabled: true, drawing });
+  if (!surface.mount) return null;
+  return <RemoteCanvas here={here} pressed={pressed} pose={pose} onDrawing={setDrawing} />;
 });

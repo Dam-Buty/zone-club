@@ -4,8 +4,8 @@ import path from 'node:path';
 import { readText } from '../helpers/repo.mjs';
 import {
   KEY_DOWN_MS, KEY_UP_MS, LIGHT_LAYERS, LIGHT_WEIGHT_EPSILON, REST_POSE, TILT_DEADBAND_DEG, TILT_SETTLED_DEG,
-  TILT_SMOOTH_MS, fadeLevel, fadesMoving, lightWeights, poseMoved, poseSettled, pressFades, readablePose, resumeTarget,
-  smoothPose, tiltMode, tiltPermissionAnswer, weightsMoved,
+  TILT_SMOOTH_MS, fadeLevel, fadesMoving, lightSurface, lightWeights, poseMoved, poseSettled, pressFades, readablePose,
+  resumeTarget, smoothPose, tiltMode, tiltPermissionAnswer, tiltReading, weightsMoved,
 } from '../../src/components/player/remote/remote-light.ts';
 import { REMOTE_TRAVEL_MS } from '../../src/components/player/remote/remote-logic.ts';
 
@@ -165,21 +165,61 @@ test('LUMIÈRE: le canevas ne redessine qu\'un changement de poids visible', () 
 
 // ===== Quand suivre l'inclinaison =====
 
-test('LUMIÈRE: suivre, se tenir à la pose de repos, ou rester figée', () => {
-  const base = { enabled: true, reducedMotion: false, permission: 'unasked', hidden: false };
+test('LUMIÈRE: suivre, veiller, se tenir à la pose de repos, ou rester figée', () => {
+  const base = { enabled: true, reducedMotion: false, permission: 'unasked', hidden: false, drawing: true };
   // L'écoute commence au montage : sur le Chrome du Pixel, les événements arrivent sans rien demander.
   assert.equal(tiltMode(base), 'follow');
   assert.equal(tiltMode({ ...base, permission: 'asking' }), 'follow');
   assert.equal(tiltMode({ ...base, permission: 'granted' }), 'follow');
-  // Lumière fixe à la pose de repos : canevas pas prêt, moins de mouvement demandé, autorisation refusée.
+  // Le canevas ne dessine pas (pas encore monté, en chargement, contexte perdu) : on écoute et on retient les mesures,
+  // la lumière reste à la pose de repos — celle de l'image fixe à l'écran.
+  assert.equal(tiltMode({ ...base, drawing: false }), 'watch');
+  // Lumière fixe à la pose de repos, sans écoute : lumière éteinte, moins de mouvement demandé, autorisation refusée.
   assert.equal(tiltMode({ ...base, enabled: false }), 'rest');
   assert.equal(tiltMode({ ...base, reducedMotion: true }), 'rest');
+  assert.equal(tiltMode({ ...base, reducedMotion: true, drawing: false }), 'rest');
   assert.equal(tiltMode({ ...base, permission: 'denied' }), 'rest');
   assert.equal(tiltMode({ ...base, permission: 'denied', hidden: true }), 'rest');
   // Page cachée : plus d'écoute, la lumière reste où elle est (rien ne se voit, rien ne glisse au retour).
   assert.equal(tiltMode({ ...base, hidden: true }), 'frozen');
+  assert.equal(tiltMode({ ...base, hidden: true, drawing: false }), 'frozen');
   assert.equal(tiltPermissionAnswer('granted'), 'granted');
   for (const answer of ['denied', 'default', undefined, null, 'GRANTED']) assert.equal(tiltPermissionAnswer(answer), 'denied');
+});
+
+// ===== Canevas ou image fixe (arbitrage du contrôleur, 15/12) =====
+
+test('LUMIÈRE: une mesure valable a beta et gamma finis, dans les bornes de deviceorientation', () => {
+  assert.deepEqual(tiltReading({ beta: 5, gamma: -12.5 }), { beta: 5, gamma: -12.5 });
+  assert.deepEqual(tiltReading({ beta: -180, gamma: 90 }), { beta: -180, gamma: 90 });
+  // Le PC sans capteur envoie un événement aux angles nuls ; un seul angle illisible suffit à écarter la mesure.
+  for (const [beta, gamma] of [[null, null], [NaN, 0], [0, NaN], [Infinity, 0], [0, -Infinity], [null, 10], [40, undefined], ['5', 0], [181, 0], [0, -91]]) {
+    assert.equal(tiltReading({ beta, gamma }), null, `(${String(beta)}, ${String(gamma)})`);
+  }
+  assert.equal(tiltReading(null), null);
+  assert.equal(tiltReading(undefined), null);
+});
+
+test('LUMIÈRE: le canevas et ses couches ne viennent qu\'avec une vraie inclinaison ; sinon, l\'image fixe seule', () => {
+  const base = { enabled: true, reducedMotion: false, permission: 'unasked', measured: false, drawing: false };
+  const fixe = { mount: false, shows: 'fixe' };
+  // Aucune mesure (PC sans gyroscope) : l'image fixe, qui EST la pose de repos ; ni canevas ni couches.
+  assert.deepEqual(lightSurface(base), fixe);
+  // Une mesure NaN ou nulle ne compte pas : toujours l'image fixe.
+  for (const reading of [{ beta: NaN, gamma: 0 }, { beta: null, gamma: null }]) {
+    assert.deepEqual(lightSurface({ ...base, measured: tiltReading(reading) !== null }), fixe);
+  }
+  // « Moins de mouvement », refus de l'autorisation, lumière éteinte : l'image fixe, même avec des mesures.
+  assert.deepEqual(lightSurface({ ...base, measured: true, reducedMotion: true }), fixe);
+  assert.deepEqual(lightSurface({ ...base, measured: true, drawing: true, reducedMotion: true }), fixe);
+  assert.deepEqual(lightSurface({ ...base, measured: true, permission: 'denied' }), fixe);
+  assert.deepEqual(lightSurface({ ...base, measured: true, enabled: false }), fixe);
+  // Première mesure valable : le canevas se monte ; l'image fixe reste à l'écran jusqu'à son premier dessin.
+  assert.deepEqual(lightSurface({ ...base, measured: tiltReading({ beta: 5, gamma: 0 }) !== null }), { mount: true, shows: 'fixe' });
+  assert.deepEqual(lightSurface({ ...base, measured: true, drawing: true }), { mount: true, shows: 'canvas' });
+  // Contexte perdu : il ne dessine plus, l'image fixe reprend ; le canevas reste monté, caché, pour un contexte rendu
+  // (une perte définitive reste donc sur l'image fixe).
+  assert.deepEqual(lightSurface({ ...base, measured: true, drawing: false }), { mount: true, shows: 'fixe' });
 });
 
 // ===== La touche enfoncée dans le canevas =====
@@ -252,17 +292,33 @@ test('LUMIÈRE: le crochet écoute l\'inclinaison et la relâche, demande l\'aut
   assert.ok(src.includes('requestPermission'), 'DeviceOrientationEvent.requestPermission quand elle existe');
   assert.ok(src.includes("'(prefers-reduced-motion: reduce)'"), 'moins de mouvement');
   assert.ok(src.includes("'visibilitychange'"), 'page cachée');
-  for (const fn of ['tiltMode(', 'smoothPose(', 'readablePose(', 'poseMoved(', 'poseSettled(', 'resumeTarget(']) assert.ok(src.includes(fn), `${fn} de la logique pure`);
+  for (const fn of ['tiltMode(', 'tiltReading(', 'lightSurface(', 'smoothPose(', 'poseMoved(', 'poseSettled(', 'resumeTarget(']) assert.ok(src.includes(fn), `${fn} de la logique pure`);
   assert.ok(src.includes('cancelAnimationFrame('), 'le lissage s\'arrête avec l\'écoute');
+});
+
+test('LUMIÈRE: le canevas n\'est monté que si la décision le dit, et rien ne précharge les couches du jour', () => {
+  const src = read(CANVAS);
+  const at = src.indexOf('export const RemoteDayLight');
+  assert.ok(at > 0, 'RemoteDayLight porte le crochet et décide');
+  const light = src.slice(at);
+  assert.ok(/surface\.mount\s*\?\s*<RemoteCanvas\b/.test(light) || /if \(!surface\.mount\) return null;/.test(light), 'canevas monté selon lightSurface');
+  // Le canevas ne suit pas l'inclinaison lui-même : il reçoit la pose, et dit quand il dessine.
+  const canvas = src.slice(src.indexOf('export const RemoteCanvas'), at);
+  assert.ok(!canvas.includes('useTiltLight('), 'RemoteCanvas reçoit la pose');
+  // Aucune couche du jour demandée d'avance : 483 Ko et ~74 Mo de GPU ne se justifient que si la lumière bouge.
+  const remote = read(COMPONENT);
+  const preload = remote.slice(remote.indexOf('export function preloadRetroRemote('), remote.indexOf('export function useRetroRemotePreload('));
+  assert.ok(!/dayLayerUrls|images\.jour|jour-/.test(preload), 'le préchargement ne demande pas les couches du jour');
+  assert.ok(!remote.includes('dayLayerUrls'), 'RetroRemote ne connaît pas les couches du jour');
 });
 
 test('LUMIÈRE: la télécommande pose le canevas sur son rendu DOM et demande l\'inclinaison au premier appui', () => {
   const src = read(COMPONENT);
-  assert.ok(/<RemoteCanvas\b[^>]*pressed=\{keys\.pressed\}/.test(src), 'le canevas peint la touche enfoncée');
-  // Le rendu DOM reste : repli sans WebGL, à la perte du contexte, et la nuit.
+  assert.ok(/<RemoteDayLight\b[^>]*pressed=\{keys\.pressed\}/.test(src), 'le canevas peint la touche enfoncée');
+  // Le rendu DOM reste : sans mesure, sans WebGL, à la perte du contexte, et la nuit.
   assert.ok(src.includes('images.fixe.releve') && src.includes('images.fixe.enfonce'), 'l\'image fixe reste dessous');
-  assert.ok(src.indexOf('styles.press') < src.indexOf('<RemoteCanvas'), 'le canevas couvre la photo et les touches DOM');
-  assert.ok(src.indexOf('<RemoteCanvas') < src.indexOf('styles.lamp'), 'voyants, diode, afficheur et zones d\'appui restent au-dessus');
+  assert.ok(src.indexOf('styles.press') < src.indexOf('<RemoteDayLight'), 'le canevas couvre la photo et les touches DOM');
+  assert.ok(src.indexOf('<RemoteDayLight') < src.indexOf('styles.lamp'), 'voyants, diode, afficheur et zones d\'appui restent au-dessus');
   assert.ok(src.includes('askTiltPermission()'), 'l\'appui est le geste qui demande l\'autorisation');
   const css = read(CSS);
   assert.ok(/\.canvas\s*\{[^}]*pointer-events:\s*none/.test(css), 'le canevas laisse passer le doigt');

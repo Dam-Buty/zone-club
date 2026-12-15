@@ -11,7 +11,7 @@ import {
   lampsOn, lcdLines, lcdMessage, lcdScroll,
 } from './remote-logic';
 import type { HereVariant, RemoteKey, RemoteRect } from './remote-logic';
-import { RemoteCanvas, dayLayerUrls } from './RemoteCanvas';
+import { RemoteDayLight } from './RemoteCanvas';
 import { useRemoteKeys } from './useRemoteKeys';
 import type { RemoteKeyHandlers } from './useRemoteKeys';
 import { askTiltPermission } from './useTiltLight';
@@ -19,9 +19,10 @@ import styles from './RetroRemote.module.css';
 
 // La télécommande du Cast, photographiée (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 4 à 9.1).
 // Dessous, le rendu DOM en lumière fixe : l'image « fixe » relevée rendue dans Blender (tools/telecommande/), la
-// variante de TÉLÉPHONE, et la même touche reprise dans l'image « enfoncée » quand elle s'enfonce. Par-dessus, le
-// canevas du jour (RemoteCanvas.tsx, § 8 bis) mélange les couches de lumière selon l'inclinaison du téléphone et peint
-// lui-même la touche enfoncée ; sans WebGL ou à la perte du contexte, il se cache et le rendu DOM reprend. Au-dessus de
+// variante de TÉLÉPHONE, et la même touche reprise dans l'image « enfoncée » quand elle s'enfonce. Par-dessus, dès la
+// première vraie mesure d'inclinaison, le canevas du jour (RemoteCanvas.tsx, § 8 bis) mélange les couches de lumière
+// selon l'inclinaison du téléphone et peint lui-même la touche enfoncée ; sans mesure (PC), avec « moins de
+// mouvement », sur refus, sans WebGL ou à la perte du contexte, le rendu DOM reste seul ou reprend. Au-dessus de
 // tout, dessinés par la page : l'afficheur, les voyants, la diode, et une zone d'appui invisible sur chaque touche. La
 // nuit vient ensuite (tâche 13).
 //
@@ -210,7 +211,7 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
           ))}
 
           {/* La lumière du jour selon l'inclinaison, et la touche enfoncée dans cette lumière : couvre ce qui précède. */}
-          <RemoteCanvas here={here} pressed={keys.pressed} />
+          <RemoteDayLight here={here} pressed={keys.pressed} />
 
           {/* Le voyant descend avec sa touche (`dyEnfonce`), dans le même temps qu'elle. */}
           {REMOTE_LAMPS.map((lamp) => (
@@ -282,9 +283,9 @@ const preloaded: HTMLImageElement[] = [];
 
 /**
  * Charge et décode d'avance l'image fixe (relevée, enfoncée), la variante de TÉLÉPHONE de cet appareil et la police de
- * l'afficheur : la télécommande apparaît d'un coup, texte compris, quand la télé prend le film. Les couches du jour
- * sont seulement demandées (cache HTTP) : le canevas les décode à son montage, et l'image fixe tient la place d'ici là.
- * Idempotent.
+ * l'afficheur : la télécommande apparaît d'un coup, texte compris, quand la télé prend le film. Les couches du jour ne
+ * sont jamais demandées d'avance : le canevas ne les charge qu'à la première vraie mesure d'inclinaison (RemoteDayLight),
+ * et l'image fixe tient la place d'ici là. Idempotent.
  */
 export function preloadRetroRemote(): void {
   if (typeof window === 'undefined' || preloaded.length > 0) return;
@@ -296,8 +297,7 @@ export function preloadRetroRemote(): void {
   } catch {
     // Navigateur sans FontFaceSet : la police se chargera à l'affichage.
   }
-  const here = hereVariant(readHereLabel());
-  const variant = suivi.images.telephone[here].fixe;
+  const variant = suivi.images.telephone[hereVariant(readHereLabel())].fixe;
   for (const src of [suivi.images.fixe.releve, suivi.images.fixe.enfonce, variant.releve, variant.enfonce]) {
     const img = new Image();
     img.decoding = 'async';
@@ -306,12 +306,6 @@ export function preloadRetroRemote(): void {
       // Une image qui ne se décode pas d'avance se chargera au montage : rien n'est perdu.
     });
     preloaded.push(img);
-  }
-  const layers = dayLayerUrls(here);
-  for (const src of [...layers.full.releve, ...layers.full.enfonce, ...layers.phone.releve, ...layers.phone.enfonce]) {
-    void fetch(src).then((r) => r.blob()).catch(() => {
-      // Une couche qui n'arrive pas d'avance sera demandée par le canevas ; sans elle, l'image fixe reste.
-    });
   }
 }
 

@@ -143,18 +143,60 @@ export function tiltPermissionAnswer(answer: unknown): TiltPermission {
 }
 
 /**
+ * Une mesure d'inclinaison valable : beta et gamma tous deux des nombres finis, dans les bornes de `deviceorientation`.
+ * Sinon null — l'événement aux angles nuls d'un appareil sans capteur (Chrome du Mac en envoie un), un angle NaN ou
+ * infini. Seule une mesure valable fait venir le canevas (lightSurface).
+ */
+export function tiltReading(e: { beta?: unknown; gamma?: unknown } | null | undefined): TiltPose | null {
+  const beta = e?.beta;
+  const gamma = e?.gamma;
+  if (typeof beta !== 'number' || typeof gamma !== 'number') return null;
+  if (!Number.isFinite(beta) || !Number.isFinite(gamma) || Math.abs(beta) > BETA_LIMIT || Math.abs(gamma) > GAMMA_LIMIT) return null;
+  return { beta, gamma };
+}
+
+/**
  * `follow` : la lumière suit l'inclinaison (l'écoute commence au montage, sans attendre l'autorisation : les événements
  * arrivent sans elle sur le Chrome du Pixel ; un navigateur qui l'exige n'en envoie simplement pas avant) ;
- * `rest` : lumière fixe à la pose de repos — canevas pas prêt, « moins de mouvement » demandé, autorisation refusée ;
+ * `watch` : le canevas ne dessine pas (pas encore monté, en chargement, contexte perdu) — on écoute et on retient les
+ * mesures, la lumière reste à la pose de repos, celle de l'image fixe à l'écran ; dès que le canevas dessine, elle
+ * glisse vers la dernière mesure (resumeTarget) ;
+ * `rest` : lumière fixe à la pose de repos, sans écoute — lumière éteinte, « moins de mouvement », autorisation refusée ;
  * `frozen` : page cachée, plus d'écoute et la lumière reste où elle était (rien ne se voit ; la ramener à la pose de
- * repos la ferait glisser à chaque retour sur la page).
+ * repos la ferait glisser à chaque retour sur la page — arbitrage du contrôleur, 15/12).
  */
-export type TiltMode = 'follow' | 'rest' | 'frozen';
+export type TiltMode = 'follow' | 'watch' | 'rest' | 'frozen';
 
-export function tiltMode(i: { enabled: boolean; reducedMotion: boolean; permission: TiltPermission; hidden: boolean }): TiltMode {
+export function tiltMode(i: { enabled: boolean; reducedMotion: boolean; permission: TiltPermission; hidden: boolean; drawing: boolean }): TiltMode {
   if (!i.enabled || i.reducedMotion || i.permission === 'denied') return 'rest';
   if (i.hidden) return 'frozen';
-  return 'follow';
+  return i.drawing ? 'follow' : 'watch';
+}
+
+/**
+ * Le canevas ou l'image fixe (arbitrage du contrôleur, 15/12) : ~74 Mo de textures sur le GPU et 483 Ko de couches ne se
+ * justifient que si la lumière bouge. `mount` : le canevas est monté (il charge alors ses couches) ; `shows` : ce qui est
+ * à l'écran.
+ * - Sans mesure valable (PC sans gyroscope), avec « moins de mouvement », sur refus de l'autorisation, lumière éteinte :
+ *   l'image fixe seule, qui EST la pose de repos ; ni canevas ni couches.
+ * - Dès la première mesure valable : le canevas se monte ; l'image fixe reste à l'écran jusqu'à son premier dessin (fait
+ *   à la pose de repos : aucun saut), puis la lumière glisse vers la mesure.
+ * - Contexte perdu : le canevas ne dessine plus et l'image fixe reprend ; il reste monté, caché, pour revenir si le
+ *   navigateur rend le contexte — une perte définitive reste sur l'image fixe.
+ */
+export type LightSurface = { mount: boolean; shows: 'fixe' | 'canvas' };
+
+export function lightSurface(i: {
+  enabled: boolean;
+  reducedMotion: boolean;
+  permission: TiltPermission;
+  /** Une mesure valable (tiltReading) est-elle déjà arrivée ? */
+  measured: boolean;
+  /** Le canevas a-t-il dessiné, avec un contexte vivant ? */
+  drawing: boolean;
+}): LightSurface {
+  if (!i.enabled || i.reducedMotion || i.permission === 'denied' || !i.measured) return { mount: false, shows: 'fixe' };
+  return { mount: true, shows: i.drawing ? 'canvas' : 'fixe' };
 }
 
 // ===== La touche enfoncée, dans le canevas =====
