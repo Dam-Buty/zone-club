@@ -5,7 +5,7 @@ import { readText } from '../helpers/repo.mjs';
 
 // Mesuré sur le Pixel 9a (15/12) : sous la télécommande, la boucle de VHSEffects (grain relu pixel par pixel sur un
 // canevas 1920x1080) prenait 68 % du CPU et tenait la page à 9-10 images/s. Gardes statiques sur le montage et la boucle ;
-// la décision « le lecteur est couvert » est testée dans remote-logic.test.mjs.
+// la décision « le lecteur est couvert » est testée dans remote-logic.test.mjs, celle du grain dans vhs-effects-logic.test.mjs.
 
 const read = (rel) => readText(path.join(process.cwd(), rel));
 
@@ -22,4 +22,16 @@ test('VHSEffects: la boucle s\'arrête page cachée et reprend au retour', () =>
   assert.ok(src.includes("removeEventListener('visibilitychange'"), 'et la retire au démontage');
   assert.ok(src.includes("document.visibilityState === 'hidden'"), 'cache : plus de requestAnimationFrame');
   assert.ok(src.includes('cancelAnimationFrame'), 'la boucle en cours est annulée');
+});
+
+test('VHSEffects: le grain n\'est plus calculé par pixel à chaque image', () => {
+  const src = read('src/components/player/VHSEffects.tsx');
+  assert.ok(!src.includes('getImageData'), 'aucune lecture de pixels');
+  assert.ok(src.includes('function makeGrainTile'), 'la tuile de bruit est fabriquée une fois, hors de la boucle');
+  const render = src.slice(src.indexOf('const render'));
+  assert.ok(!render.includes('getImageData') && !render.includes('putImageData'), 'la boucle de rendu ne lit ni n\'écrit de pixels');
+  const css = read('src/components/player/VHSEffects.module.css');
+  assert.ok(css.includes('repeating-linear-gradient'), 'lignes de balayage en CSS');
+  assert.ok(css.includes('steps('), 'grain animé par le compositeur');
+  assert.ok(css.includes('prefers-reduced-motion'), 'grain fixe si le visiteur le demande');
 });
