@@ -554,6 +554,9 @@ function onSessionEnded(state: CastState): Step {
         const resume = { filmId: state.filmId, position: knownPosition(state), play: false };
         return { state: toIdle(state, { connected: false, stopping: false, resume }), effects: ifTracked(state, { type: 'REMEMBER_FILM', filmId: null }) };
       }
+      // Près de la fin (95 %, même règle que l'IDLE sans raison et la séance média disparue), le récepteur qui ferme la
+      // séance sans dire FINISHED est une fin de film (vraie télé, 15/12 : « liaison perdue » sur le générique) : finish.
+      if (nearEnd(state)) return finish({ ...state, connected: false }, state.filmId);
       // La TV n'a pas dit d'arrêt (elle l'aurait fait par un IDLE, voir onTvIdle) : c'est la liaison qui manque.
       // Wi-Fi coupé, recette du 25/11 : la TV jouait encore une minute — « s'est arrêtée » aurait été faux.
       return interrupted({ ...state, connected: false }, state.filmId, 'link_lost', knownPosition(state));

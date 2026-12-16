@@ -1449,3 +1449,34 @@ test('CAST MACHINE SCAN: l\'échec du dernier saut redemande la télé', () => {
   const r = step(hidden.state, { type: 'SCAN_STEP_FAILED', id: state.scan.id });
   assert.deepEqual(r.effects, [{ type: 'REQUEST_STATUS' }]); assert.equal(r.state.scan, null);
 });
+
+// Banc du 16/12 : le récepteur ferme la séance sans IDLE FINISHED, le film étant à 97 % (fin d'essai sur la vraie télé, 15/12).
+test('CAST MACHINE: séance fermée près de la fin (95 %) = fin de film, pas liaison perdue', () => {
+  for (const phase of ['remote', 'lost']) {
+    const near = phase === 'remote' ? run([...toRemote, playing({ position: 582, duration: 600 })]).state : run([...toRemote, playing({ position: 582, duration: 600 }), { type: 'STATUS_FAILED' }]).state;
+    assert.equal(near.phase, phase);
+    const { state, effects } = step(near, { type: 'SESSION_ENDED' });
+    assert.equal(state.phase, 'ended', phase);
+    assert.equal(state.notice, null, `${phase} : aucun avis link_lost`);
+    assert.equal(state.connected, false, phase);
+    assert.equal(state.resume, null, phase);
+    assert.deepEqual(effects, [{ type: 'SERVER_CLOSE', filmId: 7, position: null, finished: true }], phase);
+    // Le même chemin que la fin signalée par la télé (finish).
+    const viaTv = step(near, tvIdle('FINISHED'));
+    assert.equal(viaTv.state.phase, state.phase);
+    assert.deepEqual(viaTv.effects, effects);
+  }
+});
+test('CAST MACHINE: séance fermée sous les 95 % ou à l\'arrêt : inchangé', () => {
+  const half = run([...toRemote, playing({ position: 300, duration: 600 })]).state;
+  const lost = step(half, { type: 'SESSION_ENDED' });
+  assert.equal(lost.state.phase, 'idle'); assert.equal(lost.state.notice.code, 'link_lost');
+  const justUnder = run([...toRemote, playing({ position: 569, duration: 600 })]).state;
+  assert.equal(step(justUnder, { type: 'SESSION_ENDED' }).state.notice.code, 'link_lost', '569/600 < 95 %');
+  // À l'arrêt, même près de la fin : sortie calme, reprise en pause, pas de fin.
+  const halted = { ...run([...toRemote, playing({ position: 590, duration: 600 })]).state, halted: true };
+  const calm = step(halted, { type: 'SESSION_ENDED' });
+  assert.equal(calm.state.phase, 'idle'); assert.equal(calm.state.notice, null);
+  assert.deepEqual(calm.state.resume, { filmId: 7, position: 590, play: false });
+  assert.deepEqual(ofType(calm.effects, 'SERVER_CLOSE'), []);
+});

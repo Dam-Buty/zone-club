@@ -1010,3 +1010,20 @@ test('CAST SERVICE 13b: la télé ferme la séance pendant l\'arrêt → repos, 
   assert.equal(ports.rememberedId, null);
   assert.deepEqual(fake.calls.endCurrentSession, []);
 });
+
+// Banc du 16/12 : le récepteur ferme la séance sans IDLE FINISHED, le film à 97 % (vraie télé, 15/12) : fin de film.
+test('CAST SERVICE: la télé ferme la séance à 97 % du film → fin, séance serveur close « vue », sans « liaison perdue »', async (t) => {
+  const { fake, tv, ports, state } = await remoteOn(t, 7, { currentTime: 582 });
+  assert.equal(state().position, 582, 'préalable : la machine connaît la position');
+  fake.context.emitSession('SESSION_ENDED', tv);
+  await flush();
+  const s = state();
+  assert.equal(s.phase, 'ended'); assert.equal(s.notice, null); assert.equal(s.resume, null);
+  assert.deepEqual(named(ports, 'serverClose'), [[7, null, true]], 'close « vue »');
+});
+test('CAST SERVICE: la télé ferme la séance à 50 % du film → « liaison perdue » inchangé', async (t) => {
+  const { fake, tv, state } = await remoteOn(t, 7, { currentTime: 300 });
+  fake.context.emitSession('SESSION_ENDED', tv);
+  await flush();
+  assert.equal(state().phase, 'idle'); assert.equal(state().notice?.code, 'link_lost');
+});
