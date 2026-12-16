@@ -89,3 +89,12 @@ export function followView(eye: EyeDirection | null, alpha: number | null, beta:
 export function viewingAngleRuns(o: { playerOpen: boolean; hidden: boolean; reducedMotion: boolean; hasSensor: boolean }): boolean {
   return o.hasSensor && !o.reducedMotion && !o.playerOpen && !o.hidden;
 }
+
+/**
+ * L'œil de départ à chaque (re)prise de l'effet : aucun. La première mesure devient la vue « de face » (écart nul), puis
+ * l'œil la suit. Repartir de l'œil d'avant la pause (lecteur ouvert, téléphone tenu autrement) donnerait avec dt = 0 un
+ * grand écart : délavage, assombrissement et reflet sauteraient, puis se relâcheraient sur `tauMs`.
+ */
+export function eyeOnResume(): EyeDirection | null {
+  return null;
+}

@@ -56,7 +56,7 @@ import {
   type DetailTab,
   type KioskTab,
 } from './kiosk-logic';
-import { followView, viewingAngle, viewingAngleRuns, type EyeDirection } from './viewing-angle';
+import { followView, viewingAngle, viewingAngleRuns, eyeOnResume, type EyeDirection } from './viewing-angle';
 import states from './KioskStates.module.css';
 import { useFilmTap, useLiftHold, useRentalEnd, useWaitingBonus } from './kiosk-hooks';
 import { myReservationFrom } from './kiosk-reservation-logic';
@@ -199,17 +199,17 @@ function usePhoneLayoutVars(screen: RefObject<HTMLDivElement | null>, castBar: b
  * reflet glisse sur la vitre. Écrit en variables CSS sur l'écran de la borne, à chaque image, sans
  * passer par React. Rien sur un appareil sans capteur (PC), ni sur iPhone, qui exigerait une
  * autorisation, ni pour qui a demandé moins de mouvement, ni tant que le lecteur ou la borne cachée
- * couvre l'écran (viewingAngleRuns : écouteur retiré, aucune image demandée). L'œil survit à la pause
- * (ref) : à la reprise l'effet repart de la vue courante, sans saut vers le neutre.
+ * couvre l'écran (viewingAngleRuns : écouteur retiré, aucune image demandée). À chaque reprise l'effet repart
+ * de la vue courante (eyeOnResume : première mesure = écart nul), sans saut.
  */
 function useViewingAngle(screen: RefObject<HTMLDivElement | null>, covered: { playerOpen: boolean; hidden: boolean }) {
-  const eyeRef = useRef<EyeDirection | null>(null);
   const { playerOpen, hidden } = covered;
   useEffect(() => {
     const el = screen.current;
     const hasSensor = typeof window.DeviceOrientationEvent !== 'undefined';
     const reducedMotion = hasSensor && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!el || !viewingAngleRuns({ playerOpen, hidden, reducedMotion, hasSensor })) return;
+    let eye: EyeDirection | null = eyeOnResume();
     let last = 0;
     let frame = 0;
     let sample: { alpha: number | null; beta: number; gamma: number } | null = null;
@@ -219,8 +219,8 @@ function useViewingAngle(screen: RefObject<HTMLDivElement | null>, covered: { pl
       const now = performance.now();
       const dt = last ? now - last : 0;
       last = now;
-      const view = followView(eyeRef.current, sample.alpha, sample.beta, sample.gamma, dt);
-      eyeRef.current = view.eye;
+      const view = followView(eye, sample.alpha, sample.beta, sample.gamma, dt);
+      eye = view.eye;
       const a = viewingAngle(view.dBeta, view.dGamma);
       el.style.setProperty('--k-view-wash', a.washOut.toFixed(3));
       el.style.setProperty('--k-view-dark', a.darken.toFixed(3));
