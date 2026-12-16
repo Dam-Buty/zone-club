@@ -371,6 +371,90 @@ Spec § 8 bis (« Relief la nuit aussi »). Le suivi porte désormais `images.nu
   au repos ; captures. Puis Pixel (contrôleur).
 - [ ] **Step 4: Commit** `feat(telecommande): le relief la nuit aussi, éclairé par la télé`
 
+### Task 13e: L'écran en grand, et la fin du film sur la télécommande (décision de Rusmir du 16/12)
+
+**Files:**
+- Create (si `remote-logic.ts` dépasserait 1 000 lignes) : `src/components/player/remote/remote-screens.ts` (logique pure), un crochet `useRemoteEnd.ts`
+- Modify: `remote-logic.ts` (`showsRemote`, `castCoversPlayer`, `askSizes`), `RetroRemote.tsx`, `RetroRemote.module.css`, `useRemoteKeys.ts`, `CastPanels.tsx`, `VHSPlayer.tsx` (sans grossir), `src/utils/cast-on-open.ts` (`rewindPromptFor`)
+- Test: `tests/domain/remote-logic.test.mjs` (ou un `remote-screens.test.mjs`), `tests/domain/retro-remote.test.mjs`, le test de `rewindPromptFor`
+
+Spec § 8 ter (première moitié et dernier paragraphe), maquette `docs/superpowers/specs/2026-12-15-telecommande-retro/maquette-fin-du-film.webp`.
+
+- **L'écran en grand** : une forme d'afficheur à 2 ou 3 lignes centrées qui efface les trois lignes, comme la question
+  du § 7. Généraliser `askSizes` en `bigLcdSizes(lines: readonly { text: string; maxCqh: number }[], glass: { l: number; h: number }): number[]`
+  — chaque ligne à la plus grande taille qui tient dans la largeur utile (même calcul que `askSizes`), puis toutes
+  réduites dans la même proportion si leur somme dépasse **80 cqh** ; la question du § 7 passe par elle sans changer
+  ses tailles (ses tests restent verts). Plafonds de la maquette : 1ʳᵉ ligne 34, 2ᵉ 26 (24 quand elle nomme la touche),
+  3ᵉ 24 ; la ligne qui nomme la touche porte `blink` (même animation que `.lcdBlink`, coupée par « moins de mouvement »).
+- **Une seule décision de ce que montre la télécommande** : `remoteScreenFor(i: { view: CastView; swapping: boolean }): 'film' | 'ended' | null`
+  remplace `showsRemote` et `castCoversPlayer` partout (CastPanels, `remoteActive` de VHSPlayer, VHSEffects) ; `ended`
+  ne rend plus `null` : la télécommande reste à l'écran. (La tâche 13f ajoute `waiting`, `lost`, `failed`.)
+- **La fin** : état pur `EndRewind = { kind: 'idle' } | { kind: 'running'; at: number } | { kind: 'done' } | { kind: 'failed' }`,
+  `endReduce(s: EndRewind, e: { type: 'press'; key: RemoteKey; at: number } | { type: 'tick'; at: number } | { type: 'claimed'; ok: boolean }, rewindClaimed: boolean): { state: EndRewind; act: 'claim' | 'leave' | 'ask-leave' | 'flash' | null }`
+  et `endLcd(s: EndRewind, i: { rewindClaimed: boolean; duration: number; now: number; deviceName: string | null; title: string })`
+  (les lignes du tableau du § 8 ter, textes exacts, passés par `lcdText`). Règles : REW en `idle` (non réclamé) ou
+  `failed` → `running` ; à `at + REWIND_MS` (la constante de la borne, `kiosk-account-logic.ts`, importée, pas
+  recopiée) → `claim` une seule fois, même si l'heure est vue en retard (page revenue au premier plan) ; STOP en
+  `running` → `idle` sans crédit ; RETOUR → `leave` au premier appui, sauf en `running` → la question « SORTIR SANS LE
+  CRÉDIT ? » / « RÉAPPUYER SUR RETOUR » (même cycle que `lcdReduce`, 3 000 ms) ; LIGHT agit comme toujours ; toute autre
+  touche → `flash` (la ligne `blink` et la diode clignotent deux fois, `REMOTE_BLINK_MS`). Le compteur du rembobinage va
+  de `duration` à 0:00:00 en `REWIND_MS`.
+- Le crochet réclame par `api.rentals.claimRewind(filmId)` puis `fetchMe()` (comme `useKioskRewind`), joue
+  `REWIND_SOUNDS.rewind` s'il n'est pas null, s'arrête sans crédit si le lecteur se ferme. `rewindClaimed` vient de la
+  location du magasin. `leave` = le lecteur se ferme et `castDismiss()` (l'actuel `ejectAfterPrompt`).
+- **VHSPlayer** : la fin vue par la télé ne passe plus par « BE KIND REWIND » (`rewindPromptFor` rend `wait` quand
+  `tv === 'ended'` ; les branches `eject` / `close` disparaissent avec leurs tests, remplacés). **TÉLÉPHONE** : quand
+  le Cast rend ce film au téléphone (`castResume` consommé), la proposition de l'ouverture est tenue pour faite —
+  jamais « BE KIND REWIND » sur un retour de la télé. `VHSPlayer.tsx` ne grossit pas (lignes retirées du chemin
+  `ended` en compensation).
+
+- [ ] **Step 1: Tests (rouges)** : `bigLcdSizes` (une ligne de 28 caractères tient dans la largeur ; trois lignes
+  dont la somme dépasse 80 cqh sont réduites ; la question « SORTIR ? » garde ses tailles d'avant) ; `remoteScreenFor`
+  (`ended` → `'ended'`, `local` et `other-on-tv` → null, `loading` avec changement de version → `'film'`) ; `endReduce` :
+  REW → `running` ; double REW → un seul `running` ; à l'échéance → un seul `claim`, aussi vu à `at + 5 min` ; STOP en
+  `running` → `idle`, aucun `claim` ; RETOUR en `idle`, `done`, réclamé → `leave` au premier appui ; RETOUR en
+  `running` → question, puis RETOUR → `leave`, autre touche → la question tombe ; `claimed: false` → `failed`, REW
+  relance ; VF/PLAY/VOL en fin → `flash` ; `endLcd` : les cinq états, textes exacts avec espaces insécables ;
+  `rewindPromptFor` : `tv: 'ended'` → `wait` ; retour de la télé → jamais `offer`.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase` (9 échecs préexistants, aucun nouveau).
+- [ ] **Step 3: Banc du Mac** (contrôleur, provisoire) : `.superpowers/sdd/2026-12-15-telecommande-retro/banc-mac/`,
+  le faux récepteur finit le film (IDLE FINISHED, puis séance fermée près de la fin) → écran 1 ; REW → compteur ; crédit
+  à la minute (compte du serveur relu) ; STOP pendant → retour à l'écran 1 ; RETOUR → borne, plus de puce ; film déjà
+  rembobiné → écran 5 ; TÉLÉPHONE sur un film vu à 100 % → la lecture reprend, pas de « BE KIND REWIND ». Captures au
+  cadrage de la maquette.
+- [ ] **Step 4: Commit** `feat(telecommande): la fin du film sur l'afficheur, REW rembobine pour le crédit`
+
+### Task 13f: L'attente, la liaison perdue et les échecs du Cast sur la télécommande (décision de Rusmir du 16/12)
+
+**Files:**
+- Modify: `remote-screens.ts` (ou `remote-logic.ts`), `RetroRemote.tsx`, `useRemoteKeys.ts`, `CastPanels.tsx` (retrait de `WaitingPanel` et `LostPanel`, et de leurs styles devenus inutiles dans `CastPanels.module.css`), `VHSPlayer.tsx` (sans grossir : `CastPanels` reçoit `onSendToTv` = `sendToTv` et `onWatchHere` = `handleWatchHere`)
+- Test: les mêmes fichiers que 13e, `tests/domain/cast-labels.test.mjs` si des libellés y bougent
+
+Spec § 8 ter (seconde moitié), maquette `maquette-ecrans-du-cast.webp`. Consumes : `bigLcdSizes`, `remoteScreenFor`,
+le `flash` de la tâche 13e.
+
+- `remoteScreenFor` reçoit aussi `notice: CastState['notice']` et `filmId`, et rend en plus `'waiting'` (vues
+  `choosing`, `connecting`, `loading` sans changement de version), `'lost'` (vue `lost`) et `'failed'` (vue `local`
+  avec un avis de CE film parmi `connect_failed`, `load_failed`, `tv_error`, `link_lost`, `stopped_elsewhere`). Les
+  autres avis (`rental_over`, `logged_out`, `no_source`, `unavailable`) restent des lignes du lecteur (`CastNoticeLine`).
+- `screenLcd(...)` : les lignes exactes du tableau du § 8 ter (nom de la télé par `castDeviceLabel`, en majuscules ;
+  « APPEL DE {TÉLÉ}… » pendant `CAST_STATUS_TIMEOUT_MS` après PLAY en `lost`).
+- `screenKeyAction(screen, key)` : attente → STOP et TÉLÉPHONE = `castCancel`, RETOUR = sortie (la télé continue) ;
+  `lost` → PLAY = `castRetry` (un seul pendant l'appel), TÉLÉPHONE = `castToPhone`, RETOUR = sortie ; `failed` → PLAY =
+  `onSendToTv`, TÉLÉPHONE = `castDismiss` puis `onWatchHere`, RETOUR = `castDismiss` puis sortie ; **TÉLÉPHONE et RETOUR
+  au premier appui sur ces écrans** ; LIGHT comme toujours ; toute autre touche → `flash`.
+- Un échec de ce film ne se remontre pas à la prochaine ouverture : l'avis est oublié quand le lecteur se ferme.
+- `useLockScreenControls` ne s'arme que sur l'écran `film` (comme aujourd'hui).
+
+- [ ] **Step 1: Tests (rouges)** : `remoteScreenFor` pour chaque vue et chaque avis (dont un avis d'un AUTRE film → pas
+  `failed`, et `rental_over` → null) ; `screenLcd` : textes exacts des huit cas, nom de télé inconnu → « LA TÉLÉ » ;
+  `screenKeyAction` : la table ci-dessus, double PLAY en `lost` → un seul `castRetry` ; une garde que `WaitingPanel` et
+  `LostPanel` ont disparu de `CastPanels.tsx`.
+- [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase`.
+- [ ] **Step 3: Banc du Mac** (contrôleur, provisoire) : choix, connexion, lancement, liaison perdue (faux récepteur
+  muet) puis PLAY, échec du lancement puis PLAY / TÉLÉPHONE / RETOUR, arrêt venu de la télé ; captures.
+- [ ] **Step 4: Commit** `feat(telecommande): l'attente, la liaison perdue et les échecs sur l'afficheur`
+
 ## Partie D — l'appareil
 
 ### Task 14: Recette sur le Pixel 9a et le vidéoprojecteur, documentation

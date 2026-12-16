@@ -39,11 +39,11 @@ pas reprise.
 **Hors périmètre**
 - Le lecteur sur le téléphone. Décision de Rusmir (15/12) : **la télécommande ne sert que pour la télé** ; quand le
   film passe sur le téléphone, c'est le lecteur actuel, inchangé.
-- Les panneaux d'attente (sélecteur, connexion, lancement) et « La télé ne répond plus » : inchangés (mon choix,
-  § 13).
 - Le bouton « Version » de la borne et du lecteur : inchangé.
 - L'iPad et AirPlay, l'API haptique future, une application Android : voir § 6.3.
-- Les sons.
+- Les sons, sauf celui du rembobinage de la borne, repris tel quel quand il existera (§ 8 ter).
+- Les messages du lecteur du téléphone quand le film y est revenu sans échec du Cast (location terminée,
+  déconnexion) et « BE KIND REWIND » d'un film fini sur le téléphone : inchangés (§ 8 ter).
 - La mesure de la lumière de la pièce : une page web ne peut pas lire le capteur de luminosité (§ 8 bis).
 
 **À éviter**
@@ -127,12 +127,12 @@ TÉLÉPHONE est donc rendue en trois variantes d'inscription — **TÉLÉPHONE, 
 |---|---|---|
 | TV | rien ne change : « DÉJÀ SUR LA TV » | voyant toujours allumé (la télécommande n'existe que pour la télé) |
 | TÉLÉPHONE | **avec confirmation** (§ 7), puis comme l'actuel « Sur ce téléphone » (`castToPhone`) : la télé s'arrête, le lecteur reprend au même endroit | — |
-| RETOUR | **avec confirmation**, puis comme l'actuel « Retour » (`onBack`) : le lecteur se ferme, la télé continue | destination à la confirmation : borne ou vidéoclub (`castBackLabel`) |
+| RETOUR | **avec confirmation** (sauf fin du film, attente, liaison perdue, échec : § 8 ter), puis comme l'actuel « Retour » (`onBack`) : le lecteur se ferme, la télé continue | destination à la confirmation : borne ou vidéoclub (`castBackLabel`) |
 | VF / VO | change la langue du son : la télé recharge l'autre fichier **à la même seconde**, sur la séance ouverte, repli sur l'ancienne version si la nouvelle échoue (spec du 19/11, § 4.3 c). Chaque touche pose le couple habituel de sa langue : **VF = VF sans sous-titres ; VO = VOSTFR quand le film a des sous-titres français, sinon VO sans sous-titres** ; ST FR et ST EN ajustent ensuite (§ 13). Appui sur la langue déjà jouée : rien ne se recharge | voyant sur la langue jouée ; « PAS DE VF POUR CE FILM » si elle n'existe pas |
 | MUTE | coupe ou rétablit le son de la télé | voyant allumé tant que le son est coupé ; « MUTE » à la place du volume |
 | ST FR / ST EN | allume ces sous-titres ; un second appui les coupe ; sans recharger le film (`castSubtitle`, déjà en place) | voyant sur la langue affichée ; « PAS DE ST FR POUR CE FILM » |
 | TAILLE ST | normale → grande → très grande → normale, sur la télé, en cours de lecture (spec du 19/11, § 7.3) ; retenue sur l'appareil. Si la recette montre que le récepteur standard ne change pas le style en cours de lecture, la télé recharge le film à la même seconde, une seconde après le dernier appui (même mécanisme que VF/VO) (§ 13) | « ST GRAND » pendant 1,5 s |
-| ⏮ REW | la télé revient au début et s'y met en pause | le compteur défile jusqu'à 0:00:00 (§ 13) |
+| ⏮ REW | la télé revient au début et s'y met en pause ; à la fin du film, rembobine la cassette (§ 8 ter) | le compteur défile jusqu'à 0:00:00 (§ 13) |
 | ◀◀ BACK / ▶▶ FF | ×2, puis ×4, puis vitesse normale, par sauts (spec du 19/11, § 7.2, essai du 21/11) | « REW x2 », « FF x4 » |
 | ■ STOP | **arrêt de magnétoscope** (décision de Rusmir, 15/12, après essai sur la vraie télé : l'ancien « Arrêter », qui renvoyait le film en pause sur le téléphone, était brusque et faisait doublon avec TÉLÉPHONE) : la télé arrête le film et revient à son écran d'accueil, la séance Cast reste ouverte et la télécommande reste à l'écran ; **PLAY** relance le film à la même seconde (rechargement, comme VF/VO) ; ⏮ REW puis PLAY repart du début ; pour quitter : TÉLÉPHONE ou RETOUR | « ■ STOP », la position gardée au compteur |
 | ▶ ❚❚ PLAY / PAUSE | lecture ou pause ; pendant un défilement, retour à la vitesse normale | « ▶ PLAY », « ❚❚ PAUSE » |
@@ -297,6 +297,66 @@ le noir « sans éclairer tout le téléphone ».
   lendemain matin le jour revient de lui-même.
 - Le mode nuit ne touche que la télécommande, pas le reste du site.
 
+## 8 ter. La fin du film et les autres écrans du Cast, sur l'afficheur
+
+Décision de Rusmir (16/12, « je valide le tout ») : à la fin d'un film sur la télé, on tombait soit sur l'écran néon
+« BE KIND REWIND » du lecteur, d'un autre style, soit sur la borne sans un mot (film déjà rembobiné). Désormais **rien
+ne part tout seul** : tant que le film concerne la télé, **c'est la télécommande qui reste à l'écran et son afficheur
+qui parle**, dans son style. Il en va de même des panneaux d'attente, de « La télé ne répond plus » et des échecs du
+Cast, qui avaient gardé l'ancien style. Maquette provisoire (vraie image, vraie police, texte posé par la maquette) :
+`docs/superpowers/specs/2026-12-15-telecommande-retro/maquette-fin-du-film.webp` et `maquette-ecrans-du-cast.webp`.
+
+**L'écran en grand.** Comme la confirmation (§ 7), ces états effacent les trois lignes et écrivent en grand, centrées,
+deux ou trois lignes : ce qui se passe, puis **ce qu'il faut faire et sur quelle touche**. Chaque ligne prend la plus
+grande taille qui tient dans la largeur, et l'ensemble tient en hauteur. La ligne qui nomme la touche clignote
+lentement (pas avec « moins de mouvement »). Le contenu est annoncé aux lecteurs d'écran.
+
+**La fin du film** (phase `ended` du Cast pour ce film, que le lecteur soit resté ouvert ou rouvert par la puce
+« Film terminé ») :
+
+| État | Afficheur | Touches |
+|---|---|---|
+| Fin, pas rembobiné | « FIN DU FILM » / « REMBOBINER ? +1 CRÉDIT » / « APPUYER SUR REW » | **REW** rembobine ; **RETOUR** sort au premier appui |
+| Rembobinage | les trois lignes habituelles : titre, compteur qui redescend jusqu'à 0:00:00, « ◀◀ REMBOBINAGE » et « +1 CRÉDIT À 0:00:00 » | **STOP** arrête le rembobinage, sans crédit, retour à l'état précédent ; **RETOUR** demande « SORTIR SANS LE CRÉDIT ? » / « RÉAPPUYER SUR RETOUR » |
+| Rembobiné | « MERCI ! +1 CRÉDIT » / « SORTIR : APPUYER SUR RETOUR » | **RETOUR** sort au premier appui |
+| Fin, déjà rembobiné | « FIN DU FILM » / « SORTIR : APPUYER SUR RETOUR » | **RETOUR** sort au premier appui |
+| Crédit refusé ou réseau en panne | « REMBOBINAGE RATÉ » / « RÉESSAYER : APPUYER SUR REW » | **REW** recommence ; **RETOUR** sort |
+
+- Le rembobinage dure **une minute** de temps réel, comme à la borne (`REWIND_MS`) : téléphone verrouillé pendant la
+  minute, le crédit tombe au retour ; le crédit se réclame à son échéance, par le même
+  appel que la borne (`claimRewind`, puis relecture du compte). Le son de rembobinage de la borne
+  (`REWIND_SOUNDS.rewind`) l'accompagne le jour où il existe ; silence d'ici là.
+- Sortir (RETOUR) éjecte : le lecteur se ferme et le Cast oublie le film (plus de puce), comme « ÉJECTER » aujourd'hui.
+  Un film sorti sans être rembobiné se rembobine plus tard à la borne (« Mon compte »), qui le propose déjà.
+- La critique, proposée pendant le rembobinage du PC, n'est pas sur la télécommande : elle reste à la borne (au retour
+  du film et dans « Mon compte ») et au vidéoclub.
+- Toute autre touche (LIGHT excepté) fait clignoter deux fois la ligne de la touche à presser et la diode : jamais un
+  appui perdu sans signe (§ 6.4).
+
+**Les autres écrans du Cast** :
+
+| Situation | Afficheur | Touches |
+|---|---|---|
+| Choix de la télé (fenêtre Google Cast ouverte par-dessus) | « CHOIX DE LA TÉLÉ… » / « DANS LA FENÊTRE GOOGLE CAST » | — |
+| Connexion | « CONNEXION… » / nom de la télé / « ANNULER : APPUYER SUR STOP » | **STOP** et **TÉLÉPHONE** annulent ; **RETOUR** sort (la télé continue) |
+| Lancement du film | « CHARGEMENT… » / titre / « ANNULER : APPUYER SUR STOP » | idem |
+| La télé ne répond plus (phase `lost`) | « LIAISON PERDUE » / « RÉESSAYER : APPUYER SUR PLAY » / « TÉLÉPHONE : REGARDER ICI · RETOUR : SORTIR » | **PLAY** = l'ancien « Réessayer » (« LIAISON PERDUE » / « APPEL DE {télé}… » le temps de la réponse) ; **TÉLÉPHONE** = « Continuer sur ce téléphone » ; **RETOUR** = « Fermer » |
+| Échec du Cast pour ce film : connexion, lancement, lecture sur la télé, liaison coupée, arrêt venu de la télé | première ligne selon le cas (« CONNEXION IMPOSSIBLE », « LE FILM NE DÉMARRE PAS », « LECTURE IMPOSSIBLE », « LIAISON PERDUE », « DIFFUSION ARRÊTÉE ») / « RÉESSAYER : APPUYER SUR PLAY » (« REPRENDRE : APPUYER SUR PLAY » après « DIFFUSION ARRÊTÉE ») / « TÉLÉPHONE : REGARDER ICI · RETOUR : SORTIR » | **PLAY** relance le film sur la télé, comme « Réessayer » ou « Sur la TV » du lecteur ; **TÉLÉPHONE** efface le message et lance la lecture ici ; **RETOUR** sort |
+
+- Aujourd'hui ces échecs ferment la télécommande et laissent une ligne sous l'en-tête du lecteur : la télécommande
+  disparaissait au moment où le visiteur la regardait.
+  Un échec ne se remontre pas à la prochaine ouverture du lecteur : il est oublié quand le lecteur se ferme.
+- Restent des lignes du lecteur (le film est revenu sur le téléphone pour une raison qui n'est pas un échec du Cast) :
+  « Location terminée », « Vous êtes déconnecté… », « pas de source vidéo », « Cast indisponible » ; et, pendant la
+  lecture sur la télé, le repli de version, déjà écrit sur l'afficheur.
+- Dans l'attente, la liaison perdue, l'échec et la fin, **TÉLÉPHONE et RETOUR agissent au premier appui** : rien ne
+  joue, et l'afficheur vient de dire quelle touche presser. La confirmation du § 7 reste pour tout le temps où le film
+  joue ou est arrêté sur la télé, et pour RETOUR pendant le rembobinage (le crédit serait perdu).
+
+**TÉLÉPHONE sur un film vu jusqu'au bout et pas rembobiné** (constaté au banc du 16/12) : le film revient sur le
+téléphone et **reprend**, sans que « BE KIND REWIND » s'affiche par-dessus. La proposition à l'ouverture du lecteur reste
+pour une ouverture, pas pour un retour de la télé.
+
 ## 9. Fabrication des images
 
 - **Blender, piloté par le serveur MCP, Blender ouvert**, manuel lu avant chaque opération inconnue, chaque pose
@@ -394,7 +454,10 @@ visuel validé est annoncée comme provisoire.
   rembobinage de deux minutes comme sur le PC.
 - **VOL ▲ rétablit le son coupé**, comme sur une télé.
 - **Appui** : la commande part au fond de course (40 ms) et rien n'est envoyé si le doigt quitte la touche avant.
-- **Panneaux d'attente et de liaison perdue inchangés.**
+- ~~Panneaux d'attente et de liaison perdue inchangés.~~ Remplacés par l'afficheur (§ 8 ter, décision du 16/12).
+- **Fin du film** (§ 8 ter) : rembobinage d'une minute comme à la borne ; STOP l'arrête sans crédit ; RETOUR sort au
+  premier appui sauf pendant le rembobinage ; pas de critique sur la télécommande.
+- **Attente, liaison perdue, échec, fin** : TÉLÉPHONE et RETOUR au premier appui (§ 8 ter).
 - **Raccourcis PC** ajoutés : ← → (BACK, FF), M (MUTE).
 - **Touche TÉLÉPHONE en trois inscriptions** (TÉLÉPHONE, ORDINATEUR, TABLETTE) selon l'appareil (§ 4).
 - **VF = VF sans sous-titres** (couple habituel), symétrique de VO = VOSTFR ; ST FR et ST EN ajustent ensuite.
