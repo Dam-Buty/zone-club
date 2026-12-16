@@ -79,3 +79,13 @@ export function followView(eye: EyeDirection | null, alpha: number | null, beta:
   const dz = r[2] * next[0] + r[5] * next[1] + r[8] * next[2];
   return { eye: next, dBeta: Math.atan2(dy, dz) / rad + 0, dGamma: Math.atan2(-dx, dz) / rad + 0 };
 }
+
+/**
+ * L'effet d'angle de vue tourne-t-il ? Non sous le lecteur (et sa télécommande), qui couvre la borne : il y réécrivait
+ * six variables CSS à chaque image pour rien, au détriment du relief de la télécommande (banc du 16/12 : fil principal
+ * inactif 60,6 % contre 89,7 % sans lui, processeur ralenti ×4). Non plus borne cachée (paysage), sans capteur
+ * d'orientation (PC, iPhone), ni pour qui a demandé moins de mouvement.
+ */
+export function viewingAngleRuns(o: { playerOpen: boolean; hidden: boolean; reducedMotion: boolean; hasSensor: boolean }): boolean {
+  return o.hasSensor && !o.reducedMotion && !o.playerOpen && !o.hidden;
+}

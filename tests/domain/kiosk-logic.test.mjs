@@ -482,6 +482,21 @@ test('DALLE: la bande tourne à 25 images par seconde, avec un ralenti en fin de
   assert.deepEqual(K.steppedScroll(0, 300, 0), [300], 'durée nulle : on y va d\'un coup');
 });
 
+test('DALLE: l\'angle de vue ne tourne pas sous le lecteur, ni borne cachée, ni sans capteur, ni à mouvement réduit', () => {
+  const base = { playerOpen: false, hidden: false, reducedMotion: false, hasSensor: true };
+  assert.equal(VA.viewingAngleRuns(base), true, 'borne visible : actif');
+  assert.equal(VA.viewingAngleRuns({ ...base, playerOpen: true }), false, 'le lecteur (et la télécommande) couvre la borne');
+  assert.equal(VA.viewingAngleRuns({ ...base, hidden: true }), false, 'borne non visible (paysage)');
+  assert.equal(VA.viewingAngleRuns({ ...base, reducedMotion: true }), false);
+  assert.equal(VA.viewingAngleRuns({ ...base, hasSensor: false }), false);
+});
+test('DALLE: useViewingAngle consulte viewingAngleRuns et garde l\'œil entre deux pauses (reprise sans saut)', () => {
+  const src = readText('src/components/kiosk/KioskView.tsx');
+  const hook = src.slice(src.indexOf('function useViewingAngle('), src.indexOf('function KioskRotate('));
+  assert.match(hook, /viewingAngleRuns\(/, 'la décision vit dans la fonction pure');
+  assert.match(hook, /useRef<EyeDirection \| null>/, 'l\'œil survit à la pause : la reprise part de la vue courante');
+  assert.match(src, /useViewingAngle\(screenRef, \{ playerOpen: isPlayerOpen/, 'l\'appelant donne l\'état du lecteur');
+});
 test('DALLE: l\'angle de vue d\'une TN — délavée vue d\'en dessus, assombrie vue d\'en dessous', () => {
   const zero = { washOut: 0, darken: 0, warm: 0, cool: 0, reflectX: 0, reflectY: 0 };
   assert.deepEqual(VA.viewingAngle(0, 0), zero);
