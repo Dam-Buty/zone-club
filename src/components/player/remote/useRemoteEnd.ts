@@ -10,7 +10,7 @@ import type { RemoteKey } from './remote-logic';
 
 // La fin du film sur la télécommande (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 8 ter) : REW
 // rembobine une minute de temps réel, comme à la borne, puis le crédit se réclame par le même appel (claimRewind, puis
-// relecture du compte, comme useKioskRewind). Les décisions sont celles, testées, de remote-screens.ts (endReduce,
+// relecture du compte, comme useKioskRewind) ; « MERCI ! +1 CRÉDIT » n'apparaît qu'une fois la réponse arrivée. Les décisions sont celles, testées, de remote-screens.ts (endReduce,
 // endDeadline) ; ce crochet ne fait que les brancher sur l'horloge (l'échéance, le compteur, le retour de la page au
 // premier plan), le serveur et le son. Le lecteur qui se ferme (télécommande démontée) ou la fin qui cesse (`active`
 // faux) arrête tout, sans crédit.
@@ -77,7 +77,7 @@ export function useRemoteEnd(i: {
       if (r.act === 'claim') claim();
       return r.act;
     };
-    /** L'échéance est passée : le crédit, par l'appel de la borne, puis la relecture du compte. */
+    /** L'échéance est passée : le crédit, par l'appel de la borne, puis la relecture du compte ; la réponse décide. */
     const claim = () => {
       const run = g.run;
       const { filmId } = live.current;
@@ -124,8 +124,8 @@ export function useRemoteEnd(i: {
   // Le lecteur se ferme : plus rien ne se réclame (la minuterie part avec l'effet du rembobinage).
   useEffect(() => () => engine.stop(), [engine]);
 
-  // Le rembobinage court : l'échéance, le compteur qui redescend, le son ; tout s'arrête avec lui (STOP, crédit, sortie,
-  // démontage).
+  // Le rembobinage court : l'échéance, le compteur qui redescend, le son ; tout s'arrête avec lui (STOP, échéance — le
+  // compteur reste alors à 0:00:00 le temps de la réponse —, sortie, démontage).
   const deadline = endDeadline(state);
   useEffect(() => {
     if (deadline === null) return;

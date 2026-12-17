@@ -29,7 +29,8 @@ const covered = (c) => COUVERTURE.includes(c) || c === NB || c === NNB
  * La police servie : ses caractères (table cmap, point de code → glyphe) et la chasse de chaque glyphe (hhea, hmtx), en
  * em. WOFF2 : un en-tête de 48 octets, le répertoire des tables (drapeaux, étiquette, longueurs en UIntBase128), puis
  * les tables à la suite dans un seul flux Brotli ; seules glyf et loca y sont transformées. Sous-tables cmap au format
- * 4 : la police ne dépasse pas U+FFFF.
+ * 4 : la police ne dépasse pas U+FFFF. `contours` : le nombre de contours d'un glyphe, lu dans la table glyf transformée
+ * (un en-tête de 36 octets, puis un Int16 par glyphe).
  */
 function readFont(file) {
   const buf = readFileSync(file);
@@ -61,6 +62,9 @@ function readFont(file) {
     offset += stored;
   }
   const data = brotliDecompressSync(buf.subarray(p, p + compressedLength));
+  const glyf = tables.get(10);
+  assert.ok(glyf !== undefined && glyf.transformed, 'table glyf transformée (WOFF2)');
+  const contours = (glyph) => data.readInt16BE(glyf.offset + 36 + 2 * glyph);
   // Étiquettes connues de WOFF2 : 0 cmap, 1 head, 2 hhea, 3 hmtx.
   const table = (tag) => {
     const found = tables.get(tag);
@@ -94,7 +98,7 @@ function readFont(file) {
       }
     }
   }
-  return { cmap, advanceEm };
+  return { cmap, advanceEm, contours };
 }
 
 test('AFFICHEUR 21: le fichier de police est servi par le site, et la page connaît sa couverture', () => {
@@ -297,6 +301,21 @@ test('AFFICHEUR 21: le nom de la télé, s\'il dépasse sa place, est coupé aux
   const long = 'CHROMECASTDUSALONDELAMAISONDECAMPAGNE';
   assert.equal(RL.lcdFitWords(long, room), long.slice(0, Math.floor(room / 0.78)));
   assert.equal(RL.lcdFitWords('ŒŒŒ', 2), 'Œ');
+});
+
+// Captures de la tâche 13e (spec § 8.1, précisée au commit 6203b5e) : sans point, « MERCI ! » se lisait « MERCI ' ».
+test('AFFICHEUR 21: le « ! » a son trait et le même point que le « ? »', () => {
+  const src = readFileSync(path.join(ROOT, 'tools/afficheur-21/fabrique.py'), 'utf8');
+  const dp = src.match(/^DP = \{([^}]*)\}/m)?.[1] ?? '';
+  assert.ok(dp.includes("'!': 'i x'"), 'dans DP : le trait du haut jusqu\'au centre, puis le point');
+  assert.ok(dp.includes("'?': 'a1 a2 b g2 x TR'"), 'le « ? » ne change pas');
+  const glyphs = src.slice(src.indexOf('GLYPHS = {'), src.indexOf('\n}\n', src.indexOf('GLYPHS = {')));
+  assert.ok(glyphs.length > 0 && !glyphs.includes("'!':"), 'sorti de GLYPHS');
+  // La police servie : le trait, le centre et le point (trois contours) ; le « ? » garde les siens, crochet et point.
+  const { cmap, contours, advanceEm } = readFont(FONT);
+  assert.equal(contours(cmap.get(0x21)), 3, '« ! » : trait, centre, point');
+  assert.equal(contours(cmap.get(0x3f)), 7, '« ? » : a1 a2 b g2 x TR et le point');
+  assert.equal(advanceEm(cmap.get(0x21)), 0.78, 'une case entière, comme avant');
 });
 
 test('AFFICHEUR 21: le « X » allume ses quatre coins, pour prendre toute la hauteur (décision du 17/12)', () => {

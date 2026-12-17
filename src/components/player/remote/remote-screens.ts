@@ -94,10 +94,11 @@ export function announceView(a: Announce | null, i: { now: number; presses: numb
 
 /**
  * Le rembobinage de fin de film. `idle` : pas lancé (ou arrêté par STOP) ; `running` : lancé à `at` (ms, Date.now), le
- * crédit tombe à `at + REWIND_MS` ; `done` : le crédit est réclamé (ou l'est en ce moment) ; `failed` : refusé, ou réseau
- * en panne.
+ * crédit tombe à `at + REWIND_MS` ; `claiming` : l'échéance est passée, le crédit est demandé et la réponse attendue ;
+ * `done` : le crédit est accordé ; `failed` : refusé, ou réseau en panne.
  */
-export type EndRewind = { kind: 'idle' } | { kind: 'running'; at: number } | { kind: 'done' } | { kind: 'failed' };
+export type EndRewind =
+  | { kind: 'idle' } | { kind: 'running'; at: number } | { kind: 'claiming' } | { kind: 'done' } | { kind: 'failed' };
 export const END_IDLE: EndRewind = { kind: 'idle' };
 
 export type EndEvent =
@@ -114,16 +115,17 @@ export type EndAct = 'claim' | 'leave' | 'ask-leave' | 'flash' | null;
 
 /**
  * Le rembobinage de fin de film. REW lance le rembobinage s'il reste à faire (`idle` non réclamé) ou s'il a raté ; à
- * l'échéance (REWIND_MS, celle de la borne), le crédit se réclame une seule fois, même vu en retard (page revenue au
- * premier plan) — un appui arrivé avant le minuteur, l'échéance passée, réclame d'abord et s'absorbe. STOP arrête le
- * rembobinage sans crédit. RETOUR sort au premier appui, sauf pendant le rembobinage (`ask-leave`). LIGHT ne concerne pas
- * la fin (le crochet inverse jour et nuit) ; toute autre touche → `flash` : jamais un appui perdu sans signe (§ 6.4).
- * `rewindClaimed` : la location dit le film déjà rembobiné.
+ * l'échéance (REWIND_MS, celle de la borne), le crédit se demande une seule fois, même vu en retard (page revenue au
+ * premier plan) — un appui arrivé avant le minuteur, l'échéance passée, le demande d'abord et s'absorbe —, puis la
+ * réponse : accordé → `done` (MERCI, seulement alors : spec § 8 ter), refusé → `failed`. STOP arrête le rembobinage sans
+ * crédit ; la demande partie, plus rien ne l'annule. RETOUR sort au premier appui, sauf pendant le rembobinage
+ * (`ask-leave`). LIGHT ne concerne pas la fin (le crochet inverse jour et nuit) ; toute autre touche → `flash` : jamais
+ * un appui perdu sans signe (§ 6.4). `rewindClaimed` : la location dit le film déjà rembobiné.
  */
 export function endReduce(s: EndRewind, e: EndEvent, rewindClaimed: boolean): { state: EndRewind; act: EndAct } {
   const same = (act: EndAct) => ({ state: s, act });
-  if (e.type === 'claimed') return s.kind === 'done' && !e.ok ? { state: { kind: 'failed' }, act: null } : same(null);
-  if (s.kind === 'running' && e.at >= s.at + REWIND_MS) return { state: { kind: 'done' }, act: 'claim' };
+  if (e.type === 'claimed') return s.kind === 'claiming' ? { state: { kind: e.ok ? 'done' : 'failed' }, act: null } : same(null);
+  if (s.kind === 'running' && e.at >= s.at + REWIND_MS) return { state: { kind: 'claiming' }, act: 'claim' };
   if (e.type === 'tick') return same(null);
   switch (e.key) {
     case 'light': return same(null);
@@ -168,14 +170,16 @@ function bigScreen(...lines: [string, 'key'?][]): EndLcd {
 
 /**
  * Ce que dit l'afficheur à la fin du film (le tableau du § 8 ter) : en grand « FIN DU FILM » / « REMBOBINER ? +1 CRÉDIT »
- * / « APPUYER SUR REW » (ou « SORTIR : APPUYER SUR RETOUR » si le film est déjà rembobiné), « MERCI ! +1 CRÉDIT »,
- * « REMBOBINAGE RATÉ » ; pendant le rembobinage, les trois lignes habituelles — le titre, le compteur qui va de la durée
- * à 0:00:00 en REWIND_MS, « ◀◀ REMBOBINAGE » et « +1 CRÉDIT À 0:00:00 ».
+ * / « APPUYER SUR REW » (ou « SORTIR : APPUYER SUR RETOUR » si le film est déjà rembobiné), « MERCI ! +1 CRÉDIT » (le
+ * crédit accordé), « REMBOBINAGE RATÉ » ; pendant le rembobinage, les trois lignes habituelles — le titre, le compteur qui
+ * va de la durée à 0:00:00 en REWIND_MS, « ◀◀ REMBOBINAGE » et « +1 CRÉDIT À 0:00:00 » —, gardées à 0:00:00 le temps de
+ * la réponse du crédit.
  */
 export function endLcd(s: EndRewind, i: EndLcdInput): EndLcd {
   switch (s.kind) {
-    case 'running': {
-      const t = Math.min(1, Math.max(0, (i.now - s.at) / REWIND_MS));
+    case 'running':
+    case 'claiming': {
+      const t = s.kind === 'claiming' ? 1 : Math.min(1, Math.max(0, (i.now - s.at) / REWIND_MS));
       const position = Number.isFinite(i.duration) && i.duration > 0 ? i.duration * (1 - t) : 0;
       const l = lcdLines({
         deviceName: i.deviceName, title: i.title, position, duration: i.duration, paused: false, halted: false, scan: null,

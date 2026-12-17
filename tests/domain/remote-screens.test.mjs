@@ -169,14 +169,15 @@ test('FIN DU FILM: REW lance le rembobinage, une seule fois ; à l\'échéance, 
   // Avant l'échéance (REWIND_MS, celle de la borne), rien.
   assert.deepEqual(RS.endReduce(r.state, { type: 'tick', at: 1000 + REWIND_MS - 1 }, false), { state: r.state, act: null });
   r = RS.endReduce(r.state, { type: 'tick', at: 1000 + REWIND_MS }, false);
-  assert.deepEqual(r, { state: { kind: 'done' }, act: 'claim' });
+  // Le crédit se demande ; MERCI attendra la réponse (spec § 8 ter, précisée au commit 6203b5e).
+  assert.deepEqual(r, { state: { kind: 'claiming' }, act: 'claim' });
   // Une seule fois.
   assert.deepEqual(RS.endReduce(r.state, { type: 'tick', at: 1000 + REWIND_MS + 5000 }, false), { state: r.state, act: null });
   // Vu en retard (page revenue au premier plan cinq minutes après) : le crédit est réclamé, une fois.
   const late = RS.endReduce({ kind: 'running', at: 1000 }, { type: 'tick', at: 1000 + 5 * 60_000 }, false);
-  assert.deepEqual(late, { state: { kind: 'done' }, act: 'claim' });
+  assert.deepEqual(late, { state: { kind: 'claiming' }, act: 'claim' });
   // Un appui venu avant le minuteur, l'échéance passée : le crédit d'abord, l'appui est absorbé.
-  assert.deepEqual(RS.endReduce({ kind: 'running', at: 1000 }, press('stop', 1000 + REWIND_MS + 10), false), { state: { kind: 'done' }, act: 'claim' });
+  assert.deepEqual(RS.endReduce({ kind: 'running', at: 1000 }, press('stop', 1000 + REWIND_MS + 10), false), { state: { kind: 'claiming' }, act: 'claim' });
   assert.equal(REWIND_MS, 60_000);
 });
 
@@ -184,17 +185,20 @@ test('FIN DU FILM: STOP arrête le rembobinage sans crédit ; le crédit refusé
   const running = { kind: 'running', at: 1000 };
   assert.deepEqual(RS.endReduce(running, press('stop', 20_000), false), { state: IDLE, act: null });
   assert.deepEqual(RS.endReduce(IDLE, { type: 'tick', at: 1000 + REWIND_MS }, false), { state: IDLE, act: null }, 'plus rien à réclamer');
-  // Le serveur répond.
-  assert.deepEqual(RS.endReduce({ kind: 'done' }, { type: 'claimed', ok: true }, false), { state: { kind: 'done' }, act: null });
-  const failed = RS.endReduce({ kind: 'done' }, { type: 'claimed', ok: false }, false);
+  // Le serveur répond : le crédit accordé → MERCI ; refusé, ou réseau en panne → RATÉ.
+  assert.deepEqual(RS.endReduce({ kind: 'claiming' }, { type: 'claimed', ok: true }, false), { state: { kind: 'done' }, act: null });
+  const failed = RS.endReduce({ kind: 'claiming' }, { type: 'claimed', ok: false }, false);
   assert.deepEqual(failed, { state: { kind: 'failed' }, act: null });
   assert.deepEqual(RS.endReduce(failed.state, press('rew', 90_000), false), { state: { kind: 'running', at: 90_000 }, act: null });
   // Une réponse hors de propos ne change rien.
-  assert.deepEqual(RS.endReduce(IDLE, { type: 'claimed', ok: false }, false), { state: IDLE, act: null });
+  for (const s of [IDLE, { kind: 'running', at: 1000 }, { kind: 'done' }, { kind: 'failed' }]) {
+    for (const ok of [true, false]) assert.deepEqual(RS.endReduce(s, { type: 'claimed', ok }, false), { state: s, act: null }, `${s.kind} ${ok}`);
+  }
 });
 
 test('FIN DU FILM: RETOUR sort au premier appui, sauf pendant le rembobinage', () => {
-  for (const [s, claimed] of [[IDLE, false], [IDLE, true], [{ kind: 'done' }, false], [{ kind: 'done' }, true], [{ kind: 'failed' }, false]]) {
+  // En attendant la réponse du crédit aussi : la demande est partie, rien ne se perd.
+  for (const [s, claimed] of [[IDLE, false], [IDLE, true], [{ kind: 'done' }, false], [{ kind: 'done' }, true], [{ kind: 'failed' }, false], [{ kind: 'claiming' }, false]]) {
     assert.deepEqual(RS.endReduce(s, press('retour', 5000), claimed), { state: s, act: 'leave' }, `${s.kind} ${claimed}`);
   }
   assert.deepEqual(RS.endReduce({ kind: 'running', at: 1000 }, press('retour', 5000), false), { state: { kind: 'running', at: 1000 }, act: 'ask-leave' });
@@ -227,7 +231,7 @@ test('FIN DU FILM: pendant le rembobinage, RETOUR pose la question, RETOUR confi
 });
 
 test('FIN DU FILM: toute autre touche clignote (jamais un appui perdu sans signe), LIGHT agit comme toujours', () => {
-  const states = [IDLE, { kind: 'running', at: 1000 }, { kind: 'done' }, { kind: 'failed' }];
+  const states = [IDLE, { kind: 'running', at: 1000 }, { kind: 'claiming' }, { kind: 'done' }, { kind: 'failed' }];
   for (const s of states) {
     for (const key of ['vf', 'vo', 'play', 'vol-plus', 'vol-moins', 'tv', 'telephone', 'mute', 'st-fr', 'st-en', 'taille-st', 'back', 'ff']) {
       assert.deepEqual(RS.endReduce(s, press(key, 2000), false), { state: s, act: 'flash' }, `${s.kind} ${key}`);
@@ -239,6 +243,33 @@ test('FIN DU FILM: toute autre touche clignote (jamais un appui perdu sans signe
   assert.equal(RS.endReduce(IDLE, press('stop', 2000), false).act, 'flash');
   assert.equal(RS.endReduce(IDLE, press('rew', 2000), true).act, 'flash', 'déjà rembobiné');
   assert.equal(RS.endReduce({ kind: 'done' }, press('rew', 2000), true).act, 'flash');
+  // En attendant la réponse du crédit, la demande ne s'annule plus : STOP et REW clignotent.
+  for (const key of ['stop', 'rew']) assert.deepEqual(RS.endReduce({ kind: 'claiming' }, press(key, 2000), false), { state: { kind: 'claiming' }, act: 'flash' }, key);
+});
+
+test('FIN DU FILM: « MERCI ! +1 CRÉDIT » seulement une fois le crédit accordé ; en attendant, le rembobinage à 0:00:00', () => {
+  const at = 1000;
+  const input = { ...INPUT, now: at + REWIND_MS + 2000 };
+  // L'échéance : la demande part, l'afficheur garde les trois lignes du rembobinage, compteur tenu à 0:00:00.
+  const r = RS.endReduce({ kind: 'running', at }, { type: 'tick', at: at + REWIND_MS }, false);
+  assert.deepEqual(r.state, { kind: 'claiming' });
+  assert.deepEqual(RS.endLcd(r.state, input), {
+    kind: 'lines',
+    lines: { top: ['SALON', 'IMITATION GAME'], time: '0:00:00', total: '/1:54:00', bottom: ['◀◀ REMBOBINAGE', '', '+1 CRÉDIT À 0:00:00'] },
+  });
+  for (const now of [0, at, at + 30_000, at + 10 * REWIND_MS]) assert.equal(RS.endLcd(r.state, { ...INPUT, now }).lines.time, '0:00:00', `${now}`);
+  // Ni MERCI, ni la question de RETOUR (elle n'a cours que pendant le rembobinage).
+  assert.equal(RS.endView(r.state, input, null, GLASS).kind, 'lines');
+  assert.equal(RS.endView(r.state, input, { seq: 4 }, GLASS).kind, 'lines');
+  // Plus d'échéance : la minuterie, le compteur et le son s'arrêtent.
+  assert.equal(RS.endDeadline(r.state), null);
+  assert.equal(RS.endDeadline({ kind: 'running', at }), at + REWIND_MS);
+  // Le crédit accordé : MERCI, qui arrive par le défilement (sa première ligne est neuve).
+  const done = RS.endReduce(r.state, { type: 'claimed', ok: true }, false);
+  const merci = RS.endView(done.state, input, null, GLASS);
+  assert.equal(merci.kind, 'big');
+  assert.equal(merci.first, `MERCI${NB}! +1 CRÉDIT`);
+  assert.deepEqual(RS.announceFor(null, merci.first, 5000, 9), { first: merci.first, at: 5000, presses: 9 });
 });
 
 // ===== Ce que dit l'afficheur : endLcd, endView =====

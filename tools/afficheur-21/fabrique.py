@@ -11,6 +11,8 @@ coins (un coin éteint = coin biseauté, « arrondi » ; allumé = coin carré),
 Choix faits à la loupe sur la maquette (densité du Pixel 9a, 2,625) :
 - « 1 » centré, avec drapeau et pied : collé à droite (7 segments), il se lisait comme une espace (« 0:42: 10 ») ;
 - « ? » : le crochet et un point dessous ; avec un jambage, il se lisait « 7 » ;
+- « ! » : le trait du haut jusqu'au centre, puis le même point que le « ? » ; sans point, « MERCI ! » se lisait
+  « MERCI ' », et le trait court seul se lisait « : » (captures de la tâche 13e, 17/12) ;
 - « Y » en segments droits : à diagonales, il devenait un petit « y » dès que le trait s'épaissit ;
 - « X » avec ses quatre coins allumés : ses seules diagonales ne touchaient ni le haut ni le bas, il paraissait un
   petit « x » (« FABULEUx », captures de la télécommande du 17/12) ;
@@ -157,12 +159,12 @@ GLYPHS = {
     '9': 'a1 a2 b c f g1 g2 x d1 d2 TL TR BL BR',
     ' ': '',
     '-': 'g1 g2 x', '+': 'g1 g2 i l x', '/': 'j x m', '·': 'x',
-    '!': 'i x',
     '(': 'j k', ')': 'h m', '<': 'j k', '>': 'h m', '«': 'j k', '»': 'h m',
     '=': 'g1 g2 x d1 d2 BL BR', '_': 'd1 d2 BL BR', '*': 'h j m k i l g1 g2 x', '×': 'h j m k x',
 }
 # « ? » : le crochet et un point dessous (comme le point décimal des afficheurs) ; avec un jambage, il se lisait « 7 ».
-DP = {'?': 'a1 a2 b g2 x TR'}
+# « ! » : le trait du haut jusqu'au centre, et le même point ; sans lui, « MERCI ! » se lisait « MERCI ' ».
+DP = {'?': 'a1 a2 b g2 x TR', '!': 'i x'}
 
 def draw(segs, pen, dx=SB):
     for name in segs.split():
