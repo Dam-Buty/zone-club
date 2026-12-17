@@ -10,9 +10,9 @@ import { castDeviceLabel } from '../../../cast/cast-labels.ts';
 import { CAST_STATUS_TIMEOUT_MS } from '../../../cast/cast-machine.ts';
 import type { CastState } from '../../../cast/cast-machine';
 import { REWIND_MS } from '../../kiosk/kiosk-account-logic.ts';
-import { LCD_CELL_EM, lcdGlyphs, lcdScrollStepCount, lcdSlice, lcdUsableCqh } from './lcd-font.ts';
+import { LCD_CELL_EM, LCD_LAYOUT, lcdGlyphs, lcdScrollStepCount, lcdSlice, lcdUsableCqh } from './lcd-font.ts';
 import type { LcdInk } from './lcd-font.ts';
-import { askSizes, bigLcdSizes, hereKeyName, lcdBigCap, lcdLines, lcdReduce, lcdText } from './remote-logic.ts';
+import { askSizes, bigLcdOverflows, bigLcdSizes, hereKeyName, lcdBigCap, lcdLines, lcdReduce, lcdText } from './remote-logic.ts';
 import type { ConfirmAsk, HereVariant, LcdLines, LcdState, LcdView, RemoteKey, RemoteScreen } from './remote-logic.ts';
 
 // ===== L'annonce : la première ligne défile par cases (§ 8.2, décision de Rusmir du 17/12) =====
@@ -171,9 +171,12 @@ export const END_COUNTER_MS = 200;
 
 export type EndLcdInput = { rewindClaimed: boolean; duration: number; now: number; deviceName: string | null; title: string };
 
-/** Une ligne d'un écran en grand : son texte, sa taille au plus (cqh, à l'échelle du dessin), et si elle nomme la touche
- * à presser (elle clignote lentement). */
-export type BigLcdLine = { text: string; maxCqh: number; blink: boolean };
+/**
+ * Une ligne d'un écran en grand : son texte, sa taille au plus (cqh, à l'échelle du dessin), si elle nomme la touche à
+ * presser (elle clignote lentement), et sa taille au moins — le titre du film, jamais sous les petites lignes de la
+ * lecture (spec § 8 : « le titre du film, qui défile s'il est trop long ») ; les autres n'en ont pas.
+ */
+export type BigLcdLine = { text: string; maxCqh: number; blink: boolean; minCqh?: number };
 export type EndLcd = { kind: 'big'; lines: BigLcdLine[] } | { kind: 'lines'; lines: LcdLines };
 
 /** Les plafonds de la maquette (maquette-fin-du-film.webp), × LCD_BIG_SCALE : 1ʳᵉ ligne 34, 2ᵉ 26, la ligne qui nomme la touche 24. */
@@ -181,18 +184,20 @@ const END_CAP = { first: lcdBigCap(34), second: lcdBigCap(26), key: lcdBigCap(24
 
 /**
  * Les lignes d'un écran en grand, chacune passée par `lcdText` ; `key` : celle qui nomme la touche à presser (elle
- * clignote). Les plafonds de la maquette de la fin du film valent pour tous (maquette-ecrans-du-cast.webp : les mêmes).
+ * clignote) ; `title` : le titre du film (plancher LCD_LAYOUT.lineCqh). Les plafonds de la maquette de la fin du film
+ * valent pour tous (maquette-ecrans-du-cast.webp : les mêmes).
  */
-function bigLines(...lines: [string, 'key'?][]): BigLcdLine[] {
-  return lines.map(([text, key], n) => ({
+function bigLines(...lines: [string, ('key' | 'title')?][]): BigLcdLine[] {
+  return lines.map(([text, role], n) => ({
     text: lcdText(text),
-    maxCqh: n === 0 ? END_CAP.first : key === 'key' || n > 1 ? END_CAP.key : END_CAP.second,
-    blink: key === 'key',
+    maxCqh: n === 0 ? END_CAP.first : role === 'key' || n > 1 ? END_CAP.key : END_CAP.second,
+    blink: role === 'key',
+    ...(role === 'title' ? { minCqh: LCD_LAYOUT.lineCqh } : {}),
   }));
 }
 
 /** Un écran en grand de la fin du film. */
-function bigScreen(...lines: [string, 'key'?][]): EndLcd {
+function bigScreen(...lines: [string, ('key' | 'title')?][]): EndLcd {
   return { kind: 'big', lines: bigLines(...lines) };
 }
 
@@ -226,13 +231,20 @@ export function endLcd(s: EndRewind, i: EndLcdInput): EndLcd {
 /** RETOUR pendant le rembobinage : la question du § 7, qui dit ce qu'on perd (maquette, écran 4). */
 export const END_LEAVE_ASK: ConfirmAsk = { question: lcdText('Sortir sans le crédit ?'), press: lcdText('Réappuyer sur retour') };
 
-/** Un écran en grand mis en page : chaque ligne à sa taille (`bigLcdSizes`) ; `first` identifie son annonce (§ 8.2). */
-export type BigLcdView = { kind: 'big'; lines: { text: string; cqh: number; blink: boolean }[]; first: string };
+/**
+ * Un écran en grand mis en page : chaque ligne à sa taille (`bigLcdSizes`), et si elle défile (`scroll` : le titre qui ne
+ * tient pas à son plancher, en boucle comme celui de la lecture) ; `first` identifie son annonce (§ 8.2).
+ */
+export type BigLcdView = { kind: 'big'; lines: { text: string; cqh: number; blink: boolean; scroll: boolean }[]; first: string };
 
-/** Un écran en grand mis en page dans la vitre `glass` : chaque ligne à la taille qui tient (`bigLcdSizes`). */
+/** Un écran en grand mis en page dans la vitre `glass` : chaque ligne à la taille qui tient (`bigLcdSizes`), ou qui défile. */
 function bigView(lines: BigLcdLine[], glass: { l: number; h: number }): BigLcdView {
   const sizes = bigLcdSizes(lines, glass);
-  return { kind: 'big', lines: lines.map((l, n) => ({ text: l.text, cqh: sizes[n], blink: l.blink })), first: lines[0].text };
+  return {
+    kind: 'big',
+    lines: lines.map((l, n) => ({ text: l.text, cqh: sizes[n], blink: l.blink, scroll: bigLcdOverflows(l.text, sizes[n], glass) })),
+    first: lines[0].text,
+  };
 }
 
 /**
@@ -294,7 +306,8 @@ function exitsLine(here: HereVariant): string {
  * « CONNEXION… » et le nom de la télé (castDeviceLabel : « LA TÉLÉ » inconnue), « CHARGEMENT… » et le titre, puis
  * « ANNULER : APPUYER SUR STOP » ; « LIAISON PERDUE », PLAY pour réessayer — « APPEL DE {TÉLÉ}… » le temps de la
  * réponse —, TÉLÉPHONE et RETOUR ; un échec, sa première ligne selon l'avis, « REPRENDRE » après un arrêt venu de la télé.
- * Le nom de la télé et le titre sont écrits en entier : la ligne prend la taille qui tient (screenView).
+ * Le nom de la télé est écrit en entier, à la taille qui tient (screenView) ; le titre aussi, jamais sous les petites
+ * lignes de la lecture — trop long, il défile en boucle comme le titre de la lecture.
  */
 export function screenLcd(screen: CastScreen, i: ScreenLcdInput): BigLcdLine[] {
   const tv = castDeviceLabel(i.deviceName);
@@ -305,7 +318,7 @@ export function screenLcd(screen: CastScreen, i: ScreenLcdInput): BigLcdLine[] {
       // Un titre inconnu ne laisse pas une ligne vide au milieu de l'écran.
       return i.title.trim() === ''
         ? bigLines(['Chargement…'], ['Annuler : appuyer sur STOP', 'key'])
-        : bigLines(['Chargement…'], [i.title], ['Annuler : appuyer sur STOP', 'key']);
+        : bigLines(['Chargement…'], [i.title, 'title'], ['Annuler : appuyer sur STOP', 'key']);
     case 'lost':
       if (i.calling) return bigLines(['Liaison perdue'], [`Appel de ${tv}…`]);
       return bigLines(['Liaison perdue'], ['Réessayer : appuyer sur PLAY', 'key'], [exitsLine(i.here)]);

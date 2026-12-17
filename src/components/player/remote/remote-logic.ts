@@ -380,15 +380,42 @@ export function lcdBigCap(cqh: number): number {
  * sa largeur » —, plafonnée à son `maxCqh` ; puis, si leur somme dépasse LCD_BIG_SUM_CQH, toutes réduites dans la même
  * proportion : l'ensemble tient en hauteur. La largeur se compte caractère par caractère (`lcdWidthEm`). La mise en page
  * se fait dans la plaque, avant la mise à l'échelle : l'écran tient de la même façon sur tous les écrans.
+ *
+ * Une ligne à plancher (`minCqh` : le titre du film, jamais sous les petites lignes de la lecture) ne descend jamais
+ * dessous, même si elle ne tient plus en largeur — elle défile alors (bigLcdOverflows) ; si la réduction commune l'y
+ * ferait descendre, elle s'arrête à son plancher et les autres lignes cèdent le reste, dans la même proportion entre elles.
  */
-export function bigLcdSizes(lines: readonly { text: string; maxCqh: number }[], glass: { l: number; h: number }): number[] {
+export function bigLcdSizes(
+  lines: readonly { text: string; maxCqh: number; minCqh?: number }[],
+  glass: { l: number; h: number },
+): number[] {
   const room = lcdUsableCqh(glass) * LCD_FILL;
   // Arrondi par défaut au centième : jamais un cheveu de trop.
-  const sizes = lines.map(({ text, maxCqh }) => Math.min(maxCqh, Math.floor((room / lcdWidthEm(text)) * 100) / 100));
+  const sizes = lines.map(({ text, maxCqh, minCqh }) => {
+    const fit = Math.min(maxCqh, Math.floor((room / lcdWidthEm(text)) * 100) / 100);
+    return minCqh === undefined ? fit : Math.max(fit, minCqh);
+  });
   const sum = sizes.reduce((a, b) => a + b, 0);
   if (sum <= LCD_BIG_SUM_CQH) return sizes;
-  // Le millionième absorbe l'erreur du produit (16,8 × 56 / 58,8 vaut 16, pas 15,99).
-  return sizes.map((s) => Math.floor(((s * LCD_BIG_SUM_CQH) / sum) * 100 + 1e-6) / 100);
+  // Les lignes arrêtées à leur plancher, une à une, tant que la réduction des autres en ferait descendre une.
+  const pinned = new Set<number>();
+  for (;;) {
+    const fixed = [...pinned].reduce((a, n) => a + (lines[n].minCqh ?? 0), 0);
+    const rest = sizes.reduce((a, s, n) => (pinned.has(n) ? a : a + s), 0);
+    const room2 = LCD_BIG_SUM_CQH - fixed;
+    const below = lines.findIndex((l, n) => !pinned.has(n) && l.minCqh !== undefined && (sizes[n] * room2) / rest < l.minCqh);
+    if (below >= 0 && pinned.size < lines.length - 1) {
+      pinned.add(below);
+      continue;
+    }
+    // Le millionième absorbe l'erreur du produit (16,8 × 56 / 58,8 vaut 16, pas 15,99).
+    return sizes.map((s, n) => (pinned.has(n) ? lines[n].minCqh ?? s : Math.floor(((s * room2) / rest) * 100 + 1e-6) / 100));
+  }
+}
+
+/** Une ligne d'écran en grand de taille `cqh` ne tient pas dans la largeur que lui donne bigLcdSizes : elle défile. */
+export function bigLcdOverflows(text: string, cqh: number, glass: { l: number; h: number }): boolean {
+  return lcdWidthEm(text) * cqh > lcdUsableCqh(glass) * LCD_FILL + 1e-9;
 }
 
 /**

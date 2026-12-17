@@ -211,9 +211,10 @@ function useAnnounce(first: string | null, presses: number, reducedMotion: boole
  * dans la phase basse ne se verrait pas. À son arrivée, sa première ligne défile d'abord par cases (`frame`), seule, à
  * ANNOUNCE_CQH, dans une fenêtre centrée de ANNOUNCE_CELLS cases : la logique n'y met que des caractères entiers, déjà
  * écrits par la police (lcdGlyphs). Les lecteurs d'écran ont l'écran complet dès l'arrivée, accents compris, jamais les
- * pas du défilement.
+ * pas du défilement. Le titre du film qui ne tient pas à son plancher (`scroll`, bigLcdSizes) défile en boucle comme
+ * celui de la lecture (LcdScroll), figé par « moins de mouvement ».
  */
-function BigLcd({ view, frame, flash }: { view: BigLcdView; frame: AnnounceFrame; flash: DiodeState }) {
+function BigLcd({ view, frame, flash, reducedMotion }: { view: BigLcdView; frame: AnnounceFrame; flash: DiodeState; reducedMotion: boolean }) {
   const flashing = flash.mode === 'blink';
   return (
     <div className={styles.lcdAsk}>
@@ -225,7 +226,12 @@ function BigLcd({ view, frame, flash }: { view: BigLcdView; frame: AnnounceFrame
           {frame.shown}
         </span>
       )}
-      {frame.phase === 'full' && view.lines.map((line) => (
+      {frame.phase === 'full' && view.lines.map((line) => line.scroll ? (
+        // Toute la largeur utile pour défiler ; le texte entier est déjà dit aux lecteurs d'écran, plus haut.
+        <span key={line.text} aria-hidden="true" className={`${styles.lcdAskLine} ${styles.lcdBigScroll}`} style={{ fontSize: `${line.cqh}cqh` }}>
+          <LcdScroll className={styles.lcdBigTitle} text={line.text} mode={reducedMotion ? 'still' : 'loop'} />
+        </span>
+      ) : (
         <span
           key={line.blink && flashing ? `${line.text}:${flash.seq}` : line.text}
           aria-hidden="true"
@@ -463,7 +469,7 @@ export function RetroRemote({ filmId, title, screen, onBack, onSendToTv, onWatch
                   <span className={`${styles.lcdAskLine} ${styles.lcdBlink}`} style={{ fontSize: `${view.pressCqh}cqh` }}><LcdText text={view.press} /></span>
                 </div>
               ) : view.kind === 'big' ? (
-                <BigLcd view={view} frame={frame} flash={keys.diode} />
+                <BigLcd view={view} frame={frame} flash={keys.diode} reducedMotion={night.reducedMotion} />
               ) : (
                 <>
                   {/* Entre le nom de la télé et le titre, au moins deux cases : ils ne se lisent jamais d'une traite. */}

@@ -270,6 +270,17 @@
   display: block;
 }
 
+/* Le titre du film trop long d'un écran en grand (§ 8 ter, correction de la tâche 13f) : jamais sous les petites lignes
+   de la lecture, il défile comme le titre de la lecture, sur toute la largeur utile de la ligne. */
+.lcdBigScroll {
+  align-self: stretch;
+}
+
+/* Centré s'il tient finalement à la mesure de la page ; à gauche dès qu'il défile (.lcdScrolling). */
+.lcdBigTitle:not(.lcdScrolling) {
+  text-align: center;
+}
+
 /* Les pictogrammes de tête (▶, ❚❚, ■, ◀◀) : dessinés par la page, à la couleur de l'encre, posés sur la ligne de base
    comme les segments. Leur taille et leur marge (la place de l'espace qui les suivait) sont posées par RetroRemote.tsx
    depuis remote-logic.ts, qui compte aussi leur largeur (lcdWidthEm). */

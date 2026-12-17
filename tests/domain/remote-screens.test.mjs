@@ -615,3 +615,57 @@ test('ÉCRANS DU CAST: castScreen — les trois écrans du Cast, ni le film ni s
   for (const s of ['waiting', 'lost', 'failed']) assert.equal(RS.castScreen(s), true, s);
   for (const s of ['film', 'ended', null]) assert.equal(RS.castScreen(s), false, String(s));
 });
+
+// ===== Correction de la tâche 13f (contrôleur, 17/12) : le titre d'un écran en grand ne descend jamais sous 12 cqh =====
+// Spec § 8 : « le titre du film (qui défile s'il est trop long) ». Sous le plancher des petites lignes de la lecture
+// (LCD_LAYOUT.lineCqh), il défile en boucle comme le titre de la lecture ; les autres lignes gardent bigLcdSizes, et
+// cèdent si le plancher fait dépasser LCD_BIG_SUM_CQH.
+
+const LONG_TITLE = "Le Seigneur des anneaux : la communauté de l'anneau";
+
+test('ÉCRANS DU CAST: le titre au chargement — jamais sous 12 cqh ; trop long, il défile ; court, rien ne change', () => {
+  assert.equal(RL.LCD_LAYOUT.lineCqh, 12);
+  // La ligne du titre porte le plancher ; aucune autre.
+  assert.deepEqual(screenLcd('waiting', { phase: 'loading' }).map((l) => l.minCqh ?? null), [null, 12, null]);
+  for (const [screen, o] of [['waiting', { phase: 'choosing' }], ['waiting', { phase: 'connecting' }], ['lost', {}], ['lost', { calling: true }], ['failed', { phase: 'idle', notice: notice('load_failed') }]]) {
+    assert.ok(screenLcd(screen, o).every((l) => l.minCqh === undefined), `${screen} ${JSON.stringify(o)}`);
+  }
+  const long = RS.screenView('waiting', { ...SCREEN, phase: 'loading', title: LONG_TITLE }, GLASS);
+  assert.deepEqual(long.lines.map((l) => l.text), ['CHARGEMENT…', RL.lcdText(LONG_TITLE), CANCEL]);
+  assert.equal(long.lines[1].cqh, 12, 'le plancher (il valait 9,41 cqh)');
+  assert.ok(RL.lcdWidthEm(long.lines[1].text) * 12 > USABLE, 'à 12 cqh, il ne tient pas en largeur');
+  assert.deepEqual(long.lines.map((l) => l.scroll), [false, true, false], 'il défile ; les autres lignes, jamais');
+  assert.deepEqual([long.lines[0].cqh, long.lines[2].cqh], [23.8, 16.8], 'les autres lignes gardent bigLcdSizes');
+  assert.ok(long.lines.reduce((a, l) => a + l.cqh, 0) <= RL.LCD_BIG_SUM_CQH + 1e-9, 'la somme tenue');
+  // Un titre court : les tailles d'avant, sans défilement.
+  const short = RS.screenView('waiting', { ...SCREEN, phase: 'loading' }, GLASS);
+  assert.deepEqual(short.lines.map((l) => [l.text, l.cqh, l.scroll]), [['CHARGEMENT…', 22.66, false], ['IMITATION GAME', 17.33, false], [CANCEL, 16, false]]);
+  // Aucun autre écran en grand ne défile.
+  for (const v of [RS.screenView('lost', SCREEN, GLASS), RS.endView({ kind: 'idle' }, INPUT, null, GLASS)]) {
+    assert.ok(v.lines.every((l) => l.scroll === false));
+  }
+});
+
+test('ÉCRAN EN GRAND: une ligne à plancher s\'y arrête, les autres cèdent quand la somme dépasserait 56 cqh', () => {
+  const title = RL.lcdText(LONG_TITLE);
+  const lines = [
+    { text: 'FIN DU FILM', maxCqh: 23.8 }, { text: title, maxCqh: 18.2, minCqh: 12 },
+    { text: 'APPUYER SUR REW', maxCqh: 16.8 }, { text: 'APPUYER SUR REW', maxCqh: 16.8 },
+  ];
+  // 23,8 + 12 + 16,8 + 16,8 = 69,4 : réduite dans la même proportion, la ligne du titre tomberait à 9,68.
+  const s = RL.bigLcdSizes(lines, GLASS);
+  assert.equal(s[1], 12, 'le plancher tient');
+  const sum = s.reduce((a, b) => a + b, 0);
+  assert.ok(sum <= 56 + 1e-9 && sum >= 55.97, `somme ${sum}`);
+  for (const n of [0, 2, 3]) {
+    const exact = (lines[n].maxCqh * (56 - 12)) / (23.8 + 16.8 + 16.8);
+    assert.ok(s[n] <= exact + 1e-9 && s[n] >= exact - 0.01, `${lines[n].text} : ${s[n]} pour ${exact}`);
+  }
+  // Une ligne à plancher qui le dépasse ne change rien : la règle d'avant (tout dans la même proportion).
+  const fits = [{ text: 'FIN DU FILM', maxCqh: 23.8 }, { text: 'IMITATION GAME', maxCqh: 18.2 }, { text: 'APPUYER SUR REW', maxCqh: 16.8 }];
+  assert.deepEqual(RL.bigLcdSizes(fits.map((l, n) => (n === 1 ? { ...l, minCqh: 12 } : l)), GLASS), RL.bigLcdSizes(fits, GLASS));
+  // Ce qui ne tient pas en largeur à sa taille défile (la même place que bigLcdSizes).
+  assert.equal(RL.bigLcdOverflows(title, 12, GLASS), true);
+  assert.equal(RL.bigLcdOverflows('IMITATION GAME', 17.33, GLASS), false);
+  assert.equal(RL.bigLcdOverflows(title, 9.41, GLASS), false, 'à la taille qui tient, il tient');
+});

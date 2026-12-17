@@ -731,3 +731,18 @@ test('TÉLÉCOMMANDE 13f: l\'afficheur des écrans du Cast vient de screenView, 
   // L'écran verrouillé ne s'arme que sur le film (comme avant).
   assert.ok(read('src/components/player/CastPanels.tsx').includes("useLockScreenControls(view === 'remote', title, posterUrl);"));
 });
+
+// Correction de la tâche 13f (contrôleur, 17/12) : le titre trop long d'un écran en grand défile comme celui de la lecture.
+test('TÉLÉCOMMANDE 13f: le titre trop long d\'un écran en grand défile comme celui de la lecture (LcdScroll)', () => {
+  const src = read(COMPONENT);
+  const big = src.slice(src.indexOf('function BigLcd('), src.indexOf('\n}\n', src.indexOf('function BigLcd(')));
+  // Même composant, même logique pure (lcdSlice, lcdScrollAt), même rythme, même règle « moins de mouvement ».
+  assert.ok(/line\.scroll \?/.test(big), 'la logique pure dit quelle ligne défile');
+  assert.ok(big.includes("<LcdScroll className={styles.lcdBigTitle} text={line.text} mode={reducedMotion ? 'still' : 'loop'} />"), 'LcdScroll, en boucle, figé par « moins de mouvement »');
+  // Le dessin seul : le lecteur d'écran a déjà le titre entier (lcdSpoken de BigLcd), jamais deux fois.
+  assert.ok(/<span key=\{line\.text\} aria-hidden="true" className=\{`\$\{styles\.lcdAskLine\} \$\{styles\.lcdBigScroll\}`\}/.test(big), 'dans une ligne cachée aux lecteurs d\'écran');
+  assert.ok(src.includes('<BigLcd view={view} frame={frame} flash={keys.diode} reducedMotion={night.reducedMotion} />'), 'BigLcd sait « moins de mouvement »');
+  const css = read(CSS);
+  assert.ok(/\.lcdBigScroll\s*\{[^}]*align-self:\s*stretch/.test(css), 'la ligne prend toute la largeur utile pour défiler');
+  assert.ok(/\.lcdBigTitle:not\(\.lcdScrolling\)\s*\{[^}]*text-align:\s*center/.test(css), 'centré s\'il tient, à gauche dès qu\'il défile');
+});
