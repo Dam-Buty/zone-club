@@ -216,8 +216,7 @@ touche agit normalement) ; le délai écoulé annule aussi et l'afficheur revien
 ## 8. L'afficheur
 
 Un écran à cristaux liquides gris-vert, rendu dans l'image (verre, reflets, cadre) ; son contenu est du texte vivant
-posé dessus par la page, dans une police d'afficheur à segments sous licence libre (choix au constructeur). Trois
-lignes :
+posé dessus par la page, dans la police **« Afficheur 21 »** (§ 8.1). Trois lignes :
 1. le nom de la télé et le titre du film (qui défile s'il est trop long) ;
 2. le compteur du magnétoscope, en grand, et la durée totale — pas de barre, pas de pourcentage (décision du 20/11) ;
 3. l'état (▶ PLAY, ❚❚ PAUSE, FF x2, REW x4…), la version jouée (VF, VOSTFR, VO, VO · ST EN…) et le volume.
@@ -225,6 +224,56 @@ lignes :
 Les messages (« PAS DE VF POUR CE FILM », « ST GRAND », repli de version) remplacent la ligne 3 le temps de les
 lire ; ceux de plus d'une ligne défilent. Les confirmations, elles, occupent tout l'afficheur, en grand (§ 7). Majuscules, espace insécable avant « ? », « ! » et « : »
 (règle des textes de la borne). Le contenu de l'afficheur est annoncé aux lecteurs d'écran.
+
+### 8.1 La police : un afficheur à 21 segments (décision de Rusmir du 17/12)
+
+Rusmir a refusé Courier Prime (« trop bien définie et moderne pour un appareil des années 90 sur LCD »), puis les deux
+propositions suivantes : DSEG 7 et 14 segments (segments éteints en pavés sombres, Y, V, D et B illisibles :
+« énormément d'artefacts qui rendaient l'affichage défectueux ») et la matrice de points. Il a demandé **21 segments**,
+puis une police **plus grasse**, et a validé la maquette `2026-12-15-telecommande-retro/maquette-afficheur-21.webp`
+(quatre écrans, à la densité du Pixel 9a).
+
+- **« Afficheur 21 »**, police faite par nous, sans licence tierce. Source : `tools/afficheur-21/fabrique.py`
+  (Python, fontTools), qui écrit le `.woff2` servi par le site et `couverture.txt`, la liste des caractères dessinés.
+  Topologie du brevet de G. L. Mason (US 683,133, 1898, domaine public) : la croix à 16 segments, plus 4 coins et une
+  pièce centrale. Dessin droit d'afficheur LCD des années 90, segments à pointes à 45°, fentes régulières.
+- **Mesures** (en 1/1000 em) : cellule 660, cadre 124, barres intérieures et centre 100, diagonales 104, fente 18 ;
+  dessin haut de 1 em ; chasse 0,78 em par caractère, « : » et « . » 0,3 em ; l'espace occupe une case entière.
+- **Choix faits à la loupe** (densité 2,625), à ne pas défaire : « 1 » centré avec drapeau et pied (collé à droite, il
+  se lisait comme une espace) ; « ? » avec un point sous le crochet (avec un jambage, il se lisait « 7 ») ; « Y » en
+  segments droits (à diagonales, il devenait un petit « y » une fois le trait épaissi) ; « V » en « |/ » (aucune
+  combinaison ne dessine un vrai V ; le « U » se lisait « UOL »).
+- **Pas de segments éteints** visibles, même très pâles : ils refaisaient des taches autour du compteur.
+- **Pas d'accents**, comme sur un vrai afficheur : la police dessine É, È, À, Ç… avec la lettre de base, sans rien
+  changer au texte (les lecteurs d'écran lisent toujours les accents). Un caractère que la police ne dessine pas ne
+  s'affiche jamais dans une autre police : il est remplacé avant l'affichage (Œ → OE, Æ → AE, ß → SS, apostrophes et
+  guillemets typographiques → ', & → +, « … » → ..., tout autre → espace).
+- **▶, ❚❚, ■ et ◀◀** ne sont pas des caractères mais des pictogrammes fixes de l'afficheur, dessinés par la page.
+- **Tailles** : en lecture, le compteur à 42 cqh, la durée à 15 cqh, les petites lignes à 12 cqh (comme avant, la
+  maquette les garde). Le dessin étant haut de 1 em, les plafonds des écrans en grand (§ 7, § 8 ter) et leur somme
+  sont multipliés par 0,7 (somme 56 cqh au lieu de 80) ; la largeur se calcule caractère par caractère (0,78 / 0,3 em).
+- Encre, ombre portée et encre de nuit inchangées.
+
+### 8.2 Les annonces défilent par cases (décision de Rusmir du 17/12)
+
+Maquette validée : `2026-12-15-telecommande-retro/maquette-annonce-defilante.mp4` (moitié du haut, « par cases » ;
+Rusmir a écarté le glissement continu, où les lettres se font couper au bord de la vitre).
+
+- **Quand** : à l'arrivée de chaque écran en grand du § 8 ter (fin du film, merci, rembobinage raté, attente, liaison
+  perdue, échecs), et chaque fois que sa première ligne change (« CONNEXION… » puis « CHARGEMENT… »). Pas pour la
+  question de confirmation (§ 7) ni pour une ligne qui répond à un appui sans changer la première ligne (« APPEL DE
+  {TÉLÉ}… »).
+- **Comment** : la première ligne, seule, en très grand (**70 cqh**), traverse l'afficheur **de droite à gauche, une
+  case à la fois**, comme sur un vrai afficheur à segments : une grille de cases de 0,78 × 70 cqh, autant qu'il en tient
+  dans la largeur utile (6 sur l'afficheur de la télécommande), centrée ; le texte entre par la case de droite et
+  avance d'une case toutes les **300 ms** jusqu'à sortir par la gauche ; jamais un caractère coupé. Puis l'afficheur
+  reste vide **350 ms**, et l'écran en grand s'affiche, complet et centré.
+- **Une fois** par arrivée ; l'écran complet reste ensuite.
+- **Un appui pendant le défilement** l'arrête et affiche l'écran complet ; la touche agit comme elle agirait sur l'écran
+  complet (REW rembobine, PLAY réessaie…), et une touche sans effet le fait clignoter (§ 8 ter).
+- **« Moins de mouvement »** (`prefers-reduced-motion`) : pas de défilement, l'écran complet tout de suite.
+- Les lecteurs d'écran reçoivent l'écran complet dès l'arrivée, pas les étapes du défilement.
+- Page cachée puis revenue : le défilement se calcule sur le temps écoulé (fini s'il aurait dû finir).
 
 ## 8 bis. La lumière : relief selon l'inclinaison, et mode nuit
 
@@ -303,8 +352,10 @@ Décision de Rusmir (16/12, « je valide le tout ») : à la fin d'un film sur l
 « BE KIND REWIND » du lecteur, d'un autre style, soit sur la borne sans un mot (film déjà rembobiné). Désormais **rien
 ne part tout seul** : tant que le film concerne la télé, **c'est la télécommande qui reste à l'écran et son afficheur
 qui parle**, dans son style. Il en va de même des panneaux d'attente, de « La télé ne répond plus » et des échecs du
-Cast, qui avaient gardé l'ancien style. Maquette provisoire (vraie image, vraie police, texte posé par la maquette) :
-`docs/superpowers/specs/2026-12-15-telecommande-retro/maquette-fin-du-film.webp` et `maquette-ecrans-du-cast.webp`.
+Cast, qui avaient gardé l'ancien style. Maquette provisoire (vraie image, texte posé par la maquette) :
+`docs/superpowers/specs/2026-12-15-telecommande-retro/maquette-fin-du-film.webp` et `maquette-ecrans-du-cast.webp` —
+leur police (Courier Prime) est remplacée par « Afficheur 21 » (§ 8.1, maquette `maquette-afficheur-21.webp`), et
+chaque écran arrive en faisant défiler sa première ligne (§ 8.2).
 
 **L'écran en grand.** Comme la confirmation (§ 7), ces états effacent les trois lignes et écrivent en grand, centrées,
 deux ou trois lignes : ce qui se passe, puis **ce qu'il faut faire et sur quelle touche**. Chaque ligne prend la plus
@@ -472,11 +523,15 @@ visuel validé est annoncée comme provisoire.
 - **LIGHT garde son choix jusqu'au prochain coucher ou lever du soleil**, puis l'automatique reprend ; LIGHT
   n'allume pas la diode infrarouge.
 - **Coucher et lever du soleil calculés pour Paris**, quel que soit l'endroit où se trouve le visiteur.
+- **Afficheur 21** (§ 8.1, validé à l'image par Rusmir le 17/12) : pas de segments éteints visibles ; caractères hors
+  police remplacés (Œ → OE, & → +, autre → espace) plutôt qu'affichés dans une autre police.
+- **Défilement des annonces** (§ 8.2, règle proposée à Rusmir et validée le 17/12) : à chaque écran en grand du
+  § 8 ter, attente comprise ; une fois par arrivée ; un appui l'arrête et la touche agit ; sans défilement avec « moins
+  de mouvement ».
 
 ## 14. Laissé au constructeur
 
-Noms des fichiers et des composants ; format du fichier de suivi ; police de l'afficheur (sous licence libre) et mise
-en page exacte de ses lignes ; format et compression des images (après mesure) ; pas du volume et cadence de
+Noms des fichiers et des composants ; format du fichier de suivi ; mise en page exacte des lignes de l'afficheur ; format et compression des images (après mesure) ; pas du volume et cadence de
 répétition ; forme des événements nouveaux dans la machine du Cast ; découpe en fichiers (aucun ne dépasse
 1 000 lignes, `VHSPlayer.tsx` ne grossit pas) ; texte exact des messages de l'afficheur dans l'esprit du § 8 ;
 nombre et direction exacts des couches de lumière, et calcul de leurs poids à partir des angles, dans l'esprit du

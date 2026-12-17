@@ -371,6 +371,47 @@ Spec § 8 bis (« Relief la nuit aussi »). Le suivi porte désormais `images.nu
   au repos ; captures. Puis Pixel (contrôleur).
 - [ ] **Step 4: Commit** `feat(telecommande): le relief la nuit aussi, éclairé par la télé`
 
+### Task 13e0: L'afficheur à 21 segments (décision de Rusmir du 17/12) — avant la tâche 13e
+
+**Files:**
+- Create: `public/fonts/afficheur-21.woff2`, produit par `python3 tools/afficheur-21/fabrique.py public/fonts/afficheur-21.woff2` (générateur commité avec la spec ; il réécrit `tools/afficheur-21/couverture.txt`, qui ne doit pas changer)
+- Modify: `src/components/player/remote/RetroRemote.module.css` (`@font-face` « Afficheur 21 », `--remote-lcd-font`, espacement des lettres à 0, pictogrammes), `RetroRemote.tsx`, `remote-logic.ts` (`LCD_ADVANCE_EM`, `askSizes`, `lcdLines`)
+- Delete: `public/fonts/courier-prime-latin-700-normal.woff2` et son `@font-face`, si plus rien ne s'en sert (vérifier `src/`, `app/`, `lib/`, `public/`)
+- Test: `tests/domain/remote-logic.test.mjs`, `tests/domain/retro-remote.test.mjs`, un `tests/domain/afficheur-21.test.mjs`
+
+Spec § 8.1, maquette validée `docs/superpowers/specs/2026-12-15-telecommande-retro/maquette-afficheur-21.webp`.
+
+**Interfaces — produit (consommé par 13e et 13f) :**
+- `LCD_CELL_EM = 0.78`, `LCD_NARROW_EM = 0.3` (« : » et « . »), `LCD_BIG_SCALE = 0.7` dans `remote-logic.ts` ;
+  `LCD_ADVANCE_EM` disparaît.
+- `lcdGlyphs(s: string): string` — ne garde que ce que la police dessine : les caractères de
+  `tools/afficheur-21/couverture.txt`, les lettres accentuées dont la lettre de base y est (la police les dessine
+  elle-même : rien à retirer), l'espace insécable et l'espace fine insécable ; remplace Œ → OE, Æ → AE, ß → SS,
+  ’ ‘ ‚ ʼ “ ” „ " → ', & → +, … → ..., – — → -, tout autre caractère → espace. Le texte lu par les lecteurs d'écran
+  ne passe pas par elle.
+- `lcdWidthEm(s: string): number` — largeur de `lcdGlyphs(s)`, 0,78 em par caractère, 0,3 em pour « : » et « . ».
+- `askSizes` garde sa signature ; largeur par `lcdWidthEm`, plafonds multipliés par `LCD_BIG_SCALE`.
+- Pictogrammes : ▶, ❚❚, ■ et ◀◀ en tête d'une ligne de l'afficheur sont dessinés en SVG (`fill: currentColor`,
+  0,72 em de haut, marge à droite 0,45 em), jamais confiés à une police ; le reste de la ligne passe par `lcdGlyphs`.
+
+- Les tailles de l'écran en lecture ne bougent pas (petites lignes 12 cqh, compteur 42, durée 15 : la maquette les
+  garde) ; seule la question du § 7 change d'échelle (× 0,7, dessin haut de 1 em).
+- Pas de segments éteints ; encre, ombre et encre de nuit inchangées.
+
+- [ ] **Step 1: Tests (rouges)** : `lcdGlyphs` (« AMÉLIE » inchangé ; « ŒUVRE » → « OEUVRE » ; « TOM & JERRY » →
+  « TOM + JERRY » ; « L’ÉTÉ… » → « L'ÉTÉ... » ; « #1 » → «  1 » ; un émoji → espace) ; couverture : pour un corpus (tous
+  les textes de l'afficheur du plan et de la spec, des titres accentués, `lcdText` de chaque), chaque caractère de
+  `lcdGlyphs` est dans la couverture lue dans `couverture.txt` ou une lettre accentuée de base couverte ;
+  `lcdWidthEm('0:42:10') = 5 × 0,78 + 2 × 0,3` ; `askSizes` : « RÉAPPUYER SUR TÉLÉPHONE » tient dans la largeur utile,
+  tailles d'avant × 0,7 ; le CSS charge `/fonts/afficheur-21.woff2` et ne nomme plus Courier Prime ; le fichier de
+  police existe.
+- [ ] **Step 2:** produire la police, rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase` (9 échecs
+  préexistants, aucun nouveau).
+- [ ] **Step 3: Captures** (provisoires) : écran en lecture, la question de RETOUR et de TÉLÉPHONE, de jour et de nuit,
+  aux quatre tailles d'écran, à la densité 2,625 ; chacune examinée à la loupe contre la maquette (aucun caractère dans
+  une autre police, rien de coupé, pictogrammes à leur place).
+- [ ] **Step 4: Commit** `feat(telecommande): l'afficheur à 21 segments`
+
 ### Task 13e: L'écran en grand, et la fin du film sur la télécommande (décision de Rusmir du 16/12)
 
 **Files:**
@@ -382,10 +423,25 @@ Spec § 8 ter (première moitié et dernier paragraphe), maquette `docs/superpow
 
 - **L'écran en grand** : une forme d'afficheur à 2 ou 3 lignes centrées qui efface les trois lignes, comme la question
   du § 7. Généraliser `askSizes` en `bigLcdSizes(lines: readonly { text: string; maxCqh: number }[], glass: { l: number; h: number }): number[]`
-  — chaque ligne à la plus grande taille qui tient dans la largeur utile (même calcul que `askSizes`), puis toutes
-  réduites dans la même proportion si leur somme dépasse **80 cqh** ; la question du § 7 passe par elle sans changer
-  ses tailles (ses tests restent verts). Plafonds de la maquette : 1ʳᵉ ligne 34, 2ᵉ 26 (24 quand elle nomme la touche),
-  3ᵉ 24 ; la ligne qui nomme la touche porte `blink` (même animation que `.lcdBlink`, coupée par « moins de mouvement »).
+  — chaque ligne à la plus grande taille qui tient dans la largeur utile (même calcul que `askSizes`, largeur par
+  `lcdWidthEm` de la tâche 13e0), puis toutes réduites dans la même proportion si leur somme dépasse **56 cqh**
+  (80 × `LCD_BIG_SCALE`) ; la question du § 7 passe par elle sans changer ses tailles (ses tests restent verts).
+  Plafonds de la maquette, multipliés par `LCD_BIG_SCALE` (0,7) : 1ʳᵉ ligne 34, 2ᵉ 26 (24 quand elle nomme la
+  touche), 3ᵉ 24 ; la ligne qui nomme la touche porte `blink` (même animation que `.lcdBlink`, coupée par « moins de
+  mouvement »).
+- **Le défilement des annonces** (spec § 8.2, maquette `maquette-annonce-defilante.mp4`, moitié du haut) — logique
+  pure : `ANNOUNCE_CQH = 70`, `ANNOUNCE_STEP_MS = 300`, `ANNOUNCE_BLANK_MS = 350` ;
+  `announceCells(glass: { l: number; h: number }): number` = nombre de cases de `LCD_CELL_EM × ANNOUNCE_CQH` dans la
+  largeur utile (6 pour la vitre de la télécommande) ;
+  `announceFrame(title: string, elapsedMs: number, cells: number): { phase: 'scroll'; first: number } | { phase: 'blank' } | { phase: 'full' }`
+  — `first` = case du premier caractère, `cells` au départ (rien de visible), moins un toutes les 300 ms, jusqu'à
+  `-lcdGlyphs(title).length` (tout est sorti par la gauche) ; puis `blank` 350 ms ; puis `full`. Le composant dessine
+  la première ligne seule, à 70 cqh, sur une grille de `cells` cases centrée, les caractères hors de la grille non
+  dessinés (jamais un caractère coupé). L'annonce est identifiée par sa première ligne : le défilement repart quand
+  elle change, pas quand une autre ligne change. Un appui pendant le défilement le termine (`full`) et la touche agit
+  normalement ; `prefers-reduced-motion` → `full` d'emblée ; la page ne se réveille qu'aux pas (une minuterie, aucune
+  boucle d'animation) et calcule l'image sur le temps écoulé (page cachée puis revenue : fini s'il aurait dû finir) ;
+  les lecteurs d'écran reçoivent l'écran complet dès l'arrivée. Pas de défilement pour la question du § 7.
 - **Une seule décision de ce que montre la télécommande** : `remoteScreenFor(i: { view: CastView; swapping: boolean }): 'film' | 'ended' | null`
   remplace `showsRemote` et `castCoversPlayer` partout (CastPanels, `remoteActive` de VHSPlayer, VHSEffects) ; `ended`
   ne rend plus `null` : la télécommande reste à l'écran. (La tâche 13f ajoute `waiting`, `lost`, `failed`.)
@@ -409,7 +465,10 @@ Spec § 8 ter (première moitié et dernier paragraphe), maquette `docs/superpow
   `ended` en compensation).
 
 - [ ] **Step 1: Tests (rouges)** : `bigLcdSizes` (une ligne de 28 caractères tient dans la largeur ; trois lignes
-  dont la somme dépasse 80 cqh sont réduites ; la question « SORTIR ? » garde ses tailles d'avant) ; `remoteScreenFor`
+  dont la somme dépasse 56 cqh sont réduites ; la question « SORTIR ? » garde ses tailles d'avant) ; `announceCells`
+  de la vitre = 6 ; `announceFrame` (« FIN DU FILM », 6 cases) : à 0 ms `first` = 6, à 300 ms 5, à 299 ms 6, à
+  17 × 300 ms `blank`, à 17 × 300 + 350 ms `full`, à 10 min `full` ; un appui pendant le défilement → `full` ;
+  reduced motion → `full` à 0 ms ; changer la 2ᵉ ligne ne relance pas, changer la 1ʳᵉ relance ; `remoteScreenFor`
   (`ended` → `'ended'`, `local` et `other-on-tv` → null, `loading` avec changement de version → `'film'`) ; `endReduce` :
   REW → `running` ; double REW → un seul `running` ; à l'échéance → un seul `claim`, aussi vu à `at + 5 min` ; STOP en
   `running` → `idle`, aucun `claim` ; RETOUR en `idle`, `done`, réclamé → `leave` au premier appui ; RETOUR en
@@ -418,7 +477,9 @@ Spec § 8 ter (première moitié et dernier paragraphe), maquette `docs/superpow
   `rewindPromptFor` : `tv: 'ended'` → `wait` ; retour de la télé → jamais `offer`.
 - [ ] **Step 2:** rouge, écrire, vert ; `npx tsc --noEmit` ; `npm run test:phase` (9 échecs préexistants, aucun nouveau).
 - [ ] **Step 3: Banc du Mac** (contrôleur, provisoire) : `.superpowers/sdd/2026-12-15-telecommande-retro/banc-mac/`,
-  le faux récepteur finit le film (IDLE FINISHED, puis séance fermée près de la fin) → écran 1 ; REW → compteur ; crédit
+  le faux récepteur finit le film (IDLE FINISHED, puis séance fermée près de la fin) → « FIN DU FILM » défile par
+  cases (captures à plusieurs pas, examinées à la loupe : jamais un caractère coupé), puis écran 1 ; un appui pendant le
+  défilement l'arrête ; REW → compteur ; crédit
   à la minute (compte du serveur relu) ; STOP pendant → retour à l'écran 1 ; RETOUR → borne, plus de puce ; film déjà
   rembobiné → écran 5 ; TÉLÉPHONE sur un film vu à 100 % → la lecture reprend, pas de « BE KIND REWIND ». Captures au
   cadrage de la maquette.
@@ -430,8 +491,10 @@ Spec § 8 ter (première moitié et dernier paragraphe), maquette `docs/superpow
 - Modify: `remote-screens.ts` (ou `remote-logic.ts`), `RetroRemote.tsx`, `useRemoteKeys.ts`, `CastPanels.tsx` (retrait de `WaitingPanel` et `LostPanel`, et de leurs styles devenus inutiles dans `CastPanels.module.css`), `VHSPlayer.tsx` (sans grossir : `CastPanels` reçoit `onSendToTv` = `sendToTv` et `onWatchHere` = `handleWatchHere`)
 - Test: les mêmes fichiers que 13e, `tests/domain/cast-labels.test.mjs` si des libellés y bougent
 
-Spec § 8 ter (seconde moitié), maquette `maquette-ecrans-du-cast.webp`. Consumes : `bigLcdSizes`, `remoteScreenFor`,
-le `flash` de la tâche 13e.
+Spec § 8 ter (seconde moitié) et § 8.2, maquette `maquette-ecrans-du-cast.webp` (police remplacée par celle de la
+tâche 13e0). Consumes : `bigLcdSizes`, `remoteScreenFor`, le `flash` et le défilement des annonces (`announceFrame`)
+de la tâche 13e — chaque écran d'attente, de liaison perdue et d'échec arrive en faisant défiler sa première ligne ;
+« CONNEXION… » puis « CHARGEMENT… » relance le défilement ; « APPEL DE {TÉLÉ}… » (2ᵉ ligne) ne le relance pas.
 
 - `remoteScreenFor` reçoit aussi `notice: CastState['notice']` et `filmId`, et rend en plus `'waiting'` (vues
   `choosing`, `connecting`, `loading` sans changement de version), `'lost'` (vue `lost`) et `'failed'` (vue `local`
