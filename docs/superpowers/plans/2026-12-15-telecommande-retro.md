@@ -415,7 +415,11 @@ Spec § 8.1, maquette validée `docs/superpowers/specs/2026-12-15-telecommande-r
 ### Task 13e: L'écran en grand, et la fin du film sur la télécommande (décision de Rusmir du 16/12)
 
 **Files:**
-- Create (si `remote-logic.ts` dépasserait 1 000 lignes) : `src/components/player/remote/remote-screens.ts` (logique pure), un crochet `useRemoteEnd.ts`
+- D'abord, sans changer de comportement : déplacer la partie police et défilement de `remote-logic.ts` (976 lignes à
+  `1d2de2d` ; de `LCD_COVERAGE` à `lcdScrollAt`, avec `lcdFitWords`, `lcdSlice`, les pictogrammes) dans
+  `src/components/player/remote/lcd-font.ts` (logique pure), ré-exportée par `remote-logic.ts` pour que les tests et
+  les appelants ne bougent pas ; tests verts avant d'aller plus loin
+- Create : `src/components/player/remote/remote-screens.ts` (logique pure de l'écran en grand, de la fin et du défilement des annonces), un crochet `useRemoteEnd.ts`
 - Modify: `remote-logic.ts` (`showsRemote`, `castCoversPlayer`, `askSizes`), `RetroRemote.tsx`, `RetroRemote.module.css`, `useRemoteKeys.ts`, `CastPanels.tsx`, `VHSPlayer.tsx` (sans grossir), `src/utils/cast-on-open.ts` (`rewindPromptFor`)
 - Test: `tests/domain/remote-logic.test.mjs` (ou un `remote-screens.test.mjs`), `tests/domain/retro-remote.test.mjs`, le test de `rewindPromptFor`
 
@@ -432,12 +436,15 @@ Spec § 8 ter (première moitié et dernier paragraphe), maquette `docs/superpow
 - **Le défilement des annonces** (spec § 8.2, maquette `maquette-annonce-defilante.mp4`, moitié du haut) — logique
   pure : `ANNOUNCE_CQH = 70`, `ANNOUNCE_STEP_MS = 300`, `ANNOUNCE_BLANK_MS = 350` ;
   `announceCells(glass: { l: number; h: number }): number` = nombre de cases de `LCD_CELL_EM × ANNOUNCE_CQH` dans la
-  largeur utile (6 pour la vitre de la télécommande) ;
-  `announceFrame(title: string, elapsedMs: number, cells: number): { phase: 'scroll'; first: number } | { phase: 'blank' } | { phase: 'full' }`
-  — `first` = case du premier caractère, `cells` au départ (rien de visible), moins un toutes les 300 ms, jusqu'à
-  `-lcdGlyphs(title).length` (tout est sorti par la gauche) ; puis `blank` 350 ms ; puis `full`. Le composant dessine
-  la première ligne seule, à 70 cqh, sur une grille de `cells` cases centrée, les caractères hors de la grille non
-  dessinés (jamais un caractère coupé). L'annonce est identifiée par sa première ligne : le défilement repart quand
+  largeur utile (6 pour la vitre de la télécommande) ; la fenêtre fait `cells × LCD_CELL_EM` em, centrée ;
+  `announceFrame(title: string, elapsedMs: number, cells: number): { phase: 'scroll'; shown: string; padEm: number } | { phase: 'blank' } | { phase: 'full' }`
+  — au pas k (k = floor(elapsedMs / 300)), k caractères de `lcdGlyphs(title)` sont entrés par la droite, puis, une
+  fois le dernier entré, une case vide de plus à chaque pas (`padEm` = leur largeur, à droite) ; `shown` = les
+  derniers caractères entrés qui tiennent ENTIERS dans la fenêtre moins `padEm` (largeurs par `lcdWidthEm` : un
+  caractère étroit avance de sa propre largeur ; réutiliser la logique de `lcdSlice` de la tâche 13e0, pas une grille
+  fixe), calés à droite ; `scroll` tant que k < longueur + `cells`, puis `blank` 350 ms, puis `full`. Le composant
+  dessine la première ligne seule, à 70 cqh, dans la fenêtre, `white-space: pre` (jamais un caractère coupé).
+  L'annonce est identifiée par sa première ligne : le défilement repart quand
   elle change, pas quand une autre ligne change. Un appui pendant le défilement le termine (`full`) et la touche agit
   normalement ; `prefers-reduced-motion` → `full` d'emblée ; la page ne se réveille qu'aux pas (une minuterie, aucune
   boucle d'animation) et calcule l'image sur le temps écoulé (page cachée puis revenue : fini s'il aurait dû finir) ;
@@ -466,8 +473,10 @@ Spec § 8 ter (première moitié et dernier paragraphe), maquette `docs/superpow
 
 - [ ] **Step 1: Tests (rouges)** : `bigLcdSizes` (une ligne de 28 caractères tient dans la largeur ; trois lignes
   dont la somme dépasse 56 cqh sont réduites ; la question « SORTIR ? » garde ses tailles d'avant) ; `announceCells`
-  de la vitre = 6 ; `announceFrame` (« FIN DU FILM », 6 cases) : à 0 ms `first` = 6, à 300 ms 5, à 299 ms 6, à
-  17 × 300 ms `blank`, à 17 × 300 + 350 ms `full`, à 10 min `full` ; un appui pendant le défilement → `full` ;
+  de la vitre = 6 ; `announceFrame` (« FIN DU FILM », 6 cases) : à 0 ms `shown` = '' , à 299 ms '' , à 300 ms
+  'F', à 6 × 300 ms 'FIN DU', à 7 × 300 ms 'IN DU ', à 12 × 300 ms ' FILM' avec `padEm` = 0,78, à 16 × 300 ms 'M',
+  à 17 × 300 ms `blank`, à 17 × 300 + 350 ms `full`, à 10 min `full` ; « CONNEXION… » (écrit « CONNEXION... ») : les
+  points étroits entrent un par pas et `shown` ne dépasse jamais la fenêtre ; un appui pendant le défilement → `full` ;
   reduced motion → `full` à 0 ms ; changer la 2ᵉ ligne ne relance pas, changer la 1ʳᵉ relance ; `remoteScreenFor`
   (`ended` → `'ended'`, `local` et `other-on-tv` → null, `loading` avec changement de version → `'film'`) ; `endReduce` :
   REW → `running` ; double REW → un seul `running` ; à l'échéance → un seul `claim`, aussi vu à `at + 5 min` ; STOP en

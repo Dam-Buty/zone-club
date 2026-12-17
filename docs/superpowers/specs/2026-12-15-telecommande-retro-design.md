@@ -241,9 +241,11 @@ puis une police **plus grasse**, et a validé la maquette `2026-12-15-telecomman
   dessin haut de 1 em ; chasse 0,78 em par caractère ; « : », « . », « ' » et « , » étroits, 0,3 em (une apostrophe
   dans une case entière se lisait comme une espace : « L 'ÉTÉ ») ; l'espace occupe une case entière.
 - **Jamais un caractère coupé** (la raison pour laquelle Rusmir a écarté le glissement continu, § 8.2) : une ligne
-  trop longue qui défile (titre, message) avance **d'une case entière à la fois**, dans une fenêtre d'un nombre entier
-  de cases ; le nom de la télé, s'il dépasse sa place, est coupé aux mots entiers (au premier mot coupé à une case
-  entière s'il ne tient pas seul) — « TÉLÉVISEUR PIÈCE À VIVRE » ne déborde plus sur le titre.
+  trop longue qui défile (titre, message) avance **d'un caractère entier à la fois** (une case, ou 0,3 em pour un
+  caractère étroit), et la fenêtre ne montre que des caractères entiers ; le nom de la télé tient en 40 % de la ligne,
+  coupé aux mots entiers sans finir sur un mot d'une lettre (premier mot trop long : coupé à un caractère entier), à
+  deux cases au moins du titre — « TÉLÉVISEUR PIÈCE À VIVRE » s'écrit « TÉLÉVISEUR PIÈCE ». Le « X » allume ses quatre
+  coins (sans eux il paraissait minuscule). « ı » est dessiné en I par la police elle-même.
 - **Choix faits à la loupe** (densité 2,625), à ne pas défaire : « 1 » centré avec drapeau et pied (collé à droite, il
   se lisait comme une espace) ; « ? » avec un point sous le crochet (avec un jambage, il se lisait « 7 ») ; « Y » en
   segments droits (à diagonales, il devenait un petit « y » une fois le trait épaissi) ; « V » en « |/ » (aucune
@@ -269,11 +271,12 @@ Rusmir a écarté le glissement continu, où les lettres se font couper au bord 
   perdue, échecs), et chaque fois que sa première ligne change (« CONNEXION… » puis « CHARGEMENT… »). Pas pour la
   question de confirmation (§ 7) ni pour une ligne qui répond à un appui sans changer la première ligne (« APPEL DE
   {TÉLÉ}… »).
-- **Comment** : la première ligne, seule, en très grand (**70 cqh**), traverse l'afficheur **de droite à gauche, une
-  case à la fois**, comme sur un vrai afficheur à segments : une grille de cases de 0,78 × 70 cqh, autant qu'il en tient
-  dans la largeur utile (6 sur l'afficheur de la télécommande), centrée ; le texte entre par la case de droite et
-  avance d'une case toutes les **300 ms** jusqu'à sortir par la gauche ; jamais un caractère coupé. Puis l'afficheur
-  reste vide **350 ms**, et l'écran en grand s'affiche, complet et centré.
+- **Comment** : la première ligne, seule, en très grand (**70 cqh**), traverse l'afficheur **de droite à gauche, un
+  caractère à la fois**, comme sur un vrai afficheur à segments : une fenêtre de la largeur de 6 cases de 0,78 × 70 cqh
+  (ce qui tient dans la largeur utile de la télécommande), centrée ; le texte entre par la droite et avance d'un
+  caractère entier toutes les **300 ms** jusqu'à sortir par la gauche (un caractère étroit — « . » de « … » écrit
+  « ... » — avance de sa propre largeur) ; la fenêtre ne montre que des caractères entiers. Puis l'afficheur reste
+  vide **350 ms**, et l'écran en grand s'affiche, complet et centré.
 - **Une fois** par arrivée ; l'écran complet reste ensuite.
 - **Un appui pendant le défilement** l'arrête et affiche l'écran complet ; la touche agit comme elle agirait sur l'écran
   complet (REW rembobine, PLAY réessaie…), et une touche sans effet le fait clignoter (§ 8 ter).
