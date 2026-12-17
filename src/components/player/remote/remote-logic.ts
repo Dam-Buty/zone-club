@@ -347,31 +347,109 @@ export function confirmLcd(key: ConfirmKey, here: HereVariant): ConfirmAsk {
  * Un test vérifie que la feuille dit la même chose.
  */
 export const LCD_LAYOUT = { timeCqh: 42, lineCqh: 12, padTopCqh: 7, padBottomCqh: 6, padSideCqw: 3.6 } as const;
+
+// ===== La police de l'afficheur : « Afficheur 21 », à 21 segments (§ 8.1, décision de Rusmir du 17/12) =====
+
 /**
- * Chasse d'un caractère de Courier Prime 700, la police de l'afficheur : 1 228 / 2 048 em, relue dans
- * public/fonts/courier-prime-latin-700-normal.woff2 (la même pour toutes ses lettres, et pour ses replis Courier New,
- * 1 229 / 2 048, et monospace). La largeur d'un texte est donc son nombre de caractères fois la chasse.
+ * Les caractères que dessine « Afficheur 21 » : tools/afficheur-21/couverture.txt, que le générateur écrit avec la police
+ * (un test vérifie qu'ils sont les mêmes). La police dessine en plus, sans accent et en capitale, les minuscules et les
+ * lettres de U+00C0 à U+017F dont la lettre de base est ici, l'espace insécable et l'espace fine insécable.
  */
-export const LCD_ADVANCE_EM = 1228 / 2048;
-/** La touche à rappuyer, au plus (cqh) : plus petite que la question, et les deux lignes tiennent en hauteur. */
+export const LCD_COVERAGE = " !'()*+,-./0123456789:<=>?ABCDEFGHIJKLMNOPQRSTUVWXYZ_«·»×";
+/** Chasse d'un caractère, espace comprise, en em : la cellule (660) et ses deux approches (60), en 1/1000 em. */
+export const LCD_CELL_EM = 0.78;
+/** Chasse de « : » et de « . », étroits. */
+export const LCD_NARROW_EM = 0.3;
+/**
+ * Le dessin d'« Afficheur 21 » est haut de 1 em (les capitales de la police d'avant, environ 0,6 em) : les plafonds des
+ * écrans en grand (§ 7, § 8 ter) sont multipliés par ce facteur.
+ */
+export const LCD_BIG_SCALE = 0.7;
+
+const LCD_COVERED = new Set(LCD_COVERAGE);
+const NBSP = ' ';
+const NNBSP = ' ';
+/** Ce que la police ne dessine pas mais qui a un équivalent qu'elle dessine (§ 8.1). */
+const LCD_SUBSTITUTES: Readonly<Record<string, string>> = {
+  Œ: 'OE', œ: 'oe', Æ: 'AE', æ: 'ae', ß: 'SS',
+  '’': "'", '‘': "'", '‚': "'", 'ʼ': "'", '“': "'", '”': "'", '„': "'", '"': "'",
+  '&': '+', '…': '...', '–': '-', '—': '-',
+};
+
+/** La police dessine `c` : la table de caractères que tools/afficheur-21/fabrique.py écrit, règle pour règle. */
+function lcdDraws(c: string): boolean {
+  if (LCD_COVERED.has(c) || c === NBSP || c === NNBSP) return true;
+  const cp = c.codePointAt(0) ?? 0;
+  if (!((cp >= 0x61 && cp <= 0x7a) || (cp >= 0xc0 && cp <= 0x17f))) return false;
+  return LCD_COVERED.has(c.normalize('NFD')[0].toUpperCase());
+}
+
+/**
+ * Ce que l'afficheur écrit d'un texte : seulement ce que la police dessine (§ 8.1), pour qu'aucun caractère ne s'affiche
+ * jamais dans une autre police. Rien de ce qu'elle dessine n'est remplacé : les lettres accentuées restent telles quelles
+ * (elle les dessine sans accent). Œ → OE, Æ → AE, ß → SS, apostrophes et guillemets typographiques → ', & → +,
+ * … → ..., – et — → - ; tout autre caractère → une espace. Un accent resté séparé de sa lettre se recompose avec elle,
+ * ou disparaît (comme le sélecteur de variante d'un émoji) : il n'occupe jamais de case. Le texte lu par les lecteurs
+ * d'écran ne passe pas par ici.
+ */
+export function lcdGlyphs(s: string): string {
+  let out = '';
+  for (const c of s.normalize('NFC')) {
+    if (lcdDraws(c)) out += c;
+    else if (!/\p{M}/u.test(c)) out += LCD_SUBSTITUTES[c] ?? ' ';
+  }
+  return out;
+}
+
+/** La largeur de `lcdGlyphs(s)`, en em : LCD_CELL_EM par caractère, LCD_NARROW_EM pour « : » et « . ». */
+export function lcdWidthEm(s: string): number {
+  let cells = 0;
+  let narrow = 0;
+  for (const c of lcdGlyphs(s)) {
+    if (c === ':' || c === '.') narrow += 1;
+    else cells += 1;
+  }
+  return cells * LCD_CELL_EM + narrow * LCD_NARROW_EM;
+}
+
+/** Les pictogrammes fixes de l'afficheur : ▶, ❚❚, ■ et ◀◀, dessinés par la page, jamais par une police (§ 8.1). */
+export type LcdPictogram = 'play' | 'pause' | 'stop' | 'rewind';
+const LCD_PICTOGRAMS: readonly (readonly [string, LcdPictogram])[] = [['▶', 'play'], ['❚❚', 'pause'], ['■', 'stop'], ['◀◀', 'rewind']];
+
+/**
+ * Une ligne de l'afficheur telle que la page la dessine : son pictogramme de tête (▶, ❚❚, ■ ou ◀◀ suivi d'une espace,
+ * qui devient la marge du pictogramme), puis le reste passé par `lcdGlyphs`. Ailleurs dans la ligne, ces signes sont des
+ * caractères comme les autres : une espace.
+ */
+export function lcdDrawn(s: string): { icon: LcdPictogram | null; text: string } {
+  for (const [mark, icon] of LCD_PICTOGRAMS) {
+    if (s === mark || s.startsWith(`${mark} `)) return { icon, text: lcdGlyphs(s.slice(mark.length + 1)) };
+  }
+  return { icon: null, text: lcdGlyphs(s) };
+}
+
+/** La touche à rappuyer, au plus (cqh), avant la mise à l'échelle du dessin : plus petite que la question. */
 export const LCD_ASK_PRESS_MAX_CQH = 30;
 /** Part de la largeur utile qu'une ligne de la question remplit au plus : une marge pour l'arrondi du rendu. */
 const LCD_ASK_FILL = 0.97;
 
+/** Un plafond d'écran en grand, à l'échelle du dessin d'« Afficheur 21 » (× LCD_BIG_SCALE), au centième. */
+function bigCap(cqh: number): number {
+  return Math.round(cqh * LCD_BIG_SCALE * 100) / 100;
+}
+
 /**
  * Les tailles des deux lignes de la question, en cqh : pour chacune, la plus grande qui la fait tenir dans la largeur
  * utile de la vitre `glass` (pixels de l'image, `suivi.afficheur`), sans défiler ni déborder — « sur toute sa largeur » —,
- * plafonnée à la taille du compteur pour la question, à LCD_ASK_PRESS_MAX_CQH pour la touche à rappuyer. La mise en page
- * se fait dans la plaque, avant la mise à l'échelle : la question tient de la même façon sur tous les écrans.
+ * plafonnée à la taille du compteur pour la question, à LCD_ASK_PRESS_MAX_CQH pour la touche à rappuyer, ces deux
+ * plafonds × LCD_BIG_SCALE. La largeur se compte caractère par caractère (`lcdWidthEm`). La mise en page se fait dans la
+ * plaque, avant la mise à l'échelle : la question tient de la même façon sur tous les écrans.
  */
 export function askSizes(ask: ConfirmAsk, glass: { l: number; h: number }): { question: number; press: number } {
   const usableCqh = ((100 - 2 * LCD_LAYOUT.padSideCqw) / 100) * (glass.l / glass.h) * 100 * LCD_ASK_FILL;
-  const fit = (text: string, max: number) => {
-    const chars = [...text.normalize('NFC')].length;
-    // Arrondi par défaut au centième : jamais un cheveu de trop.
-    return Math.min(max, Math.floor((usableCqh / (chars * LCD_ADVANCE_EM)) * 100) / 100);
-  };
-  return { question: fit(ask.question, LCD_LAYOUT.timeCqh), press: fit(ask.press, LCD_ASK_PRESS_MAX_CQH) };
+  // Arrondi par défaut au centième : jamais un cheveu de trop.
+  const fit = (text: string, max: number) => Math.min(max, Math.floor((usableCqh / lcdWidthEm(text)) * 100) / 100);
+  return { question: fit(ask.question, bigCap(LCD_LAYOUT.timeCqh)), press: fit(ask.press, bigCap(LCD_ASK_PRESS_MAX_CQH)) };
 }
 
 /** Ce que montre l'afficheur : la question de confirmation seule, ou ses trois lignes. */

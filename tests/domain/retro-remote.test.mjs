@@ -311,18 +311,28 @@ test('TÉLÉCOMMANDE PHOTO: chaque touche a un nom, l\'afficheur est annoncé po
 
 test('TÉLÉCOMMANDE PHOTO: police de l\'afficheur en une seule propriété, hauteur en dvh, fondu de la course', () => {
   const css = read(CSS);
-  assert.ok(/--remote-lcd-font:\s*'Courier Prime', 'Courier New', monospace;/.test(css), 'Courier Prime, à un seul endroit');
+  assert.ok(/--remote-lcd-font:\s*'Afficheur 21', monospace;/.test(css), 'Afficheur 21, à un seul endroit');
   assert.equal((css.match(/--remote-lcd-font:/g) ?? []).length, 1, 'une seule définition');
   assert.ok(/font-family:\s*var\(--remote-lcd-font\)/.test(css));
-  // Courier Prime (choix de Rusmir), servie par le site depuis public/fonts/, licence et provenance écrites.
-  const face = css.match(/@font-face\s*\{([^}]*)\}/)?.[1] ?? '';
-  assert.ok(/font-family:\s*'Courier Prime'/.test(face), '@font-face de Courier Prime');
-  assert.ok(/font-weight:\s*700/.test(face) && /font-display:\s*swap/.test(face), 'graisse 700, font-display: swap');
-  assert.ok(face.includes("url('/fonts/courier-prime-latin-700-normal.woff2') format('woff2')"), 'servie depuis public/fonts/');
-  const file = path.join(ROOT, 'public/fonts/courier-prime-latin-700-normal.woff2');
-  assert.ok(existsSync(file), 'le fichier de police est dans le dépôt');
-  assert.equal(readFileSync(file).subarray(0, 4).toString('latin1'), 'wOF2', 'un vrai WOFF2');
-  assert.ok(css.includes('SIL Open Font License 1.1') && css.includes('@fontsource/courier-prime 5.3.0'), 'licence et provenance');
+  // « Afficheur 21 » (décision de Rusmir du 17/12, § 8.1), faite par nous, servie par le site depuis public/fonts/.
+  const faces = css.match(/@font-face\s*\{[^}]*\}/g) ?? [];
+  assert.equal(faces.length, 1, 'une seule police déclarée');
+  const face = faces[0];
+  assert.ok(/font-family:\s*'Afficheur 21'/.test(face), '@font-face d\'Afficheur 21');
+  assert.ok(face.includes("url('/fonts/afficheur-21.woff2') format('woff2')"), 'servie depuis public/fonts/');
+  // Une seule graisse dessinée : jamais de gras simulé, qui épaissirait les segments jusqu'à boucher les fentes.
+  assert.ok(/font-weight:\s*400/.test(face), 'déclarée en graisse normale');
+  const lcdFace = css.match(/\.lcdFace\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.ok(/font-weight:\s*400/.test(lcdFace) && /font-synthesis:\s*none/.test(lcdFace), 'l\'afficheur la demande en graisse normale, sans gras simulé');
+  // Jamais le texte de l'afficheur dans une autre police le temps qu'elle arrive : elle est préchargée avec les images.
+  assert.ok(/font-display:\s*block/.test(face), 'font-display: block');
+  assert.ok(css.includes('tools/afficheur-21/fabrique.py'), 'la provenance : notre générateur');
+  // Courier Prime a disparu : ni nommée, ni servie.
+  for (const rel of [COMPONENT, CSS, `${DIR}/remote-logic.ts`]) assert.ok(!/courier/i.test(read(rel)), `${rel} nomme encore Courier`);
+  assert.equal(existsSync(path.join(ROOT, 'public/fonts/courier-prime-latin-700-normal.woff2')), false, 'l\'ancien fichier est retiré');
+  // La chasse se compte caractère par caractère (lcdWidthEm) : aucun espacement ajouté entre les lettres.
+  const spacings = [...css.matchAll(/letter-spacing:\s*([^;]+);/g)].map((m) => m[1].trim());
+  assert.ok(spacings.length >= 1 && spacings.every((v) => v === '0'), `letter-spacing : ${spacings.join(', ')}`);
   for (const rel of [COMPONENT, CSS]) assert.ok(!read(rel).includes('fonts.googleapis'), `${rel} : pas de Google Fonts`);
   assert.ok(css.includes('100dvh'), 'la hauteur suit la barre d\'adresse mobile');
   assert.ok(/var\(--remote-travel\)/.test(css) && read(COMPONENT).includes('REMOTE_TRAVEL_MS'), 'la course (40 ms) vient de la constante');
@@ -380,7 +390,7 @@ test('TÉLÉCOMMANDE PHOTO: les images sont préchargées dès que le Cast déma
   assert.ok(hook.includes("'loading'"), 'au chargement d\'un film sur une séance déjà ouverte');
   // La police de l'afficheur part avec les images : le texte ne change pas de forme à l'apparition.
   const preload = src.slice(src.indexOf('export function preloadRetroRemote('), src.indexOf('export function useRetroRemotePreload('));
-  assert.ok(/document\.fonts[^\n]*\.load\('700 1em "Courier Prime"'\)/.test(preload), 'document.fonts.load de Courier Prime');
+  assert.ok(/document\.fonts[^\n]*\.load\('1em "Afficheur 21"'\)/.test(preload), 'document.fonts.load d\'Afficheur 21');
   assert.ok(/try \{[\s\S]*document\.fonts[\s\S]*\} catch/.test(preload), 'sous try');
 });
 
@@ -462,28 +472,33 @@ test('TÉLÉCOMMANDE 13c: la question tient dans la vitre du suivi, sans défile
   assert.ok(new RegExp(`\\.lcdFace\\s*\\{[^}]*padding:\\s*${L.padTopCqh}cqh ${L.padSideCqw}cqw ${L.padBottomCqh}cqh;`).test(css), 'marges de .lcdFace');
   assert.ok(new RegExp(`\\.lcdTime\\s*\\{[^}]*font-size:\\s*${L.timeCqh}cqh;`).test(css), 'taille du compteur');
   assert.ok(new RegExp(`\\.lcdTop,\\s*\\.lcdBottom\\s*\\{[^}]*font-size:\\s*${L.lineCqh}cqh;`).test(css), 'taille des lignes ordinaires');
-  // Chasse fixe de Courier Prime 700 (1 228 / 2 048 em, relue dans la police ; Courier New : 1 229 / 2 048).
-  assert.equal(RL.LCD_ADVANCE_EM, 1228 / 2048);
+  // La durée, sous le compteur (§ 8.1 : 15 cqh, comme la maquette validée).
+  assert.ok(/\.lcdTotal\s*\{[^}]*font-size:\s*15cqh;/.test(css), 'taille de la durée');
   // En cqh : la largeur utile de la vitre (sans les marges de côté) et sa hauteur utile (sans celles du haut et du bas).
   const usableW = ((100 - 2 * L.padSideCqw) / 100) * (glass.l / glass.h) * 100;
   const usableH = 100 - L.padTopCqh - L.padBottomCqh;
+  // « Afficheur 21 » est haut de 1 em : les plafonds d'avant (le compteur, LCD_ASK_PRESS_MAX_CQH) × LCD_BIG_SCALE.
+  const caps = { question: 29.4, press: 21 };
+  const hundredth = (x) => Math.round(x * 100) / 100;
+  assert.deepEqual(caps, { question: hundredth(L.timeCqh * 0.7), press: hundredth(RL.LCD_ASK_PRESS_MAX_CQH * 0.7) });
   for (const [key, here] of ASKS) {
     const ask = confirmLcd(key, here);
     const s = RL.askSizes(ask, glass);
     const where = `${key} ${here}`;
-    for (const [text, size, cap] of [[ask.question, s.question, L.timeCqh], [ask.press, s.press, RL.LCD_ASK_PRESS_MAX_CQH]]) {
-      const width = [...text].length * RL.LCD_ADVANCE_EM * size;
+    for (const [text, size, cap] of [[ask.question, s.question, caps.question], [ask.press, s.press, caps.press]]) {
+      const width = RL.lcdWidthEm(text) * size;
       assert.ok(width <= usableW, `${where} « ${text} » : ${width.toFixed(1)} > ${usableW.toFixed(1)} cqh, il déborderait`);
       // « Sur toute sa largeur » : la ligne remplit la largeur utile, sauf si elle a atteint sa taille maximale.
       assert.ok(width >= 0.95 * usableW || size === cap, `${where} « ${text} » : ${(width / usableW * 100).toFixed(0)} % de la largeur`);
       assert.ok(size <= cap, `${where} « ${text} » plafonnée`);
     }
     assert.ok(s.question > s.press, `${where} : la question est la plus grande`);
-    assert.ok(s.press >= 2 * L.lineCqh, `${where} : en grand, au moins deux fois les lignes ordinaires`);
+    // En grand : la règle d'avant (deux fois les lignes ordinaires), à l'échelle du dessin.
+    assert.ok(s.press >= 2 * L.lineCqh * RL.LCD_BIG_SCALE, `${where} : en grand, nettement plus que les lignes ordinaires`);
     assert.ok(s.question + s.press <= usableH, `${where} : les deux lignes tiennent en hauteur`);
   }
-  // RETOUR : « SORTIR ? » à la taille du compteur.
-  assert.equal(RL.askSizes(confirmLcd('retour', 'telephone'), glass).question, L.timeCqh);
+  // RETOUR : « SORTIR ? » au plafond de la question.
+  assert.equal(RL.askSizes(confirmLcd('retour', 'telephone'), glass).question, caps.question);
 });
 
 // Le cycle de la question et du message est décidé par lcdReduce (tests de comportement : remote-logic.test.mjs,
@@ -522,4 +537,26 @@ test('TÉLÉCOMMANDE 13c: l\'afficheur montre la question seule, en grand, la se
   // La question et la touche à rappuyer sont des blocs : le lecteur d'écran les sépare.
   assert.ok(/\.lcdAskLine\s*\{[^}]*display:\s*block/.test(css), 'deux lignes en blocs');
   assert.ok(!/\.lcdAskLine\s*\{[^}]*animation/.test(css), 'la question elle-même ne clignote pas');
+});
+
+// ===== Tâche 13e0 : « Afficheur 21 » (§ 8.1, décision de Rusmir du 17/12) =====
+// L'afficheur écrit ce que la police dessine (lcdDrawn : le pictogramme de tête en SVG, le reste par lcdGlyphs) ; les
+// lecteurs d'écran lisent le texte d'origine, accents et symboles compris.
+test('AFFICHEUR 21: chaque texte de l\'afficheur passe par lcdDrawn, le lecteur d\'écran lit l\'original', () => {
+  const src = read(COMPONENT);
+  assert.ok(src.includes('lcdDrawn('), 'la page dessine ce que décide la logique pure');
+  // Les quatre pictogrammes, dessinés par la page, jamais par une police.
+  for (const icon of ['play', 'pause', 'stop', 'rewind']) assert.ok(new RegExp(`\\b${icon}: \\{`).test(src), `pictogramme ${icon}`);
+  assert.ok(/<svg[^>]*className=\{styles\.lcdIcon\}/.test(src), 'en SVG');
+  const css = read(CSS);
+  const icon = css.match(/\.lcdIcon\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.ok(/fill:\s*currentColor/.test(icon), 'à la couleur de l\'encre, la nuit comme le jour');
+  assert.ok(/height:\s*0\.72em/.test(icon) && /margin-right:\s*0\.45em/.test(icon), '0,72 em de haut, 0,45 em de marge à droite');
+  // Le dessin est caché aux lecteurs d'écran ; le texte d'origine est à côté, hors de la vue.
+  assert.ok(src.includes('aria-hidden="true"') && src.includes('styles.lcdSpoken'), 'le texte d\'origine pour les lecteurs d\'écran');
+  assert.ok(/\.lcdSpoken\s*\{[^}]*clip-path:\s*inset\(50%\)/.test(css), 'jamais peint');
+  // Aucun texte de l'afficheur posé tel quel : tous passent par la police (LcdText, LcdScroll).
+  for (const field of ['view.lines.top[0]', 'view.lines.bottom[0]', 'view.lines.bottom[1]', 'view.lines.bottom[2]', 'view.question', 'view.press']) {
+    assert.ok(!src.includes(`>{${field}}<`), `${field} posé sans passer par la police`);
+  }
 });

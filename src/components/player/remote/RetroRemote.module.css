@@ -3,21 +3,24 @@
    une plaque qu'une seule transformation met à l'échelle de l'écran. Les tailles de l'afficheur sont relatives à sa
    vitre (unités de conteneur), donc à l'image elle aussi. */
 
-/* La police de l'afficheur : Courier Prime (choix de Rusmir, 15/12/2026), graisse 700, sous-ensemble latin — capitales
-   accentuées comprises. Licence : SIL Open Font License 1.1. Provenance : le paquet @fontsource/courier-prime 5.3.0
-   (fichier courier-prime-latin-700-normal.woff2), servi par le site depuis public/fonts/, sans service tiers. Elle n'a
-   pas ▶ ni ❚ : le navigateur les prend dans la police suivante de --remote-lcd-font. */
+/* La police de l'afficheur : « Afficheur 21 », un afficheur à cristaux liquides à 21 segments (décision de Rusmir du
+   17/12/2026, spec § 8.1). Faite pour Zone Club, sans licence tierce : public/fonts/afficheur-21.woff2 est écrit par
+   tools/afficheur-21/fabrique.py. Une seule graisse : jamais de gras simulé, qui boucherait les fentes entre segments.
+   Elle ne dessine que sa couverture (tools/afficheur-21/couverture.txt, plus les lettres accentuées, sans accent) :
+   remote-logic.ts (lcdGlyphs) remplace tout le reste avant l'affichage, et ▶ ❚❚ ■ ◀◀ sont des pictogrammes de la page
+   (.lcdIcon). `block` : le texte de l'afficheur ne s'écrit jamais dans une autre police le temps qu'elle arrive ; elle
+   est préchargée avec les images (preloadRetroRemote). */
 @font-face {
-  font-family: 'Courier Prime';
+  font-family: 'Afficheur 21';
   font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('/fonts/courier-prime-latin-700-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: block;
+  src: url('/fonts/afficheur-21.woff2') format('woff2');
 }
 
 .remote {
   /* La police de l'afficheur, à un seul endroit. */
-  --remote-lcd-font: 'Courier Prime', 'Courier New', monospace;
+  --remote-lcd-font: 'Afficheur 21', monospace;
   position: fixed;
   top: 0;
   left: 0;
@@ -165,7 +168,10 @@
   justify-content: space-between;
   padding: 7cqh 3.6cqw 6cqh;
   font-family: var(--remote-lcd-font);
-  font-weight: 700;
+  font-weight: 400;
+  font-synthesis: none;
+  /* Les cases du dessin font l'espacement : la largeur d'un texte se compte caractère par caractère (lcdWidthEm). */
+  letter-spacing: 0;
   line-height: 1;
   white-space: nowrap;
   color: rgba(20, 25, 18, 0.88);
@@ -184,7 +190,6 @@
 .lcdTop,
 .lcdBottom {
   font-size: 12cqh;
-  letter-spacing: 0.08em;
 }
 
 .lcdTop {
@@ -214,12 +219,10 @@
 
 .lcdTime {
   font-size: 42cqh;
-  letter-spacing: 0.02em;
 }
 
 .lcdTotal {
-  font-size: 16cqh;
-  letter-spacing: 0.06em;
+  font-size: 15cqh;
 }
 
 .lcdBottom {
@@ -261,7 +264,23 @@
 /* Deux blocs : le lecteur d'écran les lit comme deux lignes. */
 .lcdAskLine {
   display: block;
-  letter-spacing: 0;
+}
+
+/* Les pictogrammes de tête (▶, ❚❚, ■, ◀◀) : dessinés par la page, à la couleur de l'encre, posés sur la ligne de base
+   comme les segments ; la marge remplace l'espace qui les suivait dans le texte. */
+.lcdIcon {
+  display: inline-block;
+  height: 0.72em;
+  fill: currentColor;
+  vertical-align: baseline;
+  margin-right: 0.45em;
+}
+
+/* Le texte d'origine (accents, symboles), pour les lecteurs d'écran seulement : hors du flux, jamais peint. */
+.lcdSpoken {
+  position: absolute;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* La touche à rappuyer clignote lentement, comme les segments d'un magnétoscope qui attend ; la question, au-dessus,

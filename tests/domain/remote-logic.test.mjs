@@ -290,6 +290,26 @@ test('TÉLÉCOMMANDE: pendant la question, aucune des trois lignes ; après, l\'
   }
 });
 
+// Tâche 13e0 : « Afficheur 21 » (§ 8.1). Son dessin est haut de 1 em (les capitales de Courier Prime, environ 0,6) : les
+// plafonds d'avant sont multipliés par LCD_BIG_SCALE ; la largeur se compte caractère par caractère (lcdWidthEm).
+test('AFFICHEUR 21: askSizes — largeur par lcdWidthEm, plafonds d\'avant × 0,7', () => {
+  const glass = { l: 938, h: 231 };
+  const usable = ((100 - 2 * RL.LCD_LAYOUT.padSideCqw) / 100) * (glass.l / glass.h) * 100;
+  // « SORTIR ? » tiendrait bien plus grand : il prend le plafond de la question, 42 (le compteur) × 0,7.
+  assert.equal(RL.askSizes(confirmLcd('retour', 'telephone'), glass).question, 29.4);
+  // Une touche à rappuyer courte prend le plafond de la seconde ligne, 30 × 0,7.
+  assert.equal(RL.askSizes({ question: 'OK ?', press: 'PLAY' }, glass).press, 21);
+  // « RÉAPPUYER SUR TÉLÉPHONE » : 23 cases de 0,78 em, dans 97 % de la largeur utile (365,5 cqh) → 20,37 cqh.
+  const phone = RL.askSizes(confirmLcd('telephone', 'telephone'), glass);
+  assert.equal(phone.press, 20.37);
+  assert.ok(RL.lcdWidthEm('RÉAPPUYER SUR TÉLÉPHONE') * phone.press <= usable, 'elle tient dans la largeur utile');
+  // « SUR LE TÉLÉPHONE ? » : 18 cases, sous le plafond de la question.
+  assert.equal(phone.question, 26.03);
+  // La largeur est celle de ce que la police écrit : « … » vaut trois points étroits (19 × 0,78 + 3 × 0,3 = 15,72 em ;
+  // compté comme une case, 23,43 ; comme trois cases, 21,30).
+  assert.equal(RL.askSizes({ question: 'CHARGEMENT DE LA VO…', press: 'X' }, glass).question, 23.25);
+});
+
 // ===== Tâche 13c, tour 1 : UNE seule logique pure pour la question armée et le message de la ligne 3 (lcdReduce) =====
 // Toutes les heures en ms (Date.now côté crochet). La question posée à 1 000 ms est armée jusqu'à 4 000 ms exclu.
 

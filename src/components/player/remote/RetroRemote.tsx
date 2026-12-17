@@ -8,9 +8,9 @@ import { usePlayerVersion } from '../usePlayerVersion';
 import suivi from '../../../../public/telecommande/suivi.json';
 import {
   REMOTE_BLINK_MS, REMOTE_KEYS, REMOTE_LAMPS, REMOTE_MIN_HIT_PX, REMOTE_TRAVEL_MS, fitRemote, hereVariant, hitZone, keyLabel,
-  lampsOn, lcdMessage, lcdScroll, lcdView,
+  lampsOn, lcdDrawn, lcdMessage, lcdScroll, lcdView,
 } from './remote-logic';
-import type { HereVariant, RemoteKey, RemoteRect } from './remote-logic';
+import type { HereVariant, LcdPictogram, RemoteKey, RemoteRect } from './remote-logic';
 import { NIGHT_FADE_MS, nightAt, nightLayers, readNightChoice } from './night-mode';
 import { RemoteRelief } from './RemoteCanvas';
 import { nightStorage, useNightMode } from './useNightMode';
@@ -28,7 +28,9 @@ import styles from './RetroRemote.module.css';
 // « moins de mouvement », sur refus, sans WebGL ou à la perte du contexte, le rendu DOM reste seul ou reprend. Au-dessus
 // de tout, dessinés par la page : l'afficheur, les voyants, la diode, et une zone d'appui invisible sur chaque touche.
 // L'afficheur a ses trois lignes ; au premier appui sur TÉLÉPHONE ou RETOUR, la question de confirmation les efface et
-// s'écrit seule, en grand, sur toute sa largeur (§ 7, lcdView).
+// s'écrit seule, en grand, sur toute sa largeur (§ 7, lcdView). Il écrit en « Afficheur 21 », la police à 21 segments
+// (§ 8.1) : seulement ce qu'elle dessine (lcdDrawn), le pictogramme de tête en SVG ; les lecteurs d'écran lisent le texte
+// d'origine, posé à côté hors de la vue.
 //
 // La nuit (§ 8 bis, night-mode.ts et useNightMode.ts) : après le coucher du soleil à Paris, ou à la main avec LIGHT, la
 // paire d'images fixes de nuit (relevée, et la touche enfoncée reprise dans l'image « enfoncée » de nuit) se pose en
@@ -102,8 +104,51 @@ function useBoxSize(ref: RefObject<HTMLDivElement | null>): { w: number; h: numb
 }
 
 /**
+ * Les pictogrammes de l'afficheur (§ 8.1), dans une boîte haute de 10 : ▶, ❚❚ et ■ repris de la maquette validée, ◀◀
+ * dans le même esprit (deux triangles pointés à gauche, bout à bout). `w` : la largeur de la boîte.
+ */
+const PICTOGRAMS: Record<LcdPictogram, { w: number; d: string }> = {
+  play: { w: 10, d: 'M1 0L9.5 5L1 10Z' },
+  pause: { w: 10, d: 'M1 0H4V10H1ZM6 0H9V10H6Z' },
+  stop: { w: 10, d: 'M0.5 0.5H9.5V9.5H0.5Z' },
+  rewind: { w: 18, d: 'M9 0L0.5 5L9 10ZM17.5 0L9 5L17.5 10Z' },
+};
+
+/** Un pictogramme, haut de 0,72 em (.lcdIcon) : sa largeur suit sa boîte. */
+function Pictogram({ name }: { name: LcdPictogram }) {
+  const p = PICTOGRAMS[name];
+  return (
+    <svg className={styles.lcdIcon} viewBox={`0 0 ${p.w} 10`} style={{ width: `${(p.w * 0.072).toFixed(3)}em` }}>
+      <path d={p.d} />
+    </svg>
+  );
+}
+
+/** Ce que l'afficheur dessine d'un texte (`lcdDrawn`) : son pictogramme de tête, puis ce que la police écrit. */
+function LcdInk({ text }: { text: string }) {
+  const drawn = lcdDrawn(text);
+  return (
+    <>
+      {drawn.icon !== null && <Pictogram name={drawn.icon} />}
+      {drawn.text}
+    </>
+  );
+}
+
+/** Un texte de l'afficheur : le dessin, caché aux lecteurs d'écran ; à côté, hors de la vue, le texte d'origine. */
+function LcdText({ text }: { text: string }) {
+  return (
+    <>
+      <span aria-hidden="true"><LcdInk text={text} /></span>
+      <span className={styles.lcdSpoken}>{text}</span>
+    </>
+  );
+}
+
+/**
  * Une ligne de l'afficheur qui défile quand son texte est plus large qu'elle : le titre en boucle (`loop`), un message une
- * fois, en le gardant affiché le temps de le lire (`onNeed`). Mesurée dans la plaque, donc en pixels de l'image.
+ * fois, en le gardant affiché le temps de le lire (`onNeed`). Mesurée dans la plaque, donc en pixels de l'image. Seul le
+ * dessin défile ; le texte d'origine des lecteurs d'écran reste à côté, hors de la mesure.
  */
 function LcdScroll({ text, className, loop = false, onNeed }: { text: string; className: string; loop?: boolean; onNeed?: (ms: number) => void }) {
   const box = useRef<HTMLSpanElement>(null);
@@ -138,7 +183,8 @@ function LcdScroll({ text, className, loop = false, onNeed }: { text: string; cl
   const motion = overflow > 0 ? ` ${loop ? styles.lcdLoop : styles.lcdOnce}` : '';
   return (
     <span ref={box} className={`${styles.lcdScroll} ${className}`}>
-      <span ref={inner} className={`${styles.lcdScrollText}${motion}`} style={style}>{text}</span>
+      <span ref={inner} aria-hidden="true" className={`${styles.lcdScrollText}${motion}`} style={style}><LcdInk text={text} /></span>
+      <span className={styles.lcdSpoken}>{text}</span>
     </span>
   );
 }
@@ -270,13 +316,13 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
                 // La question efface les trois lignes. Un nœud neuf par question : le lecteur d'écran la lit en entier.
                 // La question reste fixe ; seule la touche à rappuyer clignote, lentement.
                 <div key={view.key} className={styles.lcdAsk}>
-                  <span className={styles.lcdAskLine} style={{ fontSize: `${view.questionCqh}cqh` }}>{view.question}</span>
-                  <span className={`${styles.lcdAskLine} ${styles.lcdBlink}`} style={{ fontSize: `${view.pressCqh}cqh` }}>{view.press}</span>
+                  <span className={styles.lcdAskLine} style={{ fontSize: `${view.questionCqh}cqh` }}><LcdText text={view.question} /></span>
+                  <span className={`${styles.lcdAskLine} ${styles.lcdBlink}`} style={{ fontSize: `${view.pressCqh}cqh` }}><LcdText text={view.press} /></span>
                 </div>
               ) : (
                 <>
                   <div className={styles.lcdTop}>
-                    <span className={styles.lcdDevice}>{view.lines.top[0]}</span>
+                    <span className={styles.lcdDevice}><LcdText text={view.lines.top[0]} /></span>
                     <LcdScroll className={styles.lcdTitle} text={view.lines.top[1]} loop />
                   </div>
                   <div className={styles.lcdMiddle} role="timer" aria-live="off">
@@ -288,9 +334,9 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
                       <LcdScroll key={shown.key} className={styles.lcdMessage} text={view.lines.bottom[0]} onNeed={keys.holdMessage} />
                     ) : (
                       <>
-                        <span className={styles.lcdState}>{view.lines.bottom[0]}</span>
-                        <span className={styles.lcdVersion}>{view.lines.bottom[1]}</span>
-                        <span className={styles.lcdVolume}>{view.lines.bottom[2]}</span>
+                        <span className={styles.lcdState}><LcdText text={view.lines.bottom[0]} /></span>
+                        <span className={styles.lcdVersion}><LcdText text={view.lines.bottom[1]} /></span>
+                        <span className={styles.lcdVolume}><LcdText text={view.lines.bottom[2]} /></span>
                       </>
                     )}
                   </div>
@@ -348,7 +394,7 @@ export function preloadRetroRemote(): void {
   if (typeof window === 'undefined' || preloaded.length > 0) return;
   try {
     // La face est déclarée par RetroRemote.module.css (@font-face) ; sans elle, la promesse rend une liste vide.
-    void document.fonts?.load('700 1em "Courier Prime"').catch(() => {
+    void document.fonts?.load('1em "Afficheur 21"').catch(() => {
       // Police introuvable : l'afficheur prend la suivante de --remote-lcd-font.
     });
   } catch {
