@@ -205,12 +205,15 @@ function useAnnounce(first: string | null, presses: number, reducedMotion: boole
 
 /**
  * Un écran en grand (§ 8 ter) : ses lignes centrées, chacune à sa taille (endView) ; la ligne qui nomme la touche à
- * presser clignote lentement, et deux fois avec la diode sur une touche sans effet (`flash`). À son arrivée, sa première
- * ligne défile d'abord par cases (`frame`), seule, à ANNOUNCE_CQH, dans une fenêtre centrée de ANNOUNCE_CELLS cases : la
- * logique n'y met que des caractères entiers, déjà écrits par la police (lcdGlyphs). Les lecteurs d'écran ont l'écran
- * complet dès l'arrivée, accents compris, jamais les pas du défilement.
+ * presser clignote lentement, et deux fois avec la diode sur une touche sans effet (`flash`) : l'éclair REMPLACE alors
+ * le clignotement lent (une clé par éclair le relance) — imbriqués, leurs opacités se multiplieraient, et un appui tombé
+ * dans la phase basse ne se verrait pas. À son arrivée, sa première ligne défile d'abord par cases (`frame`), seule, à
+ * ANNOUNCE_CQH, dans une fenêtre centrée de ANNOUNCE_CELLS cases : la logique n'y met que des caractères entiers, déjà
+ * écrits par la police (lcdGlyphs). Les lecteurs d'écran ont l'écran complet dès l'arrivée, accents compris, jamais les
+ * pas du défilement.
  */
 function BigLcd({ view, frame, flash }: { view: BigLcdView; frame: AnnounceFrame; flash: DiodeState }) {
+  const flashing = flash.mode === 'blink';
   return (
     <div className={styles.lcdAsk}>
       {view.lines.map((line) => (
@@ -222,10 +225,13 @@ function BigLcd({ view, frame, flash }: { view: BigLcdView; frame: AnnounceFrame
         </span>
       )}
       {frame.phase === 'full' && view.lines.map((line) => (
-        <span key={line.text} aria-hidden="true" className={`${styles.lcdAskLine}${line.blink ? ` ${styles.lcdBlink}` : ''}`} style={{ fontSize: `${line.cqh}cqh` }}>
-          <span key={flash.seq} className={line.blink && flash.mode === 'blink' ? styles.lcdFlash : undefined}>
-            <Ink ink={lcdDrawn(line.text)} />
-          </span>
+        <span
+          key={line.blink && flashing ? `${line.text}:${flash.seq}` : line.text}
+          aria-hidden="true"
+          className={`${styles.lcdAskLine}${line.blink ? ` ${flashing ? styles.lcdFlash : styles.lcdBlink}` : ''}`}
+          style={{ fontSize: `${line.cqh}cqh` }}
+        >
+          <Ink ink={lcdDrawn(line.text)} />
         </span>
       ))}
     </div>

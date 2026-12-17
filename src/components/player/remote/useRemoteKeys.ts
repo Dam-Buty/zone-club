@@ -143,18 +143,22 @@ export function useRemoteKeys(i: {
 
     // ----- L'afficheur : la question de confirmation et le message de la ligne 3 (§ 7, § 8), décidés par lcdReduce -----
     /**
-     * Un événement de l'afficheur, à l'heure de l'horloge : l'état avance, la page le montre, et un seul minuteur attend
-     * la prochaine échéance (question échue, message lu) pour le faire avancer encore. Rend l'`act` d'un appui.
+     * L'afficheur prend l'état `state` à l'heure `at` : la page le montre, et un seul minuteur attend la prochaine
+     * échéance (question échue, message lu) pour le faire avancer encore.
      */
+    const lcdSet = (state: LcdState, at: number) => {
+      if (state !== g.lcd) {
+        g.lcd = state;
+        setLcd({ state, at });
+      }
+      const next = lcdNextAt(state);
+      if (next === null) stop('lcd');
+      else after('lcd', Math.max(0, next - at), () => lcdTick(Date.now()));
+    };
+    /** Un événement de l'afficheur, à l'heure de l'horloge : l'état avance (lcdReduce). Rend l'`act` d'un appui. */
     const lcdStep = (e: LcdEvent) => {
       const r = lcdReduce(g.lcd, e);
-      if (r.state !== g.lcd) {
-        g.lcd = r.state;
-        setLcd({ state: r.state, at: e.at });
-      }
-      const next = lcdNextAt(r.state);
-      if (next === null) stop('lcd');
-      else after('lcd', Math.max(0, next - e.at), () => lcdTick(Date.now()));
+      lcdSet(r.state, e.at);
       return r.act;
     };
     /** L'heure a passé (minuteur de l'échéance, retour de la page au premier plan) : l'afficheur la rattrape. */
@@ -275,14 +279,14 @@ export function useRemoteKeys(i: {
       setPresses((n) => n + 1);
       if (key !== 'light') lightDiode();
       if (l.end !== null) {
-        // La fin du film (§ 8 ter) : endReduce décide (useRemoteEnd). Pendant le rembobinage, RETOUR passe par la question
-        // « SORTIR SANS LE CRÉDIT ? » (lcdReduce, même cycle qu'au § 7) et toute autre touche la fait tomber ; une touche
-        // sans effet clignote avec la ligne de la touche à presser ; LIGHT agit comme toujours.
-        const act = l.end.press(key, at);
-        const asked = lcdStep(act === 'ask-leave' ? { type: 'press', key: 'retour', at } : { type: 'drop', at });
-        if (act === 'leave' || asked === 'confirm') return l.end.leave();
-        if (act === 'flash') return blinkDiode();
-        if (key === 'light') l.onLight();
+        // La fin du film (§ 8 ter) : endPress décide (remote-screens.ts, par useRemoteEnd), afficheur compris — la question
+        // « SORTIR SANS LE CRÉDIT ? » pendant le rembobinage. Ici, seulement l'exécution : sortir, clignoter (avec la ligne
+        // de la touche à presser), LIGHT comme toujours.
+        const r = l.end.press(key, at, g.lcd);
+        lcdSet(r.lcd, at);
+        if (r.act === 'leave') return l.end.leave();
+        if (r.act === 'flash') return blinkDiode();
+        if (r.act === 'light') l.onLight();
         return;
       }
       // lcdReduce pose la question, la confirme, ou la fait tomber (autre touche, STOP compris) avant que la touche agisse.
@@ -394,14 +398,15 @@ export function useRemoteKeys(i: {
   }, [engine]);
 
   // Le clavier du PC (§ 5) : Espace, ←, →, M et T appuient leur touche, comme le doigt (course, diode, attente de la télé,
-  // confirmation en cours qui tombe). Échap et E restent au lecteur. Écouté tant que la télécommande est là.
+  // confirmation en cours qui tombe). Échap et E restent au lecteur pendant le film ; à la fin du film, ils appuient RETOUR
+  // (remoteShortcut). Écouté tant que la télécommande est là.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target;
       const inField = t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       const key = remoteShortcut(
         { key: e.key, repeat: e.repeat, modified: e.ctrlKey || e.metaKey || e.altKey, inField },
-        { offer: live.current.offer, current: live.current.version },
+        { offer: live.current.offer, current: live.current.version, ended: live.current.end !== null },
       );
       if (key === null) return;
       e.preventDefault();

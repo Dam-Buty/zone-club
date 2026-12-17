@@ -563,10 +563,10 @@ export function VHSPlayer() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT') return;
 
-      // Pendant un Cast, le clavier ne touche plus la vidéo locale : Échap et E referment le lecteur et la TV continue.
-      // Espace, ←, →, M et T sont les raccourcis de la télécommande, qui appuie ses touches comme le doigt (useRemoteKeys).
+      // Pendant un Cast, le clavier ne touche plus la vidéo locale : Échap et E referment le lecteur et la TV continue — à la
+      // fin du film, ils sont RETOUR. Espace, ←, →, M, T, et ce RETOUR : touches de la télécommande (useRemoteKeys).
       if (remoteActive) {
-        if (e.key === 'Escape' || e.key === 'e' || e.key === 'E') closePlayer();
+        if (view !== 'ended' && (e.key === 'Escape' || e.key === 'e' || e.key === 'E')) closePlayer();
         return;
       }
 
@@ -674,7 +674,7 @@ export function VHSPlayer() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPlayerOpen, playerState, rewindingToStart, rewindPhase, pendingEject, closePlayer, closeRewindModal, handleEject, handleStop, handleFFCycle, handleRWCycle, handleRewindToStart, resumePlayFromRW, cycleAudio, cycleSubtitle, version, versionPanelShown, asking, closeVersionList, stopRW, remoteActive, failure]);
+  }, [isPlayerOpen, playerState, rewindingToStart, rewindPhase, pendingEject, closePlayer, closeRewindModal, handleEject, handleStop, handleFFCycle, handleRWCycle, handleRewindToStart, resumePlayFromRW, cycleAudio, cycleSubtitle, version, versionPanelShown, asking, closeVersionList, stopRW, remoteActive, view, failure]);
 
   // ===== Remote playback (AirPlay, voir useAirPlay) =====
   // Sélecteur d'Apple dans l'appui ; s'il ne s'ouvre pas, la raison dans l'en-tête et le panneau « recopie d'écran ».

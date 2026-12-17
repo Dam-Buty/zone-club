@@ -335,3 +335,62 @@ test('FIN DU FILM: chaque écran en grand tient dans la vitre, en largeur et en 
   // Le rembobinage garde les trois lignes ordinaires.
   assert.equal(RS.endView({ kind: 'running', at: 0 }, INPUT, null, GLASS).kind, 'lines');
 });
+
+// ===== Tour de correction 1 : la composition des réducteurs à la fin du film, en logique pure (endPress) =====
+// Un appui à la fin du film : endReduce décide ; pendant le rembobinage, RETOUR passe par la question de lcdReduce (le
+// cycle du § 7) et toute autre touche la fait tomber (`drop`) ; Échap et E y arrivent comme RETOUR (remoteShortcut).
+
+const askOf = (lcd, at) => RL.lcdShown(lcd, at).ask;
+
+test('FIN DU FILM: endPress — RETOUR sort au premier appui hors du rembobinage, la question tombe', () => {
+  for (const [end, claimed] of [[IDLE, false], [IDLE, true], [{ kind: 'done' }, false], [{ kind: 'failed' }, false], [{ kind: 'claiming' }, false]]) {
+    const r = RS.endPress(end, RL.IDLE_LCD, 'retour', 5000, claimed);
+    assert.equal(r.act, 'leave', `${end.kind} ${claimed}`);
+    assert.deepEqual(r.end, end);
+    assert.equal(askOf(r.lcd, 5000), null, 'aucune question posée');
+  }
+});
+
+test('FIN DU FILM: endPress — pendant le rembobinage, RETOUR pose la question, RETOUR confirme et sort', () => {
+  const running = { kind: 'running', at: 1000 };
+  const first = RS.endPress(running, RL.IDLE_LCD, 'retour', 5000, false);
+  assert.equal(first.act, null, 'rien ne part encore');
+  assert.deepEqual(first.end, running, 'le rembobinage continue');
+  assert.deepEqual(askOf(first.lcd, 5000), { key: 'retour', seq: 1 }, 'la question est armée');
+  // Dans le délai : sortir.
+  const second = RS.endPress(first.end, first.lcd, 'retour', 5000 + RL.REMOTE_CONFIRM_MS - 1, false);
+  assert.equal(second.act, 'leave');
+  assert.equal(askOf(second.lcd, 5000 + RL.REMOTE_CONFIRM_MS - 1), null);
+  // Le délai écoulé : une nouvelle question, pas une sortie.
+  const late = RS.endPress(first.end, first.lcd, 'retour', 5000 + RL.REMOTE_CONFIRM_MS, false);
+  assert.equal(late.act, null);
+  assert.deepEqual(askOf(late.lcd, 5000 + RL.REMOTE_CONFIRM_MS), { key: 'retour', seq: 2 });
+});
+
+test('FIN DU FILM: endPress — une autre touche fait tomber la question et agit (STOP, clignotement, LIGHT)', () => {
+  const running = { kind: 'running', at: 1000 };
+  const asked = RS.endPress(running, RL.IDLE_LCD, 'retour', 5000, false).lcd;
+  // STOP : le rembobinage s'arrête sans crédit, la question tombe.
+  const stop = RS.endPress(running, asked, 'stop', 5500, false);
+  assert.deepEqual([stop.end, stop.act, askOf(stop.lcd, 5500)], [IDLE, null, null]);
+  // TÉLÉPHONE n'y pose pas sa propre question : il clignote, et la question tombe.
+  const phone = RS.endPress(running, asked, 'telephone', 5500, false);
+  assert.deepEqual([phone.end, phone.act, askOf(phone.lcd, 5500)], [running, 'flash', null]);
+  for (const key of ['vf', 'play', 'vol-plus', 'rew']) {
+    const r = RS.endPress(running, asked, key, 5500, false);
+    assert.deepEqual([r.act, askOf(r.lcd, 5500)], ['flash', null], key);
+  }
+  // LIGHT : jour et nuit comme toujours (le crochet), la question tombe aussi.
+  const light = RS.endPress(running, asked, 'light', 5500, false);
+  assert.deepEqual([light.end, light.act, askOf(light.lcd, 5500)], [running, 'light', null]);
+  // Sans question, rien n'est touché à l'afficheur.
+  assert.equal(RS.endPress(IDLE, RL.IDLE_LCD, 'vf', 10, false).lcd, RL.IDLE_LCD);
+});
+
+test('FIN DU FILM: endPress — REW lance le rembobinage, et un appui en retard sur l\'échéance demande d\'abord le crédit', () => {
+  const rew = RS.endPress(IDLE, RL.IDLE_LCD, 'rew', 2000, false);
+  assert.deepEqual([rew.end, rew.act], [{ kind: 'running', at: 2000 }, null]);
+  const late = RS.endPress({ kind: 'running', at: 1000 }, RL.IDLE_LCD, 'retour', 1000 + REWIND_MS + 5, false);
+  assert.deepEqual([late.end, late.act], [{ kind: 'claiming' }, 'claim']);
+  assert.equal(askOf(late.lcd, 1000 + REWIND_MS + 5), null, 'la demande partie, RETOUR ne pose plus de question');
+});

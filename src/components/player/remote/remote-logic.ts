@@ -720,14 +720,17 @@ export function subtitleCycleKey(offer: VersionOffer, current: VersionChoice | n
  * Les raccourcis du PC pendant la télécommande (§ 5) : Espace = PLAY/PAUSE, ← = BACK, → = FF, M = MUTE, T = les
  * sous-titres suivants. Rend la touche à appuyer — comme le doigt : course, diode, attente de la télé, confirmation en
  * cours qui tombe —, ou null. Rien pour une touche maintenue (`repeat` : un appui, une commande), avec Ctrl, Cmd ou Alt
- * (raccourcis du navigateur), ni pendant la saisie d'un champ. Échap et E restent au lecteur : il se referme, la télé continue.
+ * (raccourcis du navigateur), ni pendant la saisie d'un champ. Pendant le film, Échap et E restent au lecteur : il se
+ * referme, la télé continue. À la fin du film (`ended`), ils sont RETOUR : la question pendant le rembobinage, sinon la
+ * sortie, qui oublie le film (§ 8 ter) — jamais un rembobinage perdu sans un mot.
  */
 export function remoteShortcut(
   e: { key: string; repeat: boolean; modified: boolean; inField: boolean },
-  ctx: { offer: VersionOffer; current: VersionChoice | null },
+  ctx: { offer: VersionOffer; current: VersionChoice | null; ended: boolean },
 ): RemoteKey | null {
   if (e.repeat || e.modified || e.inField) return null;
   switch (e.key) {
+    case 'Escape': case 'e': case 'E': return ctx.ended ? 'retour' : null;
     case ' ': return 'play';
     case 'ArrowLeft': return 'back';
     case 'ArrowRight': return 'ff';

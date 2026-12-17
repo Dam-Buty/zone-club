@@ -8,8 +8,8 @@
 import { REWIND_MS } from '../../kiosk/kiosk-account-logic.ts';
 import { LCD_CELL_EM, lcdGlyphs, lcdScrollStepCount, lcdSlice, lcdUsableCqh } from './lcd-font.ts';
 import type { LcdInk } from './lcd-font.ts';
-import { askSizes, bigLcdSizes, lcdBigCap, lcdLines, lcdText } from './remote-logic.ts';
-import type { ConfirmAsk, LcdLines, LcdView, RemoteKey } from './remote-logic.ts';
+import { askSizes, bigLcdSizes, lcdBigCap, lcdLines, lcdReduce, lcdText } from './remote-logic.ts';
+import type { ConfirmAsk, LcdLines, LcdState, LcdView, RemoteKey } from './remote-logic.ts';
 
 // ===== L'annonce : la première ligne défile par cases (§ 8.2, décision de Rusmir du 17/12) =====
 
@@ -136,6 +136,25 @@ export function endReduce(s: EndRewind, e: EndEvent, rewindClaimed: boolean): { 
     case 'retour': return same(s.kind === 'running' ? 'ask-leave' : 'leave');
     default: return same('flash');
   }
+}
+
+/**
+ * Un appui à la fin du film (fond de course ; Échap et E y arrivent comme RETOUR, remoteShortcut) : `endReduce` décide,
+ * et l'afficheur `lcd` (lcdReduce) suit — pendant le rembobinage, RETOUR pose ou confirme la question « SORTIR SANS LE
+ * CRÉDIT ? » (le cycle du § 7), et toute autre touche la fait tomber (`drop` : TÉLÉPHONE n'y pose pas la sienne).
+ * `act` : `claim` (l'échéance passée, le crédit se demande), `leave` (sortir : appui hors du rembobinage, ou question
+ * confirmée), `flash` (touche sans effet), `light` (jour et nuit, comme toujours), ou rien.
+ */
+export function endPress(
+  end: EndRewind, lcd: LcdState, key: RemoteKey, at: number, rewindClaimed: boolean,
+): { end: EndRewind; lcd: LcdState; act: 'claim' | 'leave' | 'flash' | 'light' | null } {
+  const r = endReduce(end, { type: 'press', key, at }, rewindClaimed);
+  if (r.act === 'ask-leave') {
+    const asked = lcdReduce(lcd, { type: 'press', key: 'retour', at });
+    return { end: r.state, lcd: asked.state, act: asked.act === 'confirm' ? 'leave' : null };
+  }
+  const dropped = lcdReduce(lcd, { type: 'drop', at }).state;
+  return { end: r.state, lcd: dropped, act: r.act === null && key === 'light' ? 'light' : r.act };
 }
 
 /** L'heure (ms, Date.now) où le crédit du rembobinage tombe, ou null hors du rembobinage. */

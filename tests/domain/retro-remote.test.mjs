@@ -612,6 +612,9 @@ test('TÉLÉCOMMANDE 13e: la fin du film réclame le crédit comme la borne, à 
   assert.ok(leave.indexOf('onBack()') > 0 && leave.indexOf('castDismiss()') > leave.indexOf('onBack()'), 'onBack, puis castDismiss');
   // Le lecteur se ferme pendant le rembobinage : minuterie coupée, aucun crédit.
   assert.ok(/clearTimeout\(/.test(hook), 'la minuterie s\'arrête avec la télécommande');
+  // Tour de correction 1 : une minuterie arrivée un peu avant l'heure de Date.now ne laisse jamais le rembobinage bloqué
+  // à 0:00:00 — le rafraîchissement du compteur revérifie l'échéance (endReduce est idempotent avant elle).
+  assert.ok(/setInterval\(\(\) => \{\s*setNow\(Date\.now\(\)\);\s*engine\.tick\(\);\s*\}, END_COUNTER_MS\)/.test(hook), 'l\'échéance revérifiée toutes les END_COUNTER_MS');
   for (const rel of [END_HOOK, SCREENS_LOGIC]) assert.ok(!/disabled/i.test(read(rel)), `${rel} : aucun bouton grisé`);
   const calls = hook.match(/useStore\(/g) ?? [];
   const single = hook.match(/useStore\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\1(\.\w+)+\s*\)/g) ?? [];
@@ -623,9 +626,16 @@ test('TÉLÉCOMMANDE 13e: à la fin du film, le crochet des touches suit useRemo
   const at = hook.indexOf('if (l.end !== null) {');
   assert.ok(at > 0, 'une branche pour la fin du film');
   const branch = hook.slice(at, hook.indexOf('\n      }\n', at));
-  assert.ok(branch.includes('l.end.press(key, at)'), 'endReduce décide (useRemoteEnd)');
-  assert.ok(branch.includes("{ type: 'press', key: 'retour', at }") && branch.includes("{ type: 'drop', at }"), 'la question de RETOUR par lcdReduce, et toute autre touche la fait tomber');
+  // Tour de correction 1 : la composition des réducteurs est une décision, en logique pure (endPress, remote-screens.ts,
+  // testée dans remote-screens.test.mjs) ; le crochet ne fait qu'exécuter ce qu'elle rend.
+  assert.ok(branch.includes('l.end.press(key, at, g.lcd)'), 'endPress décide, avec l\'état de l\'afficheur');
+  assert.ok(!branch.includes("type: 'drop'") && !branch.includes("key: 'retour'") && !branch.includes('lcdReduce('), 'aucune composition dans le crochet');
+  assert.ok(branch.includes('lcdSet(r.lcd, at)'), 'l\'afficheur prend l\'état rendu');
   assert.ok(branch.includes('l.end.leave()') && branch.includes('blinkDiode()') && branch.includes('l.onLight()'), 'sortir, clignoter, LIGHT comme toujours');
+  const end = read(END_HOOK);
+  assert.ok(end.includes('endPress(g.state, lcd, key, at, live.current.rewindClaimed)'), 'useRemoteEnd applique endPress');
+  // Échap et E à la fin du film : RETOUR (remoteShortcut sait que la télécommande montre la fin).
+  assert.ok(/ended: live\.current\.end !== null/.test(hook), 'les raccourcis savent que c\'est la fin du film');
   // La fin du film vient avant keyAction : aucune commande ne part vers une télé qui a fini.
   assert.ok(at < hook.indexOf('run(key, keyAction('), 'avant les commandes du film');
   // L'annonce s'arrête au premier appui : le crochet compte les fonds de course.
@@ -651,6 +661,10 @@ test('TÉLÉCOMMANDE 13e: l\'écran en grand — la fin du film, son annonce par
   assert.ok(big.includes('lcdDrawn(line.text)'), 'l\'écran complet passe par la police');
   // La ligne qui nomme la touche clignote lentement, et deux fois vite avec la diode sur une touche sans effet.
   assert.ok(big.includes('styles.lcdBlink') && big.includes('styles.lcdFlash') && big.includes("flash.mode === 'blink'"), 'blink et flash');
+  // Tour de correction 1 : l'éclair REMPLACE le clignotement lent sur la ligne (jamais dans un span intérieur, où les
+  // opacités se multiplieraient : 0,15 × 0,15 dans la phase basse, un éclair invisible).
+  assert.ok(/flashing \? styles\.lcdFlash : styles\.lcdBlink/.test(big), 'lcdFlash à la place de lcdBlink');
+  assert.ok(!/<span key=\{flash\.seq\}/.test(big), 'plus d\'éclair dans un span intérieur');
   const css = read(CSS);
   const announce = css.match(/\.lcdAnnounce\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.ok(/text-align:\s*right/.test(announce), 'le texte entre par la droite');

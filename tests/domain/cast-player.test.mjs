@@ -150,6 +150,9 @@ test('CAST LECTEUR: la reprise, la fin, le clavier', () => {
   const keys = src.slice(src.indexOf('if (remoteActive) {', src.indexOf('handleKeyDown')), src.indexOf('if (rewindingToStart)', src.indexOf('handleKeyDown')));
   assert.ok(keys.includes("e.key === 'Escape'") && keys.includes("e.key === 'e'") && keys.includes('closePlayer()'), 'Échap / E → closePlayer');
   assert.ok(!keys.includes('handleEject') && !keys.includes('handleStop'), 'jamais l\'éjection locale pendant un Cast');
+  // Tour de correction 1 de la tâche 13e : à la fin du film, Échap et E sont RETOUR sur la télécommande (remoteShortcut) —
+  // le lecteur ne se ferme pas de lui-même, sans question ni castDismiss.
+  assert.match(keys, /if \(view !== 'ended' && \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\)\) closePlayer\(\);/, 'à la fin, la télécommande prend Échap et E');
 });
 
 test('CAST LECTEUR: les messages et le bandeau d\'un autre film viennent des libellés purs', () => {
@@ -236,7 +239,8 @@ test('TÉLÉCOMMANDE LECTEUR: pendant un Cast, Échap et E referment ; Espace, �
   const src = read(PLAYER);
   // La branche du Cast du lecteur ne garde que la sortie : la télé continue.
   const keys = src.slice(src.indexOf('if (remoteActive) {', src.indexOf('handleKeyDown')), src.indexOf('if (rewindingToStart)', src.indexOf('handleKeyDown')));
-  assert.match(keys, /if \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\) closePlayer\(\);\s*return;\s*\}/, 'Échap / E → closePlayer, rien d\'autre');
+  // Pendant le film ; à la fin du film, Échap et E sont RETOUR sur la télécommande (tour de correction 1 de la tâche 13e).
+  assert.match(keys, /if \(view !== 'ended' && \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\)\) closePlayer\(\);\s*return;\s*\}/, 'Échap / E → closePlayer, rien d\'autre');
   for (const gone of ["' '", 'castToggle', 'cycleSubtitle', 'castVersion', 'ArrowLeft', "'m'", "'t'"]) {
     assert.ok(!keys.includes(gone), `la branche du Cast du lecteur traite encore ${gone}`);
   }

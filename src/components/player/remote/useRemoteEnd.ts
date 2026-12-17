@@ -4,9 +4,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import api from '../../../api';
 import { useStore } from '../../../store';
 import { REWIND_SOUNDS } from '../../kiosk/kiosk-account-logic';
-import { END_COUNTER_MS, END_IDLE, endDeadline, endReduce } from './remote-screens';
+import { END_COUNTER_MS, END_IDLE, endDeadline, endPress, endReduce } from './remote-screens';
 import type { EndEvent, EndRewind } from './remote-screens';
-import type { RemoteKey } from './remote-logic';
+import type { LcdState, RemoteKey } from './remote-logic';
 
 // La fin du film sur la télécommande (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 8 ter) : REW
 // rembobine une minute de temps réel, comme à la borne, puis le crédit se réclame par le même appel (claimRewind, puis
@@ -20,8 +20,11 @@ export interface RemoteEnd {
   state: EndRewind;
   /** L'heure (Date.now) du dernier rafraîchissement du compteur du rembobinage. */
   now: number;
-  /** Un appui, au fond de course : ce que décide endReduce, pour le crochet des touches ; le crédit se réclame ici. */
-  press: (key: RemoteKey, at: number) => 'leave' | 'ask-leave' | 'flash' | null;
+  /**
+   * Un appui, au fond de course, avec l'état de l'afficheur : ce que décide endPress — l'afficheur qui en suit, et ce que
+   * le crochet des touches doit faire ; le crédit, lui, se réclame ici.
+   */
+  press: (key: RemoteKey, at: number, lcd: LcdState) => { lcd: LcdState; act: 'leave' | 'flash' | 'light' | null };
   /** RETOUR : le lecteur se ferme, puis le Cast oublie le film (plus de puce « Film terminé »). */
   leave: () => void;
 }
@@ -93,10 +96,12 @@ export function useRemoteEnd(i: {
         if (g.run === run) step({ type: 'claimed', ok });
       })();
     };
-    const press = (key: RemoteKey, at: number) => {
-      const act = step({ type: 'press', key, at });
+    const press = (key: RemoteKey, at: number, lcd: LcdState) => {
+      const r = endPress(g.state, lcd, key, at, live.current.rewindClaimed);
+      set(r.end);
       setNow(at);
-      return act === 'claim' ? null : act;
+      if (r.act === 'claim') claim();
+      return { lcd: r.lcd, act: r.act === 'claim' ? null : r.act };
     };
     const tick = () => {
       step({ type: 'tick', at: Date.now() });
@@ -131,7 +136,12 @@ export function useRemoteEnd(i: {
     if (deadline === null) return;
     const audio = playSound(REWIND_SOUNDS.rewind);
     const timer = window.setTimeout(engine.tick, Math.max(0, deadline - Date.now()));
-    const counter = window.setInterval(() => setNow(Date.now()), END_COUNTER_MS);
+    // Le compteur redescend, et l'échéance est revérifiée à chaque fois : une minuterie arrivée un peu avant l'heure de
+    // Date.now (endReduce ne fait rien avant elle) ne laisse jamais le rembobinage bloqué à 0:00:00.
+    const counter = window.setInterval(() => {
+      setNow(Date.now());
+      engine.tick();
+    }, END_COUNTER_MS);
     // Téléphone verrouillé pendant la minute : au retour de la page, l'échéance passée, le crédit tombe aussitôt.
     const onVisible = () => {
       if (document.visibilityState === 'visible') engine.tick();

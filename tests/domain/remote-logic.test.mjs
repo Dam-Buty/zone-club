@@ -600,6 +600,25 @@ test('TÉLÉCOMMANDE LECTEUR: les raccourcis du PC appuient la touche de la tél
   }
 });
 
+// Tour de correction 1 de la tâche 13e : à la fin du film, Échap et E sont RETOUR sur la télécommande (question pendant
+// le rembobinage, sortie avec castDismiss sinon) ; pendant le film, ils restent au lecteur (il se referme, la télé continue).
+test('TÉLÉCOMMANDE LECTEUR: à la fin du film, Échap et E appuient RETOUR', () => {
+  const ended = { offer: FULL_OFFER, current: VO, ended: true };
+  const key = (k, e = {}) => RL.remoteShortcut({ key: k, repeat: false, modified: false, inField: false, ...e }, ended);
+  for (const k of ['Escape', 'e', 'E']) {
+    assert.equal(key(k), 'retour', k);
+    assert.equal(key(k, { repeat: true }), null, `${k} répété`);
+    assert.equal(key(k, { modified: true }), null, `${k} avec Ctrl, Cmd ou Alt`);
+    assert.equal(key(k, { inField: true }), null, `${k} dans un champ`);
+    // Pendant le film : au lecteur.
+    assert.equal(RL.remoteShortcut({ key: k, repeat: false, modified: false, inField: false }, { ...ended, ended: false }), null, `${k} pendant le film`);
+  }
+  // Les autres raccourcis ne changent pas (la fin du film les fait clignoter).
+  assert.equal(key(' '), 'play');
+  assert.equal(key('ArrowLeft'), 'back');
+  assert.equal(key('m'), 'mute');
+});
+
 test('TÉLÉCOMMANDE LECTEUR: une touche qui a le focus — une seule action par appui, jamais par répétition', () => {
   // Espace reste PLAY/PAUSE (le raccourci) : la touche focalisée ne s'appuie pas en plus.
   assert.equal(RL.focusedKeyBlocks({ key: ' ', repeat: false }), true);
