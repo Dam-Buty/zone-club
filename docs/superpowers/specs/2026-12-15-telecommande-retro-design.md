@@ -238,7 +238,12 @@ puis une police **plus grasse**, et a validé la maquette `2026-12-15-telecomman
   Topologie du brevet de G. L. Mason (US 683,133, 1898, domaine public) : la croix à 16 segments, plus 4 coins et une
   pièce centrale. Dessin droit d'afficheur LCD des années 90, segments à pointes à 45°, fentes régulières.
 - **Mesures** (en 1/1000 em) : cellule 660, cadre 124, barres intérieures et centre 100, diagonales 104, fente 18 ;
-  dessin haut de 1 em ; chasse 0,78 em par caractère, « : » et « . » 0,3 em ; l'espace occupe une case entière.
+  dessin haut de 1 em ; chasse 0,78 em par caractère ; « : », « . », « ' » et « , » étroits, 0,3 em (une apostrophe
+  dans une case entière se lisait comme une espace : « L 'ÉTÉ ») ; l'espace occupe une case entière.
+- **Jamais un caractère coupé** (la raison pour laquelle Rusmir a écarté le glissement continu, § 8.2) : une ligne
+  trop longue qui défile (titre, message) avance **d'une case entière à la fois**, dans une fenêtre d'un nombre entier
+  de cases ; le nom de la télé, s'il dépasse sa place, est coupé aux mots entiers (au premier mot coupé à une case
+  entière s'il ne tient pas seul) — « TÉLÉVISEUR PIÈCE À VIVRE » ne déborde plus sur le titre.
 - **Choix faits à la loupe** (densité 2,625), à ne pas défaire : « 1 » centré avec drapeau et pied (collé à droite, il
   se lisait comme une espace) ; « ? » avec un point sous le crochet (avec un jambage, il se lisait « 7 ») ; « Y » en
   segments droits (à diagonales, il devenait un petit « y » une fois le trait épaissi) ; « V » en « |/ » (aucune
@@ -247,7 +252,8 @@ puis une police **plus grasse**, et a validé la maquette `2026-12-15-telecomman
 - **Pas d'accents**, comme sur un vrai afficheur : la police dessine É, È, À, Ç… avec la lettre de base, sans rien
   changer au texte (les lecteurs d'écran lisent toujours les accents). Un caractère que la police ne dessine pas ne
   s'affiche jamais dans une autre police : il est remplacé avant l'affichage (Œ → OE, Æ → AE, ß → SS, apostrophes et
-  guillemets typographiques → ', & → +, « … » → ..., tout autre → espace).
+  guillemets typographiques → ', & → +, « … » → ..., une lettre hors police par sa lettre de base — Ș → S, Ø → O,
+  Ł → L, Đ → D —, tout autre → espace).
 - **▶, ❚❚, ■ et ◀◀** ne sont pas des caractères mais des pictogrammes fixes de l'afficheur, dessinés par la page.
 - **Tailles** : en lecture, le compteur à 42 cqh, la durée à 15 cqh, les petites lignes à 12 cqh (comme avant, la
   maquette les garde). Le dessin étant haut de 1 em, les plafonds des écrans en grand (§ 7, § 8 ter) et leur somme
