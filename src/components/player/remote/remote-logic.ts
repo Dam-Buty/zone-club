@@ -6,7 +6,7 @@
 //
 // Imports de valeur avec leur extension et vers des modules eux-mêmes chargeables : Node charge ce fichier sans transformation.
 
-import type { CastScan, CastState, CastView } from '../../../cast/cast-machine';
+import type { CastNotice, CastScan, CastState, CastView } from '../../../cast/cast-machine';
 import { CAST_ACK_TIMEOUT_MS } from '../../../cast/cast-machine.ts';
 import { castBackLabel, castNoticeView, castScanLabel, castSubtitleSizeLcd, nextSubtitleSize } from '../../../cast/cast-labels.ts';
 import type { CastSubtitleSize } from '../../../cast/cast-labels';
@@ -349,6 +349,11 @@ const HERE_ASK: Record<HereVariant, { key: string; question: string }> = {
   tablette: { key: 'tablette', question: 'Sur la tablette ?' },
 };
 
+/** L'inscription de la touche TÉLÉPHONE sur cet appareil (« téléphone », « ordinateur », « tablette ») : l'afficheur la nomme. */
+export function hereKeyName(here: HereVariant): string {
+  return HERE_ASK[here].key;
+}
+
 /**
  * TÉLÉPHONE ou RETOUR, au premier appui : ce que l'afficheur écrit en grand à la place de tout le reste (§ 7, décision
  * de Rusmir du 15/12 après l'essai sur le Pixel — l'ancien « RETOUR À LA BORNE ? RAPPUYER » sur une ligne ne se voyait
@@ -356,8 +361,7 @@ const HERE_ASK: Record<HereVariant, { key: string; question: string }> = {
  */
 export function confirmLcd(key: ConfirmKey, here: HereVariant): ConfirmAsk {
   if (key === 'retour') return { question: lcdText('Sortir ?'), press: lcdText('Réappuyer sur retour') };
-  const words = HERE_ASK[here];
-  return { question: lcdText(words.question), press: lcdText(`Réappuyer sur ${words.key}`) };
+  return { question: lcdText(HERE_ASK[here].question), press: lcdText(`Réappuyer sur ${hereKeyName(here)}`) };
 }
 
 /** La touche à rappuyer, au plus (cqh), avant la mise à l'échelle du dessin : plus petite que la question. */
@@ -644,21 +648,40 @@ function haltedAction(key: Exclude<RemoteKey, ConfirmKey>): RemoteAction | null 
 
 // ===== Branchée dans le lecteur : changement de version (§ 6.5), avis du Cast (§ 8), clavier du PC (§ 5) =====
 
-/** Ce que montre la télécommande : le film sur la télé, ou sa fin (§ 8 ter). La tâche 13f ajoutera l'attente, la liaison
- * perdue et les échecs. */
-export type RemoteScreen = 'film' | 'ended';
+/**
+ * Ce que montre la télécommande : le film sur la télé, sa fin, l'attente de la télé, la liaison perdue, ou un échec du
+ * Cast de ce film (§ 8 ter) — les quatre derniers en grand sur l'afficheur (remote-screens.ts).
+ */
+export type RemoteScreen = 'film' | 'ended' | 'waiting' | 'lost' | 'failed';
 
 /**
- * La seule décision de ce que montre la télécommande. `film` : la télé joue ce film (`remote`), ou recharge l'autre
- * version du même film (`loading` avec `cast.swap`, § 6.5) — le panneau d'attente n'est que celui d'un premier
- * lancement. `ended` : la télé vient de le finir ; la télécommande RESTE à l'écran et son afficheur le dit (décision de
- * Rusmir du 16/12, § 8 ter), jusqu'à RETOUR. null : rien de la télécommande (lecture ici, autre film sur la télé, attente,
- * liaison perdue).
+ * Les avis d'un échec du Cast de ce film, que la télécommande dit en grand (§ 8 ter). Les autres (« Location terminée »,
+ * « Vous êtes déconnecté… », pas de source vidéo, Cast indisponible : le film est revenu ici pour une autre raison, ou n'en
+ * est jamais parti) restent des lignes du lecteur (CastNoticeLine) ; le repli d'une version se lit pendant le film.
  */
-export function remoteScreenFor(i: { view: CastView; swapping: boolean }): RemoteScreen | null {
-  if (i.view === 'remote' || (i.view === 'loading' && i.swapping)) return 'film';
-  if (i.view === 'ended') return 'ended';
-  return null;
+const FAILURE_NOTICES: readonly CastNotice[] = ['connect_failed', 'load_failed', 'tv_error', 'link_lost', 'stopped_elsewhere'];
+
+/**
+ * La seule décision de ce que montre la télécommande — et donc de quand elle couvre le lecteur. `film` : la télé joue ce
+ * film (`remote`), ou recharge l'autre version du même film (`loading` avec `cast.swap`, § 6.5). `ended` : la télé vient
+ * de le finir ; la télécommande RESTE à l'écran et son afficheur le dit, jusqu'à RETOUR. `waiting` : le choix de la télé,
+ * la connexion, le premier lancement ; `lost` : la télé ne répond plus ; `failed` : le Cast de CE film vient d'échouer
+ * (`notice`, film revenu ici) — décision de Rusmir du 16/12 (§ 8 ter) : l'afficheur parle au lieu des panneaux d'avant.
+ * null : rien de la télécommande (lecture ici, autre film sur la télé, avis d'un autre film ou d'une autre nature).
+ */
+export function remoteScreenFor(i: { view: CastView; swapping: boolean; notice: CastState['notice']; filmId: number | null }): RemoteScreen | null {
+  switch (i.view) {
+    case 'remote': return 'film';
+    case 'loading': return i.swapping ? 'film' : 'waiting';
+    case 'choosing': case 'connecting': return 'waiting';
+    case 'ended': return 'ended';
+    case 'lost': return 'lost';
+    case 'other-on-tv': return null;
+    case 'local': {
+      const n = i.notice;
+      return n !== null && i.filmId !== null && n.filmId === i.filmId && FAILURE_NOTICES.includes(n.code) ? 'failed' : null;
+    }
+  }
 }
 
 /** La piste audio d'un nom de version de `versionLcd` : « VF », « VF · ST FR » → VF ; « VO », « VOSTFR », « VO · ST EN » → VO. */
@@ -721,16 +744,17 @@ export function subtitleCycleKey(offer: VersionOffer, current: VersionChoice | n
  * sous-titres suivants. Rend la touche à appuyer — comme le doigt : course, diode, attente de la télé, confirmation en
  * cours qui tombe —, ou null. Rien pour une touche maintenue (`repeat` : un appui, une commande), avec Ctrl, Cmd ou Alt
  * (raccourcis du navigateur), ni pendant la saisie d'un champ. Pendant le film, Échap et E restent au lecteur : il se
- * referme, la télé continue. À la fin du film (`ended`), ils sont RETOUR : la question pendant le rembobinage, sinon la
- * sortie, qui oublie le film (§ 8 ter) — jamais un rembobinage perdu sans un mot.
+ * referme, la télé continue. Sur les autres écrans (`screen` : la fin, l'attente, la liaison perdue, l'échec), ils sont
+ * RETOUR : à la fin, la question pendant le rembobinage, sinon la sortie, qui oublie le film — jamais un rembobinage perdu
+ * sans un mot ; ailleurs, ce que RETOUR y fait au premier appui (§ 8 ter).
  */
 export function remoteShortcut(
   e: { key: string; repeat: boolean; modified: boolean; inField: boolean },
-  ctx: { offer: VersionOffer; current: VersionChoice | null; ended: boolean },
+  ctx: { offer: VersionOffer; current: VersionChoice | null; screen: RemoteScreen },
 ): RemoteKey | null {
   if (e.repeat || e.modified || e.inField) return null;
   switch (e.key) {
-    case 'Escape': case 'e': case 'E': return ctx.ended ? 'retour' : null;
+    case 'Escape': case 'e': case 'E': return ctx.screen !== 'film' ? 'retour' : null;
     case ' ': return 'play';
     case 'ArrowLeft': return 'back';
     case 'ArrowRight': return 'ff';

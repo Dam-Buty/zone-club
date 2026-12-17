@@ -45,8 +45,16 @@ test('CAST LECTEUR: il lit la machine, monte les panneaux, et dit d\'où l\'on v
   for (const needle of ['castView(', 'takeCastResume', '<CastPanels', 'RETOUR À LA BORNE', 'RETOUR VIDÉOCLUB']) {
     assert.ok(src.includes(needle), `VHSPlayer.tsx doit contenir ${needle}`);
   }
-  // « Retour » de la télécommande, « Fermer » de la liaison perdue : le lecteur se ferme, la TV continue.
+  // RETOUR de la télécommande : le lecteur se ferme, la TV continue.
   assert.ok(src.includes('onBack={closePlayer}'), 'le retour de la télécommande ferme le lecteur');
+  // Tâche 13f : sur un échec du Cast, PLAY relance comme « Réessayer » (sendToTv, la demande dans la pile de l'appui) et
+  // TÉLÉPHONE lance la lecture ici comme « Continuer sur ce téléphone » (handleWatchHere).
+  assert.ok(src.includes('onBack={closePlayer} onSendToTv={sendToTv} onWatchHere={handleWatchHere}'), 'les gestes du lecteur passent à la télécommande');
+  // La télécommande couvre le lecteur exactement quand elle est là (remoteScreenFor, la décision des panneaux) : jamais
+  // un lecteur découvert, ni un en-tête sous la télécommande.
+  assert.match(src, /const remoteScreen = useStore\(state => remoteScreenFor\(\{ view: castView\(state\.cast, state\.currentPlayingFilm\), swapping: state\.cast\.swap !== null, notice: state\.cast\.notice, filmId: state\.currentPlayingFilm \}\)\);\s*const remoteActive = remoteScreen !== null;/, 'remoteActive vient de remoteScreenFor');
+  // Le lecteur ne grossit jamais (règle du plan de la télécommande) : 1 568 lignes au commit bcbfdac.
+  assert.ok((src.match(/\n/g) ?? []).length <= 1568, 'VHSPlayer.tsx ne grossit pas');
   assert.ok(src.includes("playerFrom === 'kiosk'"), 'le libellé du retour suit l\'origine du lecteur');
 });
 
@@ -151,8 +159,9 @@ test('CAST LECTEUR: la reprise, la fin, le clavier', () => {
   assert.ok(keys.includes("e.key === 'Escape'") && keys.includes("e.key === 'e'") && keys.includes('closePlayer()'), 'Échap / E → closePlayer');
   assert.ok(!keys.includes('handleEject') && !keys.includes('handleStop'), 'jamais l\'éjection locale pendant un Cast');
   // Tour de correction 1 de la tâche 13e : à la fin du film, Échap et E sont RETOUR sur la télécommande (remoteShortcut) —
-  // le lecteur ne se ferme pas de lui-même, sans question ni castDismiss.
-  assert.match(keys, /if \(view !== 'ended' && \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\)\) closePlayer\(\);/, 'à la fin, la télécommande prend Échap et E');
+  // le lecteur ne se ferme pas de lui-même, sans question ni castDismiss. Tâche 13f : de même sur l'attente, la liaison
+  // perdue et l'échec ; le lecteur ne les prend que pendant le film.
+  assert.match(keys, /if \(remoteScreen === 'film' && \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\)\) closePlayer\(\);/, 'hors du film, la télécommande prend Échap et E');
 });
 
 test('CAST LECTEUR: les messages et le bandeau d\'un autre film viennent des libellés purs', () => {
@@ -174,10 +183,9 @@ test('CAST LECTEUR: les styles du Cast ont quitté la feuille du lecteur, aucune
   for (const name of new Set([...read(PLAYER).matchAll(/\bstyles\.(\w+)/g)].map((m) => m[1]))) {
     assert.ok(new RegExp(`\\.${name}\\b`).test(css), `.${name} manque dans VHSPlayer.module.css`);
   }
-  const castCss = read('src/components/player/CastPanels.module.css');
-  for (const name of new Set([...read(PLAYER).matchAll(/\bcastStyles\.(\w+)/g)].map((m) => m[1]))) {
-    assert.ok(new RegExp(`\\.${name}\\b`).test(castCss), `.${name} manque dans CastPanels.module.css`);
-  }
+  // Tâche 13f : la feuille des panneaux du Cast est partie avec eux ; le lecteur n'en emploie aucune classe.
+  assert.ok(!fs.existsSync(path.join(ROOT, 'src/components/player/CastPanels.module.css')), 'CastPanels.module.css retirée');
+  assert.ok(!/\bcastStyles\./.test(read(PLAYER)), 'aucune classe des panneaux du Cast dans le lecteur');
 });
 
 // Relecture finale, A3 : sans location le lecteur ne dessine rien ; il se ferme de lui-même une fois les données
@@ -240,7 +248,7 @@ test('TÉLÉCOMMANDE LECTEUR: pendant un Cast, Échap et E referment ; Espace, �
   // La branche du Cast du lecteur ne garde que la sortie : la télé continue.
   const keys = src.slice(src.indexOf('if (remoteActive) {', src.indexOf('handleKeyDown')), src.indexOf('if (rewindingToStart)', src.indexOf('handleKeyDown')));
   // Pendant le film ; à la fin du film, Échap et E sont RETOUR sur la télécommande (tour de correction 1 de la tâche 13e).
-  assert.match(keys, /if \(view !== 'ended' && \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\)\) closePlayer\(\);\s*return;\s*\}/, 'Échap / E → closePlayer, rien d\'autre');
+  assert.match(keys, /if \(remoteScreen === 'film' && \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\)\) closePlayer\(\);\s*return;\s*\}/, 'Échap / E → closePlayer, rien d\'autre');
   for (const gone of ["' '", 'castToggle', 'cycleSubtitle', 'castVersion', 'ArrowLeft', "'m'", "'t'"]) {
     assert.ok(!keys.includes(gone), `la branche du Cast du lecteur traite encore ${gone}`);
   }

@@ -13,7 +13,7 @@ import {
   lcdScroll, lcdScrollAt, lcdScrollStepCount, lcdSlice, lcdView, lcdWidthEm,
 } from './remote-logic';
 import type { HereVariant, LcdInk, LcdPictogram, LcdScrollMode, RemoteKey, RemoteRect, RemoteScreen } from './remote-logic';
-import { ANNOUNCE_CQH, announceCells, announceFor, announceNextAt, announceView, endView } from './remote-screens';
+import { ANNOUNCE_CQH, announceCells, announceFor, announceNextAt, announceView, castScreen, endView, screenView } from './remote-screens';
 import type { Announce, AnnounceFrame, BigLcdView } from './remote-screens';
 import { NIGHT_FADE_MS, nightAt, nightLayers, readNightChoice } from './night-mode';
 import { RemoteRelief } from './RemoteCanvas';
@@ -40,8 +40,9 @@ import styles from './RetroRemote.module.css';
 //
 // À la fin du film sur la télé (§ 8 ter, décision de Rusmir du 16/12), la télécommande reste à l'écran et son afficheur
 // parle en grand (endView, remote-screens.ts) : « FIN DU FILM », REW rembobine pour un crédit (useRemoteEnd), RETOUR sort.
-// Chaque écran en grand arrive en faisant défiler sa première ligne par cases (§ 8.2, useAnnounce) ; la question du § 7
-// ne défile pas.
+// De même pour l'attente de la télé, la liaison perdue et les échecs du Cast de ce film (screenView, tâche 13f) : ils
+// disent ce qui se passe et quelle touche presser, au lieu des panneaux d'avant. Chaque écran en grand arrive en faisant
+// défiler sa première ligne par cases (§ 8.2, useAnnounce) ; la question du § 7 ne défile pas.
 //
 // La nuit (§ 8 bis, night-mode.ts et useNightMode.ts) : après le coucher du soleil à Paris, ou à la main avec LIGHT, la
 // paire d'images fixes de nuit (relevée, et la touche enfoncée reprise dans l'image « enfoncée » de nuit) se pose en
@@ -309,14 +310,21 @@ export interface RetroRemoteProps {
   filmId: number;
   /** Le titre, sur la ligne 1 de l'afficheur (il défile s'il est trop long). */
   title: string;
-  /** Ce que montre la télécommande (remoteScreenFor) : le film sur la télé, ou sa fin (§ 8 ter). */
+  /** Ce que montre la télécommande (remoteScreenFor) : le film sur la télé, sa fin, l'attente, la liaison perdue, un échec. */
   screen: RemoteScreen;
   /** RETOUR, confirmé : quitter le lecteur, la télé continue. À la fin du film, RETOUR sort, et le Cast oublie le film. */
   onBack: () => void;
+  /** PLAY sur un échec du Cast : le film repart sur la télé, comme « Réessayer » ou « Sur la TV » du lecteur. */
+  onSendToTv: () => void;
+  /** TÉLÉPHONE sur un échec du Cast, le message effacé : la lecture part ici. */
+  onWatchHere: () => void;
 }
 
-/** La télé joue ou vient de finir : la télécommande photographiée dit son état réel et obéit une commande à la fois. */
-export function RetroRemote({ filmId, title, screen, onBack }: RetroRemoteProps) {
+/**
+ * La télé joue, vient de finir, se fait attendre, ne répond plus, ou le Cast vient d'échouer : la télécommande
+ * photographiée dit l'état réel et obéit une commande à la fois.
+ */
+export function RetroRemote({ filmId, title, screen, onBack, onSendToTv, onWatchHere }: RetroRemoteProps) {
   const cast = useStore((s) => s.cast);
   const from = useStore((s) => s.playerFrom);
   const rentals = useStore((s) => s.rentals);
@@ -336,7 +344,9 @@ export function RetroRemote({ filmId, title, screen, onBack }: RetroRemoteProps)
   const layers = nightLayers(night.phase);
   // La fin du film (§ 8 ter) : REW rembobine pour un crédit, RETOUR sort ; ses touches passent par elle.
   const end = useRemoteEnd({ filmId, active: screen === 'ended', rewindClaimed, onBack });
-  const keys = useRemoteKeys({ filmId, onBack, here, version, offer, onLight: night.toggle, end: screen === 'ended' ? end : null });
+  const keys = useRemoteKeys({
+    filmId, onBack, onSendToTv, onWatchHere, screen, here, version, offer, onLight: night.toggle, end: screen === 'ended' ? end : null,
+  });
 
   const root = useRef<HTMLDivElement>(null);
   const box = useBoxSize(root);
@@ -347,13 +357,16 @@ export function RetroRemote({ filmId, title, screen, onBack }: RetroRemoteProps)
   // version (§ 6.5).
   const shown = screen === 'film' ? lcdMessage({ message: keys.message, swap: cast.swap }) : null;
   // L'afficheur : la question de TÉLÉPHONE ou RETOUR seule, en grand, tant qu'elle est armée (§ 7) ; sinon ses trois lignes.
-  // À la fin du film, ce qu'en dit endView (§ 8 ter) : un écran en grand, le rembobinage, ou sa question.
+  // À la fin du film, ce qu'en dit endView (§ 8 ter) : un écran en grand, le rembobinage, ou sa question. Sur l'attente, la
+  // liaison perdue et un échec, l'écran en grand de screenView (§ 8 ter) : jamais de question, rien ne s'y confirme.
   const view = screen === 'ended' ? endView(
     end.state,
     { rewindClaimed, duration: cast.duration, now: end.now, deviceName: cast.deviceName, title },
     keys.ask,
     suivi.afficheur,
-  ) : lcdView({
+  ) : castScreen(screen) ? screenView(screen, {
+    phase: cast.phase, notice: cast.notice, deviceName: cast.deviceName, title, here, calling: keys.calling,
+  }, suivi.afficheur) : lcdView({
     deviceName: cast.deviceName,
     title,
     position: keys.counter ?? cast.position,

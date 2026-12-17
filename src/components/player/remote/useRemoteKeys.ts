@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useStore } from '../../../store';
-import { CAST_ACK_TIMEOUT_MS } from '../../../cast/cast-machine';
+import { CAST_ACK_TIMEOUT_MS, CAST_STATUS_TIMEOUT_MS } from '../../../cast/cast-machine';
 import { NO_VOLUME_GESTURE, readableSubtitleSize, volumeDragged, volumeSettle, volumeShown } from '../../../cast/cast-labels';
 import type { VolumeGesture } from '../../../cast/cast-labels';
 import type { VersionChoice, VersionOffer } from '../../../utils/version-choice';
@@ -13,7 +13,9 @@ import {
   REMOTE_REWIND_MS, REMOTE_SUBTITLES_REFUSED_LCD, REMOTE_TRAVEL_MS, confirmLcd, focusedKeyBlocks, keyAction, lcdNextAt,
   lcdReduce, lcdShown, pressReduce, remoteNoticeLcd, remoteShortcut, rewindShown, volumeStep,
 } from './remote-logic';
-import type { ConfirmAsk, HereVariant, LcdEvent, LcdState, PressState, RemoteAction, RemoteKey } from './remote-logic';
+import type { ConfirmAsk, HereVariant, LcdEvent, LcdState, PressState, RemoteAction, RemoteKey, RemoteScreen } from './remote-logic';
+import { castScreen, screenPress, screenSendsNow } from './remote-screens';
+import type { ScreenAct, ScreenCall } from './remote-screens';
 import type { RemoteEnd } from './useRemoteEnd';
 
 // Les gestes de la télécommande rétro (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 5 à 7) : la
@@ -31,6 +33,10 @@ import type { RemoteEnd } from './useRemoteEnd';
 //
 // À la fin du film (§ 8 ter), les touches suivent useRemoteEnd (endReduce) au lieu de keyAction : aucune commande ne part
 // vers une télé qui a fini, RETOUR sort au premier appui, sauf pendant le rembobinage (la question de lcdReduce).
+//
+// Sur l'attente, la liaison perdue et un échec du Cast (§ 8 ter, tâche 13f), elles suivent screenPress (remote-screens.ts) :
+// STOP annule l'attente, PLAY rappelle la télé (un seul appel à la fois) ou relance le film sur elle, TÉLÉPHONE et RETOUR
+// agissent au premier appui. Le crochet exécute ce qu'elle rend, rien d'autre.
 
 export type DiodeState = { mode: 'off' | 'on' | 'blink'; seq: number };
 /** Un message de l'afficheur : il remplace la ligne 3. */
@@ -64,14 +70,22 @@ export interface RemoteKeys {
   holdMessage: (ms: number) => void;
   /** Les fonds de course depuis le montage : un appui arrête l'annonce d'un écran en grand (§ 8.2). */
   presses: number;
+  /** PLAY vient de rappeler la télé, en liaison perdue : l'afficheur dit « APPEL DE … » le temps de sa réponse. */
+  calling: boolean;
   handlers: (key: RemoteKey) => RemoteKeyHandlers;
 }
 
-type TimerName = 'bottom' | 'repeat' | 'lcd' | 'diode' | 'giveUp';
+type TimerName = 'bottom' | 'repeat' | 'lcd' | 'diode' | 'giveUp' | 'call';
 
 export function useRemoteKeys(i: {
   filmId: number;
   onBack: () => void;
+  /** PLAY sur un échec du Cast : le film repart sur la télé (la demande du lecteur). */
+  onSendToTv: () => void;
+  /** TÉLÉPHONE sur un échec du Cast, le message effacé : la lecture part ici. */
+  onWatchHere: () => void;
+  /** Ce que montre la télécommande (remoteScreenFor). */
+  screen: RemoteScreen;
   here: HereVariant;
   /** La version que joue la télé (décision unique) et ce que la location offre. */
   version: VersionChoice | null;
@@ -87,6 +101,9 @@ export function useRemoteKeys(i: {
   const castHalt = useStore((s) => s.castHalt);
   const castReplay = useStore((s) => s.castReplay);
   const castToPhone = useStore((s) => s.castToPhone);
+  const castCancel = useStore((s) => s.castCancel);
+  const castRetry = useStore((s) => s.castRetry);
+  const castDismiss = useStore((s) => s.castDismiss);
   const castVolume = useStore((s) => s.castVolume);
   const castScan = useStore((s) => s.castScan);
   const castRestart = useStore((s) => s.castRestart);
@@ -102,11 +119,12 @@ export function useRemoteKeys(i: {
   const [rewind, setRewind] = useState<{ from: number; at: number } | null>(null);
   const [now, setNow] = useState(0);
   const [presses, setPresses] = useState(0);
+  const [calling, setCalling] = useState(false);
 
   // Le dernier rendu, pour les minuteurs et les rappels : jamais une valeur d'un rendu passé.
   const latest = {
-    ...i, cast, subtitleSize, castToggle, castHalt, castReplay, castToPhone, castVolume, castScan, castRestart, castMute,
-    castVersion, setCastSubtitleSize,
+    ...i, cast, subtitleSize, castToggle, castHalt, castReplay, castToPhone, castCancel, castRetry, castDismiss, castVolume,
+    castScan, castRestart, castMute, castVersion, setCastSubtitleSize,
   };
   const live = useRef(latest);
   useLayoutEffect(() => {
@@ -115,7 +133,8 @@ export function useRemoteKeys(i: {
 
   // Créé une fois : ses fonctions ne lisent que `live`, leur propre état (`g`) et des setters d'état (stables).
   const engine = useMemo(() => {
-    // L'état des gestes : lu et écrit par les gestionnaires et les minuteurs, jamais par le rendu.
+    // L'état des gestes : lu et écrit par les gestionnaires et les minuteurs, jamais par le rendu. `call` : l'appel de la
+    // télé en liaison perdue (screenPress) ; `sendOnLift` : PLAY d'un échec qui attend le lever du doigt (sendToTv).
     const g: {
       press: PressState;
       lcd: LcdState;
@@ -123,7 +142,9 @@ export function useRemoteKeys(i: {
       draft: { level: number; base: number } | null;
       diode: DiodeState['mode'];
       diodeAt: number;
-    } = { press: IDLE_PRESS, lcd: IDLE_LCD, gesture: NO_VOLUME_GESTURE, draft: null, diode: 'off', diodeAt: 0 };
+      call: ScreenCall;
+      sendOnLift: RemoteKey | null;
+    } = { press: IDLE_PRESS, lcd: IDLE_LCD, gesture: NO_VOLUME_GESTURE, draft: null, diode: 'off', diodeAt: 0, call: null, sendOnLift: null };
     const timers: Partial<Record<TimerName, number>> = {};
 
     const stop = (name: TimerName) => {
@@ -272,6 +293,45 @@ export function useRemoteKeys(i: {
       }
     };
 
+    // ----- L'attente, la liaison perdue et les échecs du Cast (§ 8 ter) : ce que rend screenPress -----
+    /** L'appel de la télé est fini (elle a eu le temps de répondre), ou la télécommande a quitté la liaison perdue. */
+    const endCall = () => {
+      stop('call');
+      g.call = null;
+      setCalling(false);
+    };
+    /**
+     * PLAY sur un échec : le film repart sur la télé (onSendToTv, la demande du lecteur). La fenêtre de Google Cast exige
+     * l'activation du visiteur, qu'au toucher le navigateur ne donne qu'au lever du doigt (screenSendsNow) : doigt encore
+     * posé au fond de course, la demande part au lever (lift).
+     */
+    const sendToTv = (key: RemoteKey) => {
+      if (screenSendsNow(navigator.userActivation)) live.current.onSendToTv();
+      else g.sendOnLift = key;
+    };
+    const runScreen = (key: RemoteKey, act: ScreenAct) => {
+      const l = live.current;
+      switch (act) {
+        case 'cancel': return l.castCancel();
+        case 'leave': return l.onBack();
+        case 'retry':
+          // Un seul appel à la fois : l'afficheur dit « APPEL DE … » jusqu'à ce que la télé ait pu répondre.
+          setCalling(true);
+          after('call', CAST_STATUS_TIMEOUT_MS, endCall);
+          return l.castRetry();
+        case 'to-phone': return l.castToPhone();
+        case 'send-to-tv': return sendToTv(key);
+        case 'watch-here':
+          l.castDismiss();
+          return l.onWatchHere();
+        case 'dismiss-leave':
+          l.castDismiss();
+          return l.onBack();
+        case 'light': return l.onLight();
+        case 'flash': return blinkDiode();
+      }
+    };
+
     /** Le fond de course : le clac, la diode, puis la confirmation ou l'action. */
     const fire = (key: RemoteKey) => {
       const l = live.current;
@@ -288,6 +348,14 @@ export function useRemoteKeys(i: {
         if (r.act === 'flash') return blinkDiode();
         if (r.act === 'light') l.onLight();
         return;
+      }
+      if (castScreen(l.screen)) {
+        // L'attente, la liaison perdue et les échecs (§ 8 ter) : screenPress décide (remote-screens.ts), l'appel en cours
+        // compris, et la question du § 7 restée armée tombe. Ici, seulement l'exécution.
+        const r = screenPress(g.call, g.lcd, l.screen, key, at);
+        g.call = r.call;
+        lcdSet(r.lcd, at);
+        return runScreen(key, r.act);
       }
       // lcdReduce pose la question, la confirme, ou la fait tomber (autre touche, STOP compris) avant que la touche agisse.
       const act = lcdStep({ type: 'press', key, at });
@@ -318,6 +386,11 @@ export function useRemoteKeys(i: {
       setPressed(null);
       releaseDiode();
       if (key === 'vol-plus' || key === 'vol-moins') settleVolume(true);
+      // PLAY d'un échec, doigt resté posé au fond de course : la demande part maintenant, avec l'activation du lever.
+      if (g.sendOnLift === key) {
+        g.sendOnLift = null;
+        live.current.onSendToTv();
+      }
     };
     /** Le doigt se lève (`up`), sort de la touche (`leave`), ou le navigateur reprend le geste (`cancel`). */
     const end = (key: RemoteKey, type: 'up' | 'leave' | 'cancel') => {
@@ -382,10 +455,15 @@ export function useRemoteKeys(i: {
       for (const name of Object.keys(timers) as TimerName[]) stop(name);
     };
 
-    return { handlers, holdMessage, settleVolume, tap, showNotice, lcdTick, dispose };
+    return { handlers, holdMessage, settleVolume, tap, showNotice, lcdTick, endCall, dispose };
   }, []);
 
   useEffect(() => () => engine.dispose(), [engine]);
+
+  // L'appel de la télé ne vaut que sur la liaison perdue : elle a répondu (le film), ou un autre écran est venu.
+  useEffect(() => {
+    if (i.screen !== 'lost') engine.endCall();
+  }, [i.screen, engine]);
 
   // Un minuteur est retardé tant que la page est en arrière-plan : à son retour, l'afficheur rattrape l'heure (une question
   // échue ne reste pas à l'écran, le message qui l'attendait se lit ou est déjà passé).
@@ -398,15 +476,15 @@ export function useRemoteKeys(i: {
   }, [engine]);
 
   // Le clavier du PC (§ 5) : Espace, ←, →, M et T appuient leur touche, comme le doigt (course, diode, attente de la télé,
-  // confirmation en cours qui tombe). Échap et E restent au lecteur pendant le film ; à la fin du film, ils appuient RETOUR
-  // (remoteShortcut). Écouté tant que la télécommande est là.
+  // confirmation en cours qui tombe). Échap et E restent au lecteur pendant le film ; sur les autres écrans (la fin,
+  // l'attente, la liaison perdue, l'échec), ils appuient RETOUR (remoteShortcut). Écouté tant que la télécommande est là.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target;
       const inField = t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       const key = remoteShortcut(
         { key: e.key, repeat: e.repeat, modified: e.ctrlKey || e.metaKey || e.altKey, inField },
-        { offer: live.current.offer, current: live.current.version, ended: live.current.end !== null },
+        { offer: live.current.offer, current: live.current.version, screen: live.current.screen },
       );
       if (key === null) return;
       e.preventDefault();
@@ -467,6 +545,7 @@ export function useRemoteKeys(i: {
     volume: volumeShown(draft, cast.volume),
     holdMessage: engine.holdMessage,
     presses,
+    calling,
     handlers: engine.handlers,
   };
 }

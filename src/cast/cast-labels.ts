@@ -1,5 +1,6 @@
-// Les mots des panneaux du Cast (src/components/player/CastPanels.tsx, ActiveCastIndicator.tsx) et les décisions de
-// libellé qui se prennent sans React. Testé tel quel dans tests/domain/cast-labels.test.mjs.
+// Les mots du Cast hors de l'afficheur de la télécommande (la puce ActiveCastIndicator.tsx, les lignes du lecteur
+// CastNotices.tsx, la borne) et les décisions de libellé qui se prennent sans React. Testé tel quel dans
+// tests/domain/cast-labels.test.mjs.
 //
 // Imports de type uniquement : Node charge ce module sans transformation dans les tests.
 import type { CastNotice, CastPhase } from './cast-machine';
@@ -7,8 +8,8 @@ import type { CastScan } from './cast-scan';
 
 /**
  * Ce que dit un texte qui nomme la télé quand son nom est inconnu : juste après un rechargement de page, `deviceName`
- * est null tant que la séance n'a pas redonné son appareil. Un seul endroit, pour que « Connexion à … », « Lancement
- * du film sur … » et « La diffusion sur … s'est arrêtée » disent tous la même chose.
+ * est null tant que la séance n'a pas redonné son appareil. Un seul endroit, pour que l'afficheur (« CONNEXION… »,
+ * « APPEL DE … ») et les lignes du lecteur (« La diffusion sur … s'est arrêtée ») disent tous la même chose.
  */
 export function castDeviceLabel(deviceName: string | null): string {
   return isNamed(deviceName) ? deviceName : 'la télé';
@@ -16,25 +17,6 @@ export function castDeviceLabel(deviceName: string | null): string {
 
 function isNamed(deviceName: string | null): deviceName is string {
   return deviceName !== null && deviceName.trim() !== '';
-}
-
-/** Phrase du sélecteur d'appareils ouvert : aucun appareil n'est encore choisi, il n'y a pas de nom à dire. */
-export const CAST_CHOOSING_TEXT = 'Choisis ton appareil dans la fenêtre Google Cast.';
-
-/**
- * « Connexion à {nom}… » ou « Lancement du film sur {nom}… », en trois morceaux : `device` se met en pastille quand le
- * nom est connu (`named`), la phrase entière est `before + device + after`.
- */
-export function castWaitingParts(
-  phase: 'connecting' | 'loading',
-  deviceName: string | null,
-): { before: string; device: string; after: string; named: boolean } {
-  return {
-    before: phase === 'connecting' ? 'Connexion à ' : 'Lancement du film sur ',
-    device: castDeviceLabel(deviceName),
-    after: '…',
-    named: isNamed(deviceName),
-  };
 }
 
 /**

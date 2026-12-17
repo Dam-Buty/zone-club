@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as CL from '../../src/cast/cast-labels.ts';
 import {
-  CAST_CHOOSING_TEXT, CAST_UNAVAILABLE_TEXT, NO_VOLUME_GESTURE, castBackLabel, castChipLabel, castChipLook, castDeviceLabel,
-  castNoticeView, castOtherFilmText, castScanLabel, castWaitingParts, continueHereLabel, volumeDragged, volumeSettle,
+  CAST_UNAVAILABLE_TEXT, NO_VOLUME_GESTURE, castBackLabel, castChipLabel, castChipLook, castDeviceLabel,
+  castNoticeView, castOtherFilmText, castScanLabel, continueHereLabel, volumeDragged, volumeSettle,
   volumeShown, castSubtitleScale, castSubtitleSizeLcd, nextSubtitleSize,
 } from '../../src/cast/cast-labels.ts';
 import { castOwnsFilm, initialCastState } from '../../src/cast/cast-machine.ts';
@@ -12,8 +13,6 @@ import { watchHereLabel } from '../../src/components/kiosk/kiosk-logic.ts';
 // libellé, et surtout ce qu'il dit quand le nom de la télé est inconnu (page rechargée : `deviceName` est null).
 // Les textes sont ceux de contraintes.md, apostrophes et points de suspension typographiques compris.
 
-const text = (parts) => `${parts.before}${parts.device}${parts.after}`;
-
 test('CAST LIBELLÉS: le nom de la télé, ou « la télé » quand il est inconnu', () => {
   assert.equal(castDeviceLabel('Téléviseur Pièce à vivre'), 'Téléviseur Pièce à vivre');
   assert.equal(castDeviceLabel(null), 'la télé');
@@ -22,22 +21,11 @@ test('CAST LIBELLÉS: le nom de la télé, ou « la télé » quand il est incon
   assert.equal(castDeviceLabel('   '), 'la télé');
 });
 
-test('CAST LIBELLÉS: l\'attente dit où en est la connexion', () => {
-  assert.equal(text(castWaitingParts('connecting', 'Salon')), 'Connexion à Salon…');
-  assert.equal(text(castWaitingParts('loading', 'Salon')), 'Lancement du film sur Salon…');
-  assert.equal(text(castWaitingParts('connecting', null)), 'Connexion à la télé…');
-  assert.equal(text(castWaitingParts('loading', null)), 'Lancement du film sur la télé…');
-  // Le sélecteur ouvert n'a encore aucun nom à donner : la phrase est celle d'avant.
-  assert.equal(CAST_CHOOSING_TEXT, 'Choisis ton appareil dans la fenêtre Google Cast.');
-});
-
-test('CAST LIBELLÉS: le nom n\'est mis en pastille que s\'il est connu', () => {
-  assert.equal(castWaitingParts('connecting', 'Salon').named, true);
-  assert.equal(castWaitingParts('loading', 'Salon').named, true);
-  // « la télé » n'est pas un nom : il reste du texte courant.
-  assert.equal(castWaitingParts('connecting', null).named, false);
-  assert.equal(castWaitingParts('loading', null).named, false);
-  assert.equal(castWaitingParts('loading', '').named, false);
+// Tâche 13f (spec 2026-12-15-telecommande-retro-design.md, § 8 ter) : l'attente se dit sur l'afficheur de la télécommande
+// (screenLcd, remote-screens.test.mjs) ; les mots de l'ancien panneau d'attente sont partis avec lui.
+test('CAST LIBELLÉS: les mots de l\'ancien panneau d\'attente sont partis avec lui', () => {
+  assert.equal('castWaitingParts' in CL, false);
+  assert.equal('CAST_CHOOSING_TEXT' in CL, false);
 });
 
 test('CAST LIBELLÉS: la puce dit ce que fait la télé, seulement quand elle a un film à signaler', () => {

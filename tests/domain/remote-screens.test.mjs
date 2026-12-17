@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import * as RL from '../../src/components/player/remote/remote-logic.ts';
 import * as RS from '../../src/components/player/remote/remote-screens.ts';
 import { REWIND_MS } from '../../src/components/kiosk/kiosk-account-logic.ts';
+import { CAST_STATUS_TIMEOUT_MS, castReduce, castView, initialCastState } from '../../src/cast/cast-machine.ts';
+import { playsHere } from '../../src/utils/cast-on-open.ts';
 
 // Tâche 13e (décision de Rusmir du 16/12, spec 2026-12-15-telecommande-retro-design.md, § 7, § 8.2 et § 8 ter) : l'écran
 // en grand, la fin du film sur la télécommande (REW rembobine pour un crédit) et l'annonce qui défile par cases.
@@ -393,4 +395,223 @@ test('FIN DU FILM: endPress — REW lance le rembobinage, et un appui en retard 
   const late = RS.endPress({ kind: 'running', at: 1000 }, RL.IDLE_LCD, 'retour', 1000 + REWIND_MS + 5, false);
   assert.deepEqual([late.end, late.act], [{ kind: 'claiming' }, 'claim']);
   assert.equal(askOf(late.lcd, 1000 + REWIND_MS + 5), null, 'la demande partie, RETOUR ne pose plus de question');
+});
+
+// ===== Tâche 13f : l'attente, la liaison perdue et les échecs du Cast sur l'afficheur (§ 8 ter, seconde moitié) =====
+// Décision de Rusmir du 16/12 : les panneaux d'attente, de « La télé ne répond plus » et des échecs, restés dans l'ancien
+// style, sont remplacés par l'afficheur de la télécommande, qui dit en grand ce qui se passe et quelle touche presser.
+
+const FILM = 42;
+const notice = (code, filmId = FILM) => ({ code, filmId, deviceName: 'Salon' });
+const FAILURES = ['connect_failed', 'load_failed', 'tv_error', 'link_lost', 'stopped_elsewhere'];
+const VIEWS = ['local', 'choosing', 'connecting', 'loading', 'remote', 'ended', 'lost', 'other-on-tv'];
+const screenOf = (view, o = {}) => RL.remoteScreenFor({ view, swapping: false, notice: null, filmId: FILM, ...o });
+
+test('ÉCRANS DU CAST: remoteScreenFor — l\'attente, la liaison perdue, l\'échec de CE film', () => {
+  assert.equal(screenOf('remote'), 'film');
+  assert.equal(screenOf('loading', { swapping: true }), 'film', 'un changement de version reste sur le film (§ 6.5)');
+  for (const view of ['choosing', 'connecting', 'loading']) assert.equal(screenOf(view), 'waiting', view);
+  assert.equal(screenOf('lost'), 'lost');
+  assert.equal(screenOf('ended'), 'ended');
+  assert.equal(screenOf('local'), null, 'lecture ici');
+  assert.equal(screenOf('other-on-tv'), null, 'un autre film sur la télé : le bandeau du lecteur');
+  for (const code of FAILURES) {
+    assert.equal(screenOf('local', { notice: notice(code) }), 'failed', code);
+    assert.equal(screenOf('local', { notice: notice(code, 7) }), null, `${code} d'un AUTRE film`);
+    assert.equal(screenOf('local', { notice: notice(code, null) }), null, `${code} sans film`);
+    assert.equal(screenOf('local', { notice: notice(code), filmId: null }), null, `${code}, lecteur sans film`);
+    assert.equal(screenOf('other-on-tv', { notice: notice(code) }), null, `${code}, un autre film a pris la télé`);
+  }
+  // Le film revenu sur le téléphone pour une autre raison qu'un échec du Cast : une ligne du lecteur (CastNoticeLine).
+  for (const code of ['rental_over', 'logged_out', 'no_source', 'unavailable', 'version_failed']) {
+    assert.equal(screenOf('local', { notice: notice(code) }), null, code);
+  }
+  // Un avis ne change pas les autres écrans.
+  assert.equal(screenOf('remote', { notice: notice('version_failed') }), 'film');
+  assert.equal(screenOf('lost', { notice: notice('link_lost') }), 'lost');
+  assert.equal(screenOf('ended', { notice: notice('stopped_elsewhere') }), 'ended');
+});
+
+test('ÉCRANS DU CAST: le lecteur n\'est jamais découvert — la télé a, prend ou finit le film : la télécommande est là', () => {
+  for (const view of VIEWS) {
+    for (const swapping of [false, true]) {
+      for (const n of [null, ...FAILURES.map((c) => notice(c)), notice('rental_over')]) {
+        const s = RL.remoteScreenFor({ view, swapping, notice: n, filmId: FILM });
+        const where = `${view} ${swapping} ${n?.code ?? '-'}`;
+        // La vidéo d'ici se tait (tvOwnsFilm du lecteur) : la télécommande couvre le lecteur.
+        if (!playsHere(view)) assert.notEqual(s, null, where);
+        // Sans télécommande, la vidéo d'ici a la main : le lecteur montre son en-tête et ses commandes.
+        if (s === null) assert.ok(playsHere(view), where);
+      }
+    }
+  }
+});
+
+test('ÉCRANS DU CAST: un échec de ce film ne se remontre pas à la prochaine ouverture (PLAYER_CLOSED l\'oublie)', () => {
+  for (const code of FAILURES) {
+    const state = { ...initialCastState, available: true, notice: notice(code) };
+    const before = RL.remoteScreenFor({ view: castView(state, FILM), swapping: false, notice: state.notice, filmId: FILM });
+    assert.equal(before, 'failed', code);
+    const closed = castReduce(state, { type: 'PLAYER_CLOSED', filmId: FILM }).state;
+    assert.equal(closed.notice, null, `${code} oublié à la fermeture du lecteur`);
+    assert.equal(RL.remoteScreenFor({ view: castView(closed, FILM), swapping: false, notice: closed.notice, filmId: FILM }), null, code);
+  }
+});
+
+const SCREEN = { phase: 'connecting', notice: null, deviceName: 'Salon', title: 'Imitation Game', here: 'telephone', calling: false };
+const screenLcd = (screen, o = {}) => RS.screenLcd(screen, { ...SCREEN, ...o });
+const linesOf = (lines) => lines.map((x) => x.text);
+const blinks = (lines) => lines.map((x) => x.blink);
+const EXITS = `TÉLÉPHONE${NB}: REGARDER ICI · RETOUR${NB}: SORTIR`;
+const RETRY = `RÉESSAYER${NB}: APPUYER SUR PLAY`;
+const CANCEL = `ANNULER${NB}: APPUYER SUR STOP`;
+
+test('ÉCRANS DU CAST: screenLcd — les textes exacts du tableau du § 8 ter', () => {
+  // L'attente : le choix de la télé (la fenêtre de Google Cast par-dessus), la connexion, le lancement du film.
+  const choosing = screenLcd('waiting', { phase: 'choosing' });
+  assert.deepEqual(linesOf(choosing), ['CHOIX DE LA TÉLÉ…', 'DANS LA FENÊTRE GOOGLE CAST']);
+  assert.deepEqual(blinks(choosing), [false, false], 'aucune touche à presser');
+  const connecting = screenLcd('waiting', { phase: 'connecting' });
+  assert.deepEqual(linesOf(connecting), ['CONNEXION…', 'SALON', CANCEL]);
+  assert.deepEqual(blinks(connecting), [false, false, true], 'la ligne qui nomme la touche clignote');
+  const loading = screenLcd('waiting', { phase: 'loading' });
+  assert.deepEqual(linesOf(loading), ['CHARGEMENT…', 'IMITATION GAME', CANCEL]);
+  assert.deepEqual(blinks(loading), [false, false, true]);
+  // La télé ne répond plus ; puis PLAY : on la rappelle, le temps de sa réponse.
+  const lost = screenLcd('lost');
+  assert.deepEqual(linesOf(lost), ['LIAISON PERDUE', RETRY, EXITS]);
+  assert.deepEqual(blinks(lost), [false, true, false]);
+  const calling = screenLcd('lost', { calling: true });
+  assert.deepEqual(linesOf(calling), ['LIAISON PERDUE', 'APPEL DE SALON…']);
+  assert.deepEqual(blinks(calling), [false, false]);
+  // Les échecs du Cast de ce film, chacun sa première ligne ; « REPRENDRE » après un arrêt venu de la télé.
+  const failed = (code) => screenLcd('failed', { phase: 'idle', notice: notice(code) });
+  const firsts = {
+    connect_failed: 'CONNEXION IMPOSSIBLE', load_failed: 'LE FILM NE DÉMARRE PAS', tv_error: 'LECTURE IMPOSSIBLE',
+    link_lost: 'LIAISON PERDUE', stopped_elsewhere: 'DIFFUSION ARRÊTÉE',
+  };
+  for (const code of FAILURES) {
+    const play = code === 'stopped_elsewhere' ? `REPRENDRE${NB}: APPUYER SUR PLAY` : RETRY;
+    assert.deepEqual(linesOf(failed(code)), [firsts[code], play, EXITS], code);
+    assert.deepEqual(blinks(failed(code)), [false, true, false], code);
+  }
+  // Les lecteurs d'écran gardent les accents (le dessin les perd, pas le texte).
+  assert.ok(linesOf(failed('load_failed'))[0].includes('É'));
+});
+
+test('ÉCRANS DU CAST: screenLcd — le nom de la télé, « LA TÉLÉ » quand il est inconnu, et la touche de l\'appareil', () => {
+  for (const deviceName of [null, '', '   ']) {
+    assert.equal(screenLcd('waiting', { phase: 'connecting', deviceName }).map((l) => l.text)[1], 'LA TÉLÉ', `${JSON.stringify(deviceName)}`);
+    assert.equal(screenLcd('lost', { calling: true, deviceName })[1].text, 'APPEL DE LA TÉLÉ…', `${JSON.stringify(deviceName)}`);
+  }
+  // En majuscules, en entier : la ligne prend la taille qui tient (pas de coupe aux mots dans un écran en grand).
+  assert.equal(screenLcd('waiting', { deviceName: 'Téléviseur Pièce à vivre' })[1].text, 'TÉLÉVISEUR PIÈCE À VIVRE');
+  // La touche TÉLÉPHONE porte le nom de l'appareil (§ 7) : l'afficheur nomme celle qui est sous le doigt.
+  assert.equal(screenLcd('lost', { here: 'ordinateur' })[2].text, `ORDINATEUR${NB}: REGARDER ICI · RETOUR${NB}: SORTIR`);
+  assert.equal(screenLcd('failed', { phase: 'idle', notice: notice('tv_error'), here: 'tablette' })[2].text, `TABLETTE${NB}: REGARDER ICI · RETOUR${NB}: SORTIR`);
+  // Un titre inconnu ne laisse pas une ligne vide au milieu de l'écran.
+  assert.deepEqual(linesOf(screenLcd('waiting', { phase: 'loading', title: '' })), ['CHARGEMENT…', CANCEL]);
+});
+
+test('ÉCRANS DU CAST: chaque écran en grand tient dans la vitre, et s\'annonce par sa première ligne', () => {
+  const usableH = 100 - RL.LCD_LAYOUT.padTopCqh - RL.LCD_LAYOUT.padBottomCqh;
+  const cases = [
+    ['waiting', { phase: 'choosing' }], ['waiting', { phase: 'connecting' }], ['waiting', { phase: 'loading' }],
+    ['waiting', { phase: 'connecting', deviceName: 'Téléviseur Pièce à vivre' }], ['lost', {}], ['lost', { calling: true }],
+    ['lost', { calling: true, deviceName: 'Téléviseur Pièce à vivre' }], ['lost', { here: 'ordinateur' }],
+    ...FAILURES.map((code) => ['failed', { phase: 'idle', notice: notice(code) }]),
+  ];
+  for (const [screen, o] of cases) {
+    const v = RS.screenView(screen, { ...SCREEN, ...o }, GLASS);
+    const where = `${screen} ${JSON.stringify(o)}`;
+    assert.equal(v.kind, 'big', where);
+    assert.equal(v.first, v.lines[0].text, where);
+    assert.deepEqual(v.lines.map((l) => [l.text, l.blink]), screenLcd(screen, o).map((l) => [l.text, l.blink]), where);
+    const sum = v.lines.reduce((a, l) => a + l.cqh, 0);
+    assert.ok(sum <= RL.LCD_BIG_SUM_CQH + 1e-9 && sum <= usableH, `${where} : ${sum} cqh`);
+    for (const l of v.lines) assert.ok(RL.lcdWidthEm(l.text) * l.cqh <= USABLE, `${where} : « ${l.text} » déborde`);
+  }
+  // « CONNEXION… » puis « CHARGEMENT… » : la première ligne change, l'annonce repart ; « APPEL DE … » (2ᵉ ligne), non.
+  const a = RS.announceFor(null, RS.screenView('waiting', SCREEN, GLASS).first, 1000, 3);
+  assert.equal(a.first, 'CONNEXION…');
+  const loading = RS.screenView('waiting', { ...SCREEN, phase: 'loading' }, GLASS).first;
+  assert.deepEqual(RS.announceFor(a, loading, 2000, 3), { first: 'CHARGEMENT…', at: 2000, presses: 3 });
+  const lost = RS.announceFor(null, RS.screenView('lost', SCREEN, GLASS).first, 3000, 4);
+  assert.equal(RS.announceFor(lost, RS.screenView('lost', { ...SCREEN, calling: true }, GLASS).first, 3500, 5), lost);
+  // Les points de « … » s'écrivent « ... » : trois caractères étroits, qui avancent chacun de leur propre largeur.
+  assert.equal(RS.announceFrame('CHARGEMENT…', 13 * RS.ANNOUNCE_STEP_MS, 6).shown, 'MENT...');
+});
+
+test('ÉCRANS DU CAST: screenKeyAction — ce que fait chaque touche (§ 8 ter), TÉLÉPHONE et RETOUR au premier appui', () => {
+  const table = {
+    waiting: { stop: 'cancel', telephone: 'cancel', retour: 'leave', light: 'light' },
+    lost: { play: 'retry', telephone: 'to-phone', retour: 'leave', light: 'light' },
+    failed: { play: 'send-to-tv', telephone: 'watch-here', retour: 'dismiss-leave', light: 'light' },
+  };
+  for (const [screen, acts] of Object.entries(table)) {
+    for (const key of RL.REMOTE_KEYS) {
+      // Toute autre touche : la ligne de la touche à presser et la diode clignotent (jamais un appui perdu sans signe).
+      assert.equal(RS.screenKeyAction(screen, key, false), acts[key] ?? 'flash', `${screen} ${key}`);
+    }
+  }
+  // Pendant l'appel de la télé, PLAY ne rappelle pas une seconde fois ; le reste ne change pas.
+  for (const key of RL.REMOTE_KEYS) {
+    assert.equal(RS.screenKeyAction('lost', key, true), key === 'play' ? 'flash' : table.lost[key] ?? 'flash', `lost (appel) ${key}`);
+  }
+});
+
+test('ÉCRANS DU CAST: screenPress — un double PLAY en liaison perdue ne rappelle la télé qu\'une fois', () => {
+  let call = null;
+  let lcd = RL.IDLE_LCD;
+  const acts = [];
+  for (const at of [1000, 1080, 2500, 1000 + CAST_STATUS_TIMEOUT_MS - 1]) {
+    const r = RS.screenPress(call, lcd, 'lost', 'play', at);
+    ({ call, lcd } = r);
+    acts.push(r.act);
+  }
+  assert.deepEqual(acts, ['retry', 'flash', 'flash', 'flash'], 'un seul castRetry pendant l\'appel');
+  assert.deepEqual(call, { at: 1000 });
+  // L'appel fini (la télé a eu CAST_STATUS_TIMEOUT_MS pour répondre) : PLAY rappelle.
+  const again = RS.screenPress(call, lcd, 'lost', 'play', 1000 + CAST_STATUS_TIMEOUT_MS);
+  assert.deepEqual([again.act, again.call], ['retry', { at: 1000 + CAST_STATUS_TIMEOUT_MS }]);
+  // Pendant l'appel, TÉLÉPHONE et RETOUR agissent au premier appui ; l'appel continue.
+  assert.deepEqual([RS.screenPress(call, lcd, 'lost', 'telephone', 1500).act, RS.screenPress(call, lcd, 'lost', 'retour', 1500).act], ['to-phone', 'leave']);
+  assert.deepEqual(RS.screenPress(call, lcd, 'lost', 'telephone', 1500).call, { at: 1000 });
+  // L'appel en cours, à l'heure : screenCalling.
+  assert.equal(RS.screenCalling(null, 1000), false);
+  assert.equal(RS.screenCalling({ at: 1000 }, 1000), true);
+  assert.equal(RS.screenCalling({ at: 1000 }, 1000 + CAST_STATUS_TIMEOUT_MS - 1), true);
+  assert.equal(RS.screenCalling({ at: 1000 }, 1000 + CAST_STATUS_TIMEOUT_MS), false);
+  assert.equal(RS.screenCallEnd(null), null);
+  assert.equal(RS.screenCallEnd({ at: 1000 }), 1000 + CAST_STATUS_TIMEOUT_MS);
+  // Ailleurs que sur la liaison perdue, PLAY ne lance aucun appel.
+  assert.equal(RS.screenPress(null, RL.IDLE_LCD, 'failed', 'play', 1000).call, null);
+  assert.equal(RS.screenPress(null, RL.IDLE_LCD, 'waiting', 'play', 1000).call, null);
+});
+
+test('ÉCRANS DU CAST: screenPress — la question du § 7 restée armée tombe au premier appui, jamais reposée', () => {
+  // RETOUR appuyé pendant le film, puis la télé ne répond plus : la question est encore armée, la liaison perdue l'efface.
+  const asked = RL.lcdReduce(RL.IDLE_LCD, { type: 'press', key: 'retour', at: 500 }).state;
+  assert.notEqual(RL.lcdShown(asked, 900).ask, null);
+  for (const screen of ['waiting', 'lost', 'failed']) {
+    for (const key of ['retour', 'telephone', 'play', 'vf', 'light']) {
+      const r = RS.screenPress(null, asked, screen, key, 900);
+      assert.equal(RL.lcdShown(r.lcd, 900).ask, null, `${screen} ${key}`);
+      assert.equal(r.act, RS.screenKeyAction(screen, key, false), `${screen} ${key} : agit comme sans question`);
+    }
+  }
+  // Sans question, l'afficheur n'est pas touché.
+  assert.equal(RS.screenPress(null, RL.IDLE_LCD, 'lost', 'vf', 10).lcd, RL.IDLE_LCD);
+});
+
+test('ÉCRANS DU CAST: PLAY sur un échec part tout de suite si le navigateur a l\'activation du visiteur, sinon au lever du doigt', () => {
+  // Le sélecteur de Google Cast exige l'activation ; au toucher, le navigateur ne la donne qu'au lever du doigt.
+  assert.equal(RS.screenSendsNow(undefined), true, 'navigateur sans navigator.userActivation : tout de suite');
+  assert.equal(RS.screenSendsNow({ isActive: true }), true);
+  assert.equal(RS.screenSendsNow({ isActive: false }), false);
+});
+
+test('ÉCRANS DU CAST: castScreen — les trois écrans du Cast, ni le film ni sa fin', () => {
+  for (const s of ['waiting', 'lost', 'failed']) assert.equal(RS.castScreen(s), true, s);
+  for (const s of ['film', 'ended', null]) assert.equal(RS.castScreen(s), false, String(s));
 });

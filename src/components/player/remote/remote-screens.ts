@@ -1,15 +1,19 @@
 // Les écrans en grand de la télécommande (§ 8 ter) : la fin du film sur l'afficheur — REW rembobine pour un crédit,
-// comme à la borne —, et l'annonce qui fait défiler leur première ligne par cases à leur arrivée (§ 8.2). Logique pure,
-// sans React : Node la charge telle quelle (tests/domain/remote-screens.test.mjs). La tâche 13f y ajoutera l'attente, la
-// liaison perdue et les échecs. Spec : docs/superpowers/specs/2026-12-15-telecommande-retro-design.md (§ 7, § 8.2, § 8 ter).
+// comme à la borne —, l'attente de la télé, la liaison perdue et les échecs du Cast (tâche 13f), et l'annonce qui fait
+// défiler leur première ligne par cases à leur arrivée (§ 8.2). Logique pure, sans React : Node la charge telle quelle
+// (tests/domain/remote-screens.test.mjs). Spec : docs/superpowers/specs/2026-12-15-telecommande-retro-design.md (§ 7,
+// § 8.2, § 8 ter).
 //
 // Imports de valeur avec leur extension et vers des modules eux-mêmes chargeables : Node charge ce fichier sans transformation.
 
+import { castDeviceLabel } from '../../../cast/cast-labels.ts';
+import { CAST_STATUS_TIMEOUT_MS } from '../../../cast/cast-machine.ts';
+import type { CastState } from '../../../cast/cast-machine';
 import { REWIND_MS } from '../../kiosk/kiosk-account-logic.ts';
 import { LCD_CELL_EM, lcdGlyphs, lcdScrollStepCount, lcdSlice, lcdUsableCqh } from './lcd-font.ts';
 import type { LcdInk } from './lcd-font.ts';
-import { askSizes, bigLcdSizes, lcdBigCap, lcdLines, lcdReduce, lcdText } from './remote-logic.ts';
-import type { ConfirmAsk, LcdLines, LcdState, LcdView, RemoteKey } from './remote-logic.ts';
+import { askSizes, bigLcdSizes, hereKeyName, lcdBigCap, lcdLines, lcdReduce, lcdText } from './remote-logic.ts';
+import type { ConfirmAsk, HereVariant, LcdLines, LcdState, LcdView, RemoteKey, RemoteScreen } from './remote-logic.ts';
 
 // ===== L'annonce : la première ligne défile par cases (§ 8.2, décision de Rusmir du 17/12) =====
 
@@ -175,16 +179,21 @@ export type EndLcd = { kind: 'big'; lines: BigLcdLine[] } | { kind: 'lines'; lin
 /** Les plafonds de la maquette (maquette-fin-du-film.webp), × LCD_BIG_SCALE : 1ʳᵉ ligne 34, 2ᵉ 26, la ligne qui nomme la touche 24. */
 const END_CAP = { first: lcdBigCap(34), second: lcdBigCap(26), key: lcdBigCap(24) };
 
-/** Un écran en grand : chaque ligne passée par `lcdText` ; `key` : celle qui nomme la touche à presser. */
+/**
+ * Les lignes d'un écran en grand, chacune passée par `lcdText` ; `key` : celle qui nomme la touche à presser (elle
+ * clignote). Les plafonds de la maquette de la fin du film valent pour tous (maquette-ecrans-du-cast.webp : les mêmes).
+ */
+function bigLines(...lines: [string, 'key'?][]): BigLcdLine[] {
+  return lines.map(([text, key], n) => ({
+    text: lcdText(text),
+    maxCqh: n === 0 ? END_CAP.first : key === 'key' || n > 1 ? END_CAP.key : END_CAP.second,
+    blink: key === 'key',
+  }));
+}
+
+/** Un écran en grand de la fin du film. */
 function bigScreen(...lines: [string, 'key'?][]): EndLcd {
-  return {
-    kind: 'big',
-    lines: lines.map(([text, key], n) => ({
-      text: lcdText(text),
-      maxCqh: n === 0 ? END_CAP.first : key === 'key' || n > 1 ? END_CAP.key : END_CAP.second,
-      blink: key === 'key',
-    })),
-  };
+  return { kind: 'big', lines: bigLines(...lines) };
 }
 
 /**
@@ -220,6 +229,12 @@ export const END_LEAVE_ASK: ConfirmAsk = { question: lcdText('Sortir sans le cr�
 /** Un écran en grand mis en page : chaque ligne à sa taille (`bigLcdSizes`) ; `first` identifie son annonce (§ 8.2). */
 export type BigLcdView = { kind: 'big'; lines: { text: string; cqh: number; blink: boolean }[]; first: string };
 
+/** Un écran en grand mis en page dans la vitre `glass` : chaque ligne à la taille qui tient (`bigLcdSizes`). */
+function bigView(lines: BigLcdLine[], glass: { l: number; h: number }): BigLcdView {
+  const sizes = bigLcdSizes(lines, glass);
+  return { kind: 'big', lines: lines.map((l, n) => ({ text: l.text, cqh: sizes[n], blink: l.blink })), first: lines[0].text };
+}
+
 /**
  * L'afficheur à la fin du film : la question « SORTIR SANS LE CRÉDIT ? » tant qu'elle est armée (`ask`, son numéro) ET
  * que le rembobinage court — comme la question du § 7, en grand, sans annonce ; sinon `endLcd`, l'écran en grand mis en
@@ -231,7 +246,146 @@ export function endView(s: EndRewind, i: EndLcdInput, ask: { seq: number } | nul
     return { kind: 'ask', question: END_LEAVE_ASK.question, press: END_LEAVE_ASK.press, questionCqh: size.question, pressCqh: size.press, key: `ask${ask.seq}` };
   }
   const lcd = endLcd(s, i);
-  if (lcd.kind === 'lines') return lcd;
-  const sizes = bigLcdSizes(lcd.lines, glass);
-  return { kind: 'big', lines: lcd.lines.map((l, n) => ({ text: l.text, cqh: sizes[n], blink: l.blink })), first: lcd.lines[0].text };
+  return lcd.kind === 'lines' ? lcd : bigView(lcd.lines, glass);
+}
+
+// ===== L'attente, la liaison perdue et les échecs du Cast (§ 8 ter, seconde moitié ; décision de Rusmir du 16/12) =====
+// Les panneaux d'attente, de « La télé ne répond plus » et des échecs avaient gardé l'ancien style, et un échec fermait la
+// télécommande au moment où le visiteur la regardait : l'afficheur les dit désormais en grand, avec la touche à presser.
+
+/** Les trois écrans du Cast de remoteScreenFor que décide ce module, hors du film et de sa fin. */
+export type CastScreen = Extract<RemoteScreen, 'waiting' | 'lost' | 'failed'>;
+
+/** La télécommande montre l'attente, la liaison perdue ou un échec (ni le film, ni sa fin, ni rien). */
+export function castScreen(s: RemoteScreen | null): s is CastScreen {
+  return s === 'waiting' || s === 'lost' || s === 'failed';
+}
+
+export type ScreenLcdInput = {
+  /** La phase du Cast : `choosing`, `connecting` ou `loading` disent quelle attente. */
+  phase: CastState['phase'];
+  /** L'avis de l'échec (remoteScreenFor l'a reconnu comme celui de ce film). */
+  notice: CastState['notice'];
+  deviceName: string | null;
+  title: string;
+  /** L'appareil : la touche TÉLÉPHONE porte son nom (TÉLÉPHONE, ORDINATEUR, TABLETTE), l'afficheur aussi. */
+  here: HereVariant;
+  /** PLAY vient de rappeler la télé (screenCalling) : « APPEL DE {TÉLÉ}… » le temps de sa réponse. */
+  calling: boolean;
+};
+
+/** La première ligne d'un échec, selon l'avis (§ 8 ter). */
+const FAILURE_FIRST: Partial<Record<NonNullable<CastState['notice']>['code'], string>> = {
+  connect_failed: 'Connexion impossible',
+  load_failed: 'Le film ne démarre pas',
+  tv_error: 'Lecture impossible',
+  link_lost: 'Liaison perdue',
+  stopped_elsewhere: 'Diffusion arrêtée',
+};
+
+/** La ligne des deux autres issues de la liaison perdue et des échecs : regarder ici, ou sortir. */
+function exitsLine(here: HereVariant): string {
+  return `${hereKeyName(here)} : regarder ici · retour : sortir`;
+}
+
+/**
+ * Ce que dit l'afficheur sur l'attente, la liaison perdue et les échecs (le tableau du § 8 ter), en grand, la ligne qui
+ * nomme la touche à presser clignotant : le choix de la télé (la fenêtre de Google Cast est par-dessus : rien à presser),
+ * « CONNEXION… » et le nom de la télé (castDeviceLabel : « LA TÉLÉ » inconnue), « CHARGEMENT… » et le titre, puis
+ * « ANNULER : APPUYER SUR STOP » ; « LIAISON PERDUE », PLAY pour réessayer — « APPEL DE {TÉLÉ}… » le temps de la
+ * réponse —, TÉLÉPHONE et RETOUR ; un échec, sa première ligne selon l'avis, « REPRENDRE » après un arrêt venu de la télé.
+ * Le nom de la télé et le titre sont écrits en entier : la ligne prend la taille qui tient (screenView).
+ */
+export function screenLcd(screen: CastScreen, i: ScreenLcdInput): BigLcdLine[] {
+  const tv = castDeviceLabel(i.deviceName);
+  switch (screen) {
+    case 'waiting':
+      if (i.phase === 'choosing') return bigLines(['Choix de la télé…'], ['Dans la fenêtre Google Cast']);
+      if (i.phase === 'connecting') return bigLines(['Connexion…'], [tv], ['Annuler : appuyer sur STOP', 'key']);
+      // Un titre inconnu ne laisse pas une ligne vide au milieu de l'écran.
+      return i.title.trim() === ''
+        ? bigLines(['Chargement…'], ['Annuler : appuyer sur STOP', 'key'])
+        : bigLines(['Chargement…'], [i.title], ['Annuler : appuyer sur STOP', 'key']);
+    case 'lost':
+      if (i.calling) return bigLines(['Liaison perdue'], [`Appel de ${tv}…`]);
+      return bigLines(['Liaison perdue'], ['Réessayer : appuyer sur PLAY', 'key'], [exitsLine(i.here)]);
+    case 'failed': {
+      const code = i.notice?.code;
+      const first = (code !== undefined ? FAILURE_FIRST[code] : undefined) ?? 'Liaison perdue';
+      const play = code === 'stopped_elsewhere' ? 'Reprendre : appuyer sur PLAY' : 'Réessayer : appuyer sur PLAY';
+      return bigLines([first], [play, 'key'], [exitsLine(i.here)]);
+    }
+  }
+}
+
+/** L'écran en grand de l'attente, de la liaison perdue ou d'un échec, mis en page dans la vitre `glass`. */
+export function screenView(screen: CastScreen, i: ScreenLcdInput, glass: { l: number; h: number }): BigLcdView {
+  return bigView(screenLcd(screen, i), glass);
+}
+
+/**
+ * Ce que fait une touche sur ces écrans (§ 8 ter). `cancel` : castCancel ; `leave` : sortir, la télé continue (onBack) ;
+ * `retry` : castRetry, on rappelle la télé ; `to-phone` : castToPhone ; `send-to-tv` : le film repart sur la télé, comme
+ * « Réessayer » ou « Sur la TV » du lecteur (onSendToTv) ; `watch-here` : castDismiss puis la lecture ici (onWatchHere) ;
+ * `dismiss-leave` : castDismiss puis sortir ; `light` : jour et nuit, comme toujours ; `flash` : la ligne de la touche à
+ * presser et la diode clignotent deux fois.
+ */
+export type ScreenAct = 'cancel' | 'leave' | 'retry' | 'to-phone' | 'send-to-tv' | 'watch-here' | 'dismiss-leave' | 'light' | 'flash';
+
+/**
+ * Le tableau du § 8 ter. L'attente : STOP et TÉLÉPHONE annulent, RETOUR sort (la télé continue). La liaison perdue : PLAY
+ * rappelle la télé — pas une seconde fois pendant l'appel (`calling`) —, TÉLÉPHONE ramène le film ici, RETOUR sort.
+ * L'échec : PLAY relance le film sur la télé, TÉLÉPHONE efface le message et lance la lecture ici, RETOUR efface le
+ * message et sort. TÉLÉPHONE et RETOUR agissent au premier appui : rien ne joue, l'afficheur vient de dire quelle touche
+ * presser. LIGHT comme toujours ; toute autre touche clignote : jamais un appui perdu sans signe (§ 6.4).
+ */
+export function screenKeyAction(screen: CastScreen, key: RemoteKey, calling: boolean): ScreenAct {
+  if (key === 'light') return 'light';
+  switch (screen) {
+    case 'waiting':
+      if (key === 'stop' || key === 'telephone') return 'cancel';
+      return key === 'retour' ? 'leave' : 'flash';
+    case 'lost':
+      if (key === 'play') return calling ? 'flash' : 'retry';
+      if (key === 'telephone') return 'to-phone';
+      return key === 'retour' ? 'leave' : 'flash';
+    case 'failed':
+      if (key === 'play') return 'send-to-tv';
+      if (key === 'telephone') return 'watch-here';
+      return key === 'retour' ? 'dismiss-leave' : 'flash';
+  }
+}
+
+/** PLAY en liaison perdue a rappelé la télé à `at` (ms, Date.now) ; null : aucun appel. */
+export type ScreenCall = { at: number } | null;
+
+/** L'appel est en cours à `now` : la télé n'a pas encore eu CAST_STATUS_TIMEOUT_MS pour répondre (celui de la machine). */
+export function screenCalling(call: ScreenCall, now: number): boolean {
+  return call !== null && now >= call.at && now - call.at < CAST_STATUS_TIMEOUT_MS;
+}
+
+/** L'heure où l'appel finit, ou null sans appel : l'afficheur revient alors à « RÉESSAYER : APPUYER SUR PLAY ». */
+export function screenCallEnd(call: ScreenCall): number | null {
+  return call === null ? null : call.at + CAST_STATUS_TIMEOUT_MS;
+}
+
+/**
+ * Un appui sur l'attente, la liaison perdue ou un échec (fond de course ; Échap et E y arrivent comme RETOUR,
+ * remoteShortcut) : `screenKeyAction` décide, l'appel en cours compris ; `retry` ouvre un appel. La question du § 7 restée
+ * armée (posée pendant le film) tombe, sans qu'aucune ne soit posée : ici, rien ne se confirme.
+ */
+export function screenPress(
+  call: ScreenCall, lcd: LcdState, screen: CastScreen, key: RemoteKey, at: number,
+): { call: ScreenCall; lcd: LcdState; act: ScreenAct } {
+  const act = screenKeyAction(screen, key, screen === 'lost' && screenCalling(call, at));
+  return { call: act === 'retry' ? { at } : call, lcd: lcdReduce(lcd, { type: 'drop', at }).state, act };
+}
+
+/**
+ * PLAY sur un échec ouvre peut-être la fenêtre de Google Cast, qui exige l'activation du visiteur ; au toucher, le
+ * navigateur ne la donne qu'au lever du doigt (pointerup), souvent après le fond de course (40 ms). Vrai : la demande peut
+ * partir tout de suite (activation présente, ou navigateur qui ne la dit pas) ; faux : elle attend le lever du doigt.
+ */
+export function screenSendsNow(activation: { isActive: boolean } | undefined): boolean {
+  return activation === undefined || activation.isActive;
 }

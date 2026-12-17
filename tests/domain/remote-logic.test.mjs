@@ -495,17 +495,19 @@ const VO_EN = parseVersionChoice('vo', 'en');
 const SIX = [VF, VOSTFR, VO, VF_ST, VF_EN, VO_EN];
 
 // Tâche 13e : une seule décision de ce que montre la télécommande (remoteScreenFor remplace showsRemote et
-// castCoversPlayer) ; à la fin du film, elle reste à l'écran (§ 8 ter). La tâche 13f ajoutera l'attente, la liaison
-// perdue et les échecs.
-test('TÉLÉCOMMANDE LECTEUR: ce que montre la télécommande — le film, sa fin, ou rien (remoteScreenFor)', () => {
-  const screen = (view, swapping) => RL.remoteScreenFor({ view, swapping });
+// castCoversPlayer) ; à la fin du film, elle reste à l'écran (§ 8 ter). Tâche 13f : l'attente, la liaison perdue et les
+// échecs aussi (leurs cas, avis compris, dans remote-screens.test.mjs).
+test('TÉLÉCOMMANDE LECTEUR: ce que montre la télécommande — le film, sa fin, l\'attente, la liaison perdue, ou rien (remoteScreenFor)', () => {
+  const screen = (view, swapping) => RL.remoteScreenFor({ view, swapping, notice: null, filmId: 42 });
   assert.equal(screen('remote', false), 'film');
   assert.equal(screen('remote', true), 'film');
   assert.equal(screen('loading', true), 'film', 'la télé recharge l\'autre version : la télécommande reste (§ 6.5)');
-  assert.equal(screen('loading', false), null, 'un premier lancement garde son panneau d\'attente');
+  assert.equal(screen('loading', false), 'waiting', 'un premier lancement : l\'afficheur dit l\'attente (tâche 13f)');
   assert.equal(screen('ended', false), 'ended', 'la fin du film : la télécommande reste, son afficheur parle');
   assert.equal(screen('ended', true), 'ended');
-  for (const view of ['local', 'other-on-tv', 'choosing', 'connecting', 'lost']) {
+  for (const view of ['choosing', 'connecting']) assert.equal(screen(view, false), 'waiting', view);
+  assert.equal(screen('lost', false), 'lost');
+  for (const view of ['local', 'other-on-tv']) {
     assert.equal(screen(view, false), null, view);
     assert.equal(screen(view, true), null, `${view} (changement de version)`);
   }
@@ -580,7 +582,7 @@ test('TÉLÉCOMMANDE LECTEUR: T — off → ST FR → ST EN → off, par les tou
 });
 
 test('TÉLÉCOMMANDE LECTEUR: les raccourcis du PC appuient la touche de la télécommande (§ 5)', () => {
-  const ctx = { offer: FULL_OFFER, current: VO };
+  const ctx = { offer: FULL_OFFER, current: VO, screen: 'film' };
   const key = (k, e = {}) => RL.remoteShortcut({ key: k, repeat: false, modified: false, inField: false, ...e }, ctx);
   assert.equal(key(' '), 'play');
   assert.equal(key('ArrowLeft'), 'back');
@@ -589,7 +591,7 @@ test('TÉLÉCOMMANDE LECTEUR: les raccourcis du PC appuient la touche de la tél
   assert.equal(key('M'), 'mute');
   assert.equal(key('t'), 'st-fr');
   assert.equal(key('T'), 'st-fr');
-  assert.equal(RL.remoteShortcut({ key: 't', repeat: false, modified: false, inField: false }, { offer: FULL_OFFER, current: VOSTFR }), 'st-en');
+  assert.equal(RL.remoteShortcut({ key: 't', repeat: false, modified: false, inField: false }, { ...ctx, current: VOSTFR }), 'st-en');
   // Échap et E restent au lecteur (il se referme, la télé continue) ; les autres touches ne font rien ici.
   for (const k of ['Escape', 'e', 'E', 'Enter', 'v', 'V', 'r', 's', 'f', 'Tab', 'ArrowUp']) assert.equal(key(k), null, k);
   // Une touche maintenue ne rejoue rien (un appui = une commande), ni un raccourci du navigateur, ni la saisie d'un champ.
@@ -602,21 +604,24 @@ test('TÉLÉCOMMANDE LECTEUR: les raccourcis du PC appuient la touche de la tél
 
 // Tour de correction 1 de la tâche 13e : à la fin du film, Échap et E sont RETOUR sur la télécommande (question pendant
 // le rembobinage, sortie avec castDismiss sinon) ; pendant le film, ils restent au lecteur (il se referme, la télé continue).
-test('TÉLÉCOMMANDE LECTEUR: à la fin du film, Échap et E appuient RETOUR', () => {
-  const ended = { offer: FULL_OFFER, current: VO, ended: true };
-  const key = (k, e = {}) => RL.remoteShortcut({ key: k, repeat: false, modified: false, inField: false, ...e }, ended);
-  for (const k of ['Escape', 'e', 'E']) {
-    assert.equal(key(k), 'retour', k);
-    assert.equal(key(k, { repeat: true }), null, `${k} répété`);
-    assert.equal(key(k, { modified: true }), null, `${k} avec Ctrl, Cmd ou Alt`);
-    assert.equal(key(k, { inField: true }), null, `${k} dans un champ`);
-    // Pendant le film : au lecteur.
-    assert.equal(RL.remoteShortcut({ key: k, repeat: false, modified: false, inField: false }, { ...ended, ended: false }), null, `${k} pendant le film`);
+// Tâche 13f : de même sur l'attente, la liaison perdue et l'échec, où RETOUR agit au premier appui.
+test('TÉLÉCOMMANDE LECTEUR: à la fin du film, sur l\'attente, la liaison perdue et l\'échec, Échap et E appuient RETOUR', () => {
+  for (const screen of ['ended', 'waiting', 'lost', 'failed']) {
+    const ctx = { offer: FULL_OFFER, current: VO, screen };
+    const key = (k, e = {}) => RL.remoteShortcut({ key: k, repeat: false, modified: false, inField: false, ...e }, ctx);
+    for (const k of ['Escape', 'e', 'E']) {
+      assert.equal(key(k), 'retour', `${screen} ${k}`);
+      assert.equal(key(k, { repeat: true }), null, `${screen} ${k} répété`);
+      assert.equal(key(k, { modified: true }), null, `${screen} ${k} avec Ctrl, Cmd ou Alt`);
+      assert.equal(key(k, { inField: true }), null, `${screen} ${k} dans un champ`);
+      // Pendant le film : au lecteur.
+      assert.equal(RL.remoteShortcut({ key: k, repeat: false, modified: false, inField: false }, { ...ctx, screen: 'film' }), null, `${k} pendant le film`);
+    }
+    // Les autres raccourcis ne changent pas (l'écran décide : PLAY réessaie, ou clignote).
+    assert.equal(key(' '), 'play', screen);
+    assert.equal(key('ArrowLeft'), 'back', screen);
+    assert.equal(key('m'), 'mute', screen);
   }
-  // Les autres raccourcis ne changent pas (la fin du film les fait clignoter).
-  assert.equal(key(' '), 'play');
-  assert.equal(key('ArrowLeft'), 'back');
-  assert.equal(key('m'), 'mute');
 });
 
 test('TÉLÉCOMMANDE LECTEUR: une touche qui a le focus — une seule action par appui, jamais par répétition', () => {

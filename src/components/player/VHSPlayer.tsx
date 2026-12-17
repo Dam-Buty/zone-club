@@ -3,6 +3,7 @@ import { useStore } from '../../store';
 import { VHSEffects } from './VHSEffects';
 import { VHSControls } from './VHSControls';
 import { CastPanels } from './CastPanels';
+import { remoteScreenFor } from './remote/remote-logic';
 import { readHereLabel } from './here-label';
 import { CastNoticeLine, OtherFilmBanner } from './CastNotices';
 import { PlaybackFailurePanel } from './PlaybackFailurePanel';
@@ -60,11 +61,10 @@ export function VHSPlayer() {
   const castRentalGone = useStore(state => state.castRentalGone);
   // Page rechargée : la machine ne sait pas encore si la TV joue ce film (film mémorisé) — il ne part pas ici d'office.
   const castPendingHere = useStore(state => castPending(state.cast, state.currentPlayingFilm, state.lastCastFilmId));
-  // La TV a ce film, le prend, ou vient de le finir : la vidéo locale se tait (jamais sur les deux écrans), et les panneaux
-  // du Cast couvrent le lecteur — la télécommande reste à la fin du film (remoteScreenFor, spec 2026-12-15, § 8 ter). Un
-  // AUTRE film sur la TV laisse la main à celui-ci.
+  // La TV a, prend ou finit ce film : la vidéo d'ici se tait (playsHere). La télécommande couvre le lecteur, échec compris (§ 8 ter).
   const tvOwnsFilm = !playsHere(view);
-  const remoteActive = tvOwnsFilm;
+  const remoteScreen = useStore(state => remoteScreenFor({ view: castView(state.cast, state.currentPlayingFilm), swapping: state.cast.swap !== null, notice: state.cast.notice, filmId: state.currentPlayingFilm }));
+  const remoteActive = remoteScreen !== null;
   // Le message du Cast pour ce film (ou sans film). « Cast indisponible » est un panneau, pas une ligne.
   const noticeHere = castNotice && (castNotice.filmId === null || castNotice.filmId === currentPlayingFilm) ? castNotice : null;
   const castMissing = noticeHere !== null && castNoticeView(noticeHere.code, null).mirroring;
@@ -563,10 +563,10 @@ export function VHSPlayer() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'TEXTAREA' || tag === 'INPUT') return;
 
-      // Pendant un Cast, le clavier ne touche plus la vidéo locale : Échap et E referment le lecteur et la TV continue — à la
-      // fin du film, ils sont RETOUR. Espace, ←, →, M, T, et ce RETOUR : touches de la télécommande (useRemoteKeys).
+      // Pendant un Cast, le clavier ne touche plus la vidéo locale : pendant le film, Échap et E referment le lecteur et la TV
+      // continue ; ailleurs, ils sont RETOUR. Espace, ←, →, M, T, et ce RETOUR : touches de la télécommande (useRemoteKeys).
       if (remoteActive) {
-        if (view !== 'ended' && (e.key === 'Escape' || e.key === 'e' || e.key === 'E')) closePlayer();
+        if (remoteScreen === 'film' && (e.key === 'Escape' || e.key === 'e' || e.key === 'E')) closePlayer();
         return;
       }
 
@@ -674,7 +674,7 @@ export function VHSPlayer() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPlayerOpen, playerState, rewindingToStart, rewindPhase, pendingEject, closePlayer, closeRewindModal, handleEject, handleStop, handleFFCycle, handleRWCycle, handleRewindToStart, resumePlayFromRW, cycleAudio, cycleSubtitle, version, versionPanelShown, asking, closeVersionList, stopRW, remoteActive, view, failure]);
+  }, [isPlayerOpen, playerState, rewindingToStart, rewindPhase, pendingEject, closePlayer, closeRewindModal, handleEject, handleStop, handleFFCycle, handleRWCycle, handleRewindToStart, resumePlayFromRW, cycleAudio, cycleSubtitle, version, versionPanelShown, asking, closeVersionList, stopRW, remoteActive, remoteScreen, failure]);
 
   // ===== Remote playback (AirPlay, voir useAirPlay) =====
   // Sélecteur d'Apple dans l'appui ; s'il ne s'ouvre pas, la raison dans l'en-tête et le panneau « recopie d'écran ».
@@ -1246,12 +1246,12 @@ export function VHSPlayer() {
         />
       )}
 
-      {/* Le Cast de ce film : attente (sélecteur, connexion, lancement), télécommande — film fini compris — ou liaison
-          perdue. Rien en lecture locale, ni pour un autre film sur la TV : le bandeau est au lecteur. */}
+      {/* La télécommande du Cast de ce film : le film, sa fin, l'attente, la liaison perdue, un échec (remoteScreenFor).
+          Rien en lecture locale, ni pour un autre film sur la TV : le bandeau est au lecteur. */}
       <CastPanels
         filmId={rental.filmId}
         title={currentFilm?.title ?? ''}
-        onBack={closePlayer}
+        onBack={closePlayer} onSendToTv={sendToTv} onWatchHere={handleWatchHere}
         posterUrl={currentFilm?.poster_path ? `/api/poster/w200${currentFilm.poster_path}` : undefined}
       />
 

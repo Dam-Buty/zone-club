@@ -342,16 +342,23 @@ test('TÉLÉCOMMANDE PHOTO: police de l\'afficheur en une seule propriété, hau
   for (const name of used) assert.ok(new RegExp(`\\.${name}\\b`).test(css), `.${name} manque dans RetroRemote.module.css`);
 });
 
-test('TÉLÉCOMMANDE PHOTO: TÉLÉPHONE et RETOUR n\'agissent que sur confirmation', () => {
+test('TÉLÉCOMMANDE PHOTO: pendant le film, TÉLÉPHONE et RETOUR n\'agissent que sur confirmation', () => {
   const hook = read(HOOK);
-  const at = hook.indexOf("act === 'confirm'");
+  // Le film : ce qui suit les écrans du Cast et la fin du film (tâches 13e, 13f), dans le fond de course.
+  const fire = hook.slice(hook.indexOf('const fire = '), hook.indexOf('// ----- La course de la touche'));
+  const film = fire.slice(fire.indexOf("const act = lcdStep({ type: 'press', key, at });"));
+  const at = film.indexOf("act === 'confirm'");
   assert.ok(at > 0, 'la confirmation est lue');
   for (const call of ['castToPhone()', 'onBack()']) {
-    const first = hook.indexOf(call);
+    const first = film.indexOf(call);
     assert.ok(first > at && first - at < 400, `${call} juste après la confirmation`);
-    assert.equal(hook.indexOf(call, first + 1), -1, `${call} une seule fois`);
+    assert.equal(film.indexOf(call, first + 1), -1, `${call} une seule fois pendant le film`);
   }
   assert.ok(hook.includes('lcdReduce(') && hook.includes('confirmLcd('), 'la demande vient de la logique pure');
+  // Ailleurs (attente, liaison perdue, échec : spec § 8 ter), TÉLÉPHONE et RETOUR agissent au premier appui, sur ce que
+  // rend screenPress (remote-screens.test.mjs) — jamais une question.
+  const screens = fire.indexOf('if (castScreen(l.screen)) {');
+  assert.ok(screens > 0 && screens < fire.indexOf("const act = lcdStep({ type: 'press', key, at });"), 'les écrans du Cast avant la question du film');
 });
 
 test('TÉLÉCOMMANDE PHOTO: le crochet applique la logique pure et ne perd aucun appui', () => {
@@ -634,8 +641,8 @@ test('TÉLÉCOMMANDE 13e: à la fin du film, le crochet des touches suit useRemo
   assert.ok(branch.includes('l.end.leave()') && branch.includes('blinkDiode()') && branch.includes('l.onLight()'), 'sortir, clignoter, LIGHT comme toujours');
   const end = read(END_HOOK);
   assert.ok(end.includes('endPress(g.state, lcd, key, at, live.current.rewindClaimed)'), 'useRemoteEnd applique endPress');
-  // Échap et E à la fin du film : RETOUR (remoteShortcut sait que la télécommande montre la fin).
-  assert.ok(/ended: live\.current\.end !== null/.test(hook), 'les raccourcis savent que c\'est la fin du film');
+  // Échap et E à la fin du film : RETOUR (remoteShortcut sait ce que montre la télécommande ; tâche 13f).
+  assert.ok(/screen: live\.current\.screen/.test(hook), 'les raccourcis savent ce que montre la télécommande');
   // La fin du film vient avant keyAction : aucune commande ne part vers une télé qui a fini.
   assert.ok(at < hook.indexOf('run(key, keyAction('), 'avant les commandes du film');
   // L'annonce s'arrête au premier appui : le crochet compte les fonds de course.
@@ -671,4 +678,56 @@ test('TÉLÉCOMMANDE 13e: l\'écran en grand — la fin du film, son annonce par
   assert.ok(!/overflow:\s*hidden/.test(announce), 'jamais un caractère coupé : la logique ne montre que ce qui tient');
   assert.ok(/\.lcdFlash\s*\{[^}]*animation:\s*lcdFlash var\(--remote-blink\)/.test(css), 'le double clignotement, au temps de la diode');
   assert.ok(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.lcdBlink\s*\{\s*animation:\s*none;/.test(css), 'le clignotement lent coupé par « moins de mouvement »');
+});
+
+// ===== Tâche 13f : l'attente, la liaison perdue et les échecs du Cast sur l'afficheur (§ 8 ter, seconde moitié) =====
+// Les décisions sont testées pour de bon dans remote-screens.test.mjs (remoteScreenFor, screenLcd, screenView,
+// screenKeyAction, screenPress, screenSendsNow) ; ici, ce que seul le texte du composant et du crochet peut montrer.
+
+test('TÉLÉCOMMANDE 13f: sur l\'attente, la liaison perdue et l\'échec, le crochet exécute ce que rend screenPress', () => {
+  const hook = read(HOOK);
+  const at = hook.indexOf('if (castScreen(l.screen)) {');
+  assert.ok(at > 0, 'une branche pour les écrans du Cast');
+  const branch = hook.slice(at, hook.indexOf('\n      }\n', at));
+  assert.ok(branch.includes('screenPress(g.call, g.lcd, l.screen, key, at)'), 'screenPress décide, avec l\'appel en cours et l\'afficheur');
+  assert.ok(branch.includes('lcdSet(r.lcd, at)'), 'l\'afficheur prend l\'état rendu : la question du § 7 tombe');
+  assert.ok(branch.includes('runScreen(key, r.act)'), 'puis seulement l\'exécution');
+  assert.ok(!branch.includes('lcdReduce(') && !/key === '/.test(branch), 'aucune décision dans le crochet');
+  // Après la fin du film, avant les commandes du film : aucune commande ne part vers une télé qui attend ou se tait.
+  assert.ok(hook.indexOf('if (l.end !== null) {') < at && at < hook.indexOf('run(key, keyAction('), 'à sa place');
+  const run = hook.slice(hook.indexOf('const runScreen = '), hook.indexOf('\n    };\n', hook.indexOf('const runScreen = ')));
+  for (const [act, call] of [['cancel', 'l.castCancel()'], ['leave', 'l.onBack()'], ['to-phone', 'l.castToPhone()'], ['send-to-tv', 'sendToTv(key)'], ['light', 'l.onLight()'], ['flash', 'blinkDiode()']]) {
+    assert.ok(new RegExp(`case '${act}': return ${call.replace(/[().]/g, '\\$&')};`).test(run), `${act} → ${call}`);
+  }
+  // PLAY en liaison perdue : un seul appel, que l'afficheur dit le temps que la télé ait pu répondre.
+  assert.match(run, /case 'retry':[\s\S]*?setCalling\(true\);[\s\S]*?after\('call', CAST_STATUS_TIMEOUT_MS, endCall\);[\s\S]*?return l\.castRetry\(\);/, 'retry');
+  // TÉLÉPHONE sur un échec : le message s'efface, puis le film se lance ici ; RETOUR : le message s'efface, puis la sortie.
+  assert.match(run, /case 'watch-here':\s*l\.castDismiss\(\);\s*return l\.onWatchHere\(\);/, 'watch-here');
+  assert.match(run, /case 'dismiss-leave':\s*l\.castDismiss\(\);\s*return l\.onBack\(\);/, 'dismiss-leave');
+  // L'appel s'arrête quand la télécommande quitte la liaison perdue (la télé a répondu, ou autre écran).
+  assert.ok(/if \(i\.screen !== 'lost'\) engine\.endCall\(\);/.test(hook), 'appel oublié hors de la liaison perdue');
+});
+
+test('TÉLÉCOMMANDE 13f: PLAY sur un échec ouvre le sélecteur de Google Cast avec l\'activation du visiteur', () => {
+  const hook = read(HOOK);
+  // Au toucher, le navigateur ne donne l'activation qu'au lever du doigt : doigt encore posé au fond de course, la
+  // demande attend le lever (screenSendsNow, logique pure) ; sinon elle part tout de suite.
+  const send = hook.slice(hook.indexOf('const sendToTv = '), hook.indexOf('\n    };\n', hook.indexOf('const sendToTv = ')));
+  assert.ok(send.includes('screenSendsNow(navigator.userActivation)') && send.includes('live.current.onSendToTv()') && send.includes('g.sendOnLift = key'), 'tout de suite, ou au lever');
+  const lift = hook.slice(hook.indexOf('const lift = '), hook.indexOf('\n    };\n', hook.indexOf('const lift = ')));
+  assert.match(lift, /if \(g\.sendOnLift === key\) \{\s*g\.sendOnLift = null;\s*live\.current\.onSendToTv\(\);/, 'au lever du doigt, une fois');
+});
+
+test('TÉLÉCOMMANDE 13f: l\'afficheur des écrans du Cast vient de screenView, la même télécommande pour tous ses écrans', () => {
+  const src = read(COMPONENT);
+  assert.ok(src.includes('screenView(screen, {') && src.includes('castScreen(screen)'), 'l\'attente, la liaison perdue et l\'échec décidés par screenView');
+  assert.ok(src.includes('calling: keys.calling'), '« APPEL DE … » le temps de l\'appel');
+  assert.ok(src.includes('notice: cast.notice') && src.includes('phase: cast.phase'), 'l\'avis et la phase de la tranche');
+  // Les écrans en grand passent par BigLcd et leur annonce (§ 8.2) ; la question du § 7, jamais sur ces écrans.
+  assert.ok(src.includes("view.kind === 'big'") && src.includes('<BigLcd'), 'l\'écran en grand');
+  // Le crochet des touches sait ce que montre la télécommande, et reçoit les gestes du lecteur.
+  assert.ok(/useRemoteKeys\(\{[^}]*\bscreen\b[^}]*\}\)/.test(src), 'useRemoteKeys reçoit l\'écran');
+  assert.ok(/useRemoteKeys\(\{[^}]*\bonSendToTv\b[^}]*\bonWatchHere\b[^}]*\}\)/.test(src), 'et les gestes du lecteur');
+  // L'écran verrouillé ne s'arme que sur le film (comme avant).
+  assert.ok(read('src/components/player/CastPanels.tsx').includes("useLockScreenControls(view === 'remote', title, posterUrl);"));
 });
