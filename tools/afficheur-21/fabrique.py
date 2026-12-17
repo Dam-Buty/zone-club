@@ -12,6 +12,8 @@ Choix faits à la loupe sur la maquette (densité du Pixel 9a, 2,625) :
 - « 1 » centré, avec drapeau et pied : collé à droite (7 segments), il se lisait comme une espace (« 0:42: 10 ») ;
 - « ? » : le crochet et un point dessous ; avec un jambage, il se lisait « 7 » ;
 - « Y » en segments droits : à diagonales, il devenait un petit « y » dès que le trait s'épaissit ;
+- « X » avec ses quatre coins allumés : ses seules diagonales ne touchaient ni le haut ni le bas, il paraissait un
+  petit « x » (« FABULEUx », captures de la télécommande du 17/12) ;
 - « V » en « |/ » : aucune combinaison des 21 segments ne dessine un vrai V ; le « U » se lisait « UOL » ;
 - pas d'accents (un afficheur à segments n'en a pas) : la table des caractères envoie É, È, À, Ç… sur la lettre de
   base ; les minuscules sur les majuscules ;
@@ -140,7 +142,7 @@ GLYPHS = {
     'U': 'b c e f d1 d2 TL TR',
     'V': 'e f m x j TL BL',
     'W': 'b c e f m k x TL TR BL BR',
-    'X': 'h j m k x',
+    'X': 'h j m k x TL TR BL BR',  # les quatre coins : sans eux, il paraissait un petit « x » (« FABULEUx »)
     'Y': 'f b g1 g2 x l TL TR',  # droit : à diagonales, il devenait un petit « y » dès que le trait s'épaissit
     'Z': 'a1 a2 j x m d1 d2 TL TR BL BR',
     '0': O + ' TL TR BL BR',

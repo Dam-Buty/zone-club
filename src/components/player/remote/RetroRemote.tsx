@@ -7,7 +7,8 @@ import { readHereLabel } from '../here-label';
 import { usePlayerVersion } from '../usePlayerVersion';
 import suivi from '../../../../public/telecommande/suivi.json';
 import {
-  LCD_ICON_EM, LCD_ICON_GAP_EM, LCD_PICTOGRAMS, REMOTE_BLINK_MS, REMOTE_KEYS, REMOTE_LAMPS, REMOTE_MIN_HIT_PX, REMOTE_TRAVEL_MS,
+  LCD_CELL_EM, LCD_DEVICE_GAP_CELLS, LCD_ICON_EM, LCD_ICON_GAP_EM, LCD_PICTOGRAMS, REMOTE_BLINK_MS, REMOTE_KEYS, REMOTE_LAMPS,
+  REMOTE_MIN_HIT_PX, REMOTE_TRAVEL_MS,
   fitRemote, hereVariant, hitZone, keyLabel, lampsOn, lcdDeviceEm, lcdDrawn, lcdFitWords, lcdIconWidthEm, lcdMessage,
   lcdScroll, lcdScrollAt, lcdScrollStepCount, lcdSlice, lcdView, lcdWidthEm,
 } from './remote-logic';
@@ -340,7 +341,8 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
                 </div>
               ) : (
                 <>
-                  <div className={styles.lcdTop}>
+                  {/* Entre le nom de la télé et le titre, au moins deux cases : ils ne se lisent jamais d'une traite. */}
+                  <div className={styles.lcdTop} style={{ gap: `${LCD_DEVICE_GAP_CELLS * LCD_CELL_EM}em` }}>
                     <span className={styles.lcdDevice}><LcdText text={view.lines.top[0]} fitEm={DEVICE_EM} /></span>
                     <LcdScroll className={styles.lcdTitle} text={view.lines.top[1]} mode={night.reducedMotion ? 'still' : 'loop'} />
                   </div>

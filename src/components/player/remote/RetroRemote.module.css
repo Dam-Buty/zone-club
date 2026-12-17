@@ -194,16 +194,18 @@
   font-size: 12cqh;
 }
 
+/* L'écart entre le nom de la télé et le titre (au moins deux cases) est posé par RetroRemote.tsx depuis remote-logic.ts
+   (LCD_DEVICE_GAP_CELLS × LCD_CELL_EM). */
 .lcdTop {
   display: flex;
   align-items: baseline;
-  gap: 4cqw;
 }
 
-/* Le nom de la télé ne prend jamais toute la ligne : le titre garde de quoi défiler. */
+/* Le nom de la télé ne prend jamais plus de 40 % de la ligne (LCD_DEVICE_SHARE) : le titre garde de quoi défiler, et le
+   nom trop long est coupé aux mots entiers par la page (lcdFitWords), jamais au milieu d'une lettre. */
 .lcdDevice {
   flex: none;
-  max-width: 55%;
+  max-width: 40%;
   overflow: hidden;
 }
 

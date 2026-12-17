@@ -568,10 +568,13 @@ test('AFFICHEUR 21: chaque texte de l\'afficheur passe par lcdDrawn, le lecteur 
 test('AFFICHEUR 21: jamais un caractère coupé — le nom de la télé aux mots entiers, les lignes qui défilent pas à pas', () => {
   const src = read(COMPONENT);
   const css = read(CSS);
-  // Le nom de la télé : coupé par la logique pure à sa place, celle que la feuille lui donne (55 % de la ligne).
+  // Le nom de la télé : coupé par la logique pure à sa place, celle que la feuille lui donne (40 % de la ligne).
   assert.ok(src.includes('lcdFitWords(') && src.includes('lcdDeviceEm(suivi.afficheur)'), 'le nom de la télé coupé aux mots entiers');
   const share = Number(css.match(/\.lcdDevice\s*\{[^}]*max-width:\s*([\d.]+)%/)?.[1]);
   assert.equal(share / 100, RL.LCD_DEVICE_SHARE, 'la place du nom : la feuille et la logique disent la même chose');
+  // Entre le nom et le titre, au moins deux cases : l'écart de la ligne 1 vient de la logique, pas de la feuille.
+  assert.ok(/className=\{styles\.lcdTop\} style=\{\{ gap: `\$\{LCD_DEVICE_GAP_CELLS \* LCD_CELL_EM\}em` \}\}/.test(src), 'l\'écart nom / titre : deux cases');
+  assert.ok(!/\.lcdTop\s*\{[^}]*gap:/.test(css), 'la feuille ne fixe plus l\'écart (4 cqw)');
   // Chaque espace est une case, comme lcdWidthEm la compte : jamais fondue en début ou en fin de ligne (sinon un pas qui
   // commence par une espace ne reculerait pas, puis sauterait).
   assert.ok(/\.lcdFace\s*\{[^}]*white-space:\s*pre;/.test(css), 'les espaces de l\'afficheur sont des cases');

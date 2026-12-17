@@ -273,24 +273,35 @@ test('AFFICHEUR 21: lcdWidthEm compte un pictogramme de tête à sa vraie largeu
 test('AFFICHEUR 21: le nom de la télé, s\'il dépasse sa place, est coupé aux mots entiers (§ 8.1)', () => {
   const glass = JSON.parse(readFileSync(path.join(ROOT, 'public/telecommande/suivi.json'), 'utf8')).afficheur;
   const L = RL.LCD_LAYOUT;
-  // Sa place : 55 % de la largeur utile de la vitre (sans les marges de côté), moins 3 % pour l'arrondi du rendu, en em
-  // des petites lignes (12 cqh).
+  // Sa place : 40 % de la largeur utile de la vitre (sans les marges de côté), en em des petites lignes (12 cqh), moins
+  // 0,05 em pour l'arrondi du rendu (1,4 pixel de l'image à cette taille) ; un écart d'au moins deux cases avec le titre.
+  assert.equal(RL.LCD_DEVICE_SHARE, 0.4);
+  assert.equal(RL.LCD_DEVICE_GAP_CELLS, 2);
   const room = RL.lcdDeviceEm(glass);
   const usable = ((100 - 2 * L.padSideCqw) / 100) * (glass.l / glass.h) * 100;
-  assert.ok(Math.abs(room - (0.55 * usable * 0.97) / L.lineCqh) < 1e-9, `${room} em`);
-  // Le cas réel : le vidéoprojecteur de Rusmir, 24 cases (18,72 em) pour une place de 16,75 em.
+  assert.ok(Math.abs(room - ((0.4 * usable) / L.lineCqh - 0.05)) < 1e-9, `${room} em`);
+  // Le cas réel : le vidéoprojecteur de Rusmir, 24 cases (18,72 em) ; « TÉLÉVISEUR PIÈCE » (12,48 em) tient dans 12,51.
   const real = lcdText('Téléviseur Pièce à vivre');
   assert.ok(RL.lcdWidthEm(real) > room, 'il ne tient pas entier');
-  assert.equal(RL.lcdFitWords(real, room), 'TÉLÉVISEUR PIÈCE À');
-  assert.equal(RL.lcdFitWords('SALON', room), 'SALON', 'un nom qui tient reste entier');
+  assert.equal(RL.lcdFitWords(real, room), 'TÉLÉVISEUR PIÈCE');
+  // Jamais terminé par un mot d'une seule lettre : « TÉLÉVISEUR PIÈCE À » tiendrait dans 15 em.
+  assert.equal(RL.lcdFitWords(real, 15), 'TÉLÉVISEUR PIÈCE');
+  assert.equal(RL.lcdFitWords('A B C D E', 3), 'A', 'le premier mot reste, même d\'une seule lettre');
+  assert.equal(RL.lcdFitWords('SALON 2 DU HAUT', 6), 'SALON 2', 'un chiffre n\'est pas une lettre');
+  assert.equal(RL.lcdFitWords('SALLE B', room), 'SALLE B', 'un nom qui tient reste entier, même fini par une lettre');
+  assert.equal(RL.lcdFitWords('SALON', room), 'SALON');
   assert.equal(RL.lcdFitWords('SALON DU HAUT', 5), 'SALON');
   // Sur ce que la police écrit : « Œ » prend deux cases.
   assert.equal(RL.lcdFitWords('ŒIL DE BŒUF', 4), 'ŒIL');
   // Un premier mot trop long seul : coupé à une case entière, autant de cases qu'il en tient.
   const long = 'CHROMECASTDUSALONDELAMAISONDECAMPAGNE';
-  const cut = RL.lcdFitWords(long, room);
-  assert.equal(cut, long.slice(0, Math.floor(room / 0.78)));
+  assert.equal(RL.lcdFitWords(long, room), long.slice(0, Math.floor(room / 0.78)));
   assert.equal(RL.lcdFitWords('ŒŒŒ', 2), 'Œ');
+});
+
+test('AFFICHEUR 21: le « X » allume ses quatre coins, pour prendre toute la hauteur (décision du 17/12)', () => {
+  const src = readFileSync(path.join(ROOT, 'tools/afficheur-21/fabrique.py'), 'utf8');
+  assert.ok(src.includes("'X': 'h j m k x TL TR BL BR',"), 'X : les quatre diagonales, le centre et les quatre coins');
 });
 
 /** La largeur de ce que montre une ligne (`lcdDrawn`, ou un morceau de `lcdSlice`), comptée ici indépendamment. */

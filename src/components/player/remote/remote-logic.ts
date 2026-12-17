@@ -471,10 +471,20 @@ export function lcdWidthEm(s: string): number {
 
 /** Écart toléré dans les sommes de largeurs (em). */
 const LCD_EPS = 1e-9;
-/** Part de la largeur qu'un texte posé (question, nom de la télé) remplit au plus : une marge pour l'arrondi du rendu. */
+/** Part de la largeur utile qu'une ligne de la question remplit au plus : une marge pour l'arrondi du rendu. */
 const LCD_FILL = 0.97;
-/** La place du nom de la télé sur la ligne 1 : `.lcdDevice` (max-width) en prend cette part. Un test vérifie la feuille. */
-export const LCD_DEVICE_SHARE = 0.55;
+/**
+ * La place du nom de la télé sur la ligne 1 : `.lcdDevice` (max-width) en prend cette part (décision du 17/12 : 55 %
+ * laissait « TÉLÉVISEUR PIÈCE À » se lire d'une traite avec le titre). Un test vérifie la feuille.
+ */
+export const LCD_DEVICE_SHARE = 0.4;
+/** Entre le nom de la télé et le titre, au moins ce nombre de cases (l'écart de `.lcdTop`, posé par RetroRemote.tsx). */
+export const LCD_DEVICE_GAP_CELLS = 2;
+/**
+ * Marge d'arrondi du nom de la télé, en em : 1,4 pixel de l'image à la taille des petites lignes (27,72 px). Une marge
+ * fixe et non une part : l'arrondi du rendu ne grandit pas avec la place (avec 3 %, « TÉLÉVISEUR PIÈCE » ne tenait plus).
+ */
+const LCD_DEVICE_EDGE_EM = 0.05;
 
 /** La largeur utile de la vitre `glass` (pixels de l'image, `suivi.afficheur`) en cqh : sans les marges de côté de `.lcdFace`. */
 function usableCqh(glass: { l: number; h: number }): number {
@@ -483,13 +493,20 @@ function usableCqh(glass: { l: number; h: number }): number {
 
 /** La place du nom de la télé, en em de ses caractères (les petites lignes, 12 cqh), marge d'arrondi déduite. */
 export function lcdDeviceEm(glass: { l: number; h: number }): number {
-  return (LCD_DEVICE_SHARE * usableCqh(glass) * LCD_FILL) / LCD_LAYOUT.lineCqh;
+  return (LCD_DEVICE_SHARE * usableCqh(glass)) / LCD_LAYOUT.lineCqh - LCD_DEVICE_EDGE_EM;
+}
+
+/** Un mot d'une seule lettre (« À », « A ») : un nom coupé ne finit jamais sur lui. Un chiffre n'est pas une lettre. */
+function singleLetter(word: string): boolean {
+  const chars = [...word];
+  return chars.length === 1 && /\p{L}/u.test(chars[0]);
 }
 
 /**
  * Un texte qui doit tenir dans `maxEm` sans défiler (le nom de la télé, § 8.1) : entier s'il tient ; sinon les mots
- * entiers qui tiennent ; si le premier mot seul ne tient pas, ses premières cases entières. Mesuré sur ce que la police
- * écrit (`lcdWidthEm`) ; le texte rendu reste à passer par `lcdDrawn`, et les lecteurs d'écran lisent le texte entier.
+ * entiers qui tiennent, sans jamais finir par un mot d'une seule lettre (« TÉLÉVISEUR PIÈCE », pas « TÉLÉVISEUR PIÈCE
+ * À ») ; si le premier mot seul ne tient pas, ses premières cases entières. Mesuré sur ce que la police écrit
+ * (`lcdWidthEm`) ; le texte rendu reste à passer par `lcdDrawn`, et les lecteurs d'écran lisent le texte entier.
  */
 export function lcdFitWords(s: string, maxEm: number): string {
   if (lcdWidthEm(s) <= maxEm + LCD_EPS) return s;
@@ -503,12 +520,14 @@ export function lcdFitWords(s: string, maxEm: number): string {
     }
     return cut;
   }
+  let count = 1;
   for (const word of words.slice(1)) {
-    const longer = `${kept} ${word}`;
-    if (lcdWidthEm(longer) > maxEm + LCD_EPS) break;
-    kept = longer;
+    if (lcdWidthEm(`${kept} ${word}`) > maxEm + LCD_EPS) break;
+    kept = `${kept} ${word}`;
+    count += 1;
   }
-  return kept;
+  while (count > 1 && singleLetter(words[count - 1])) count -= 1;
+  return words.slice(0, count).join(' ');
 }
 
 /** Les largeurs, en em, des éléments d'une ligne dessinée : le pictogramme avec sa marge, puis chaque caractère. */

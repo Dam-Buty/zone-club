@@ -11,8 +11,8 @@ python3 tools/afficheur-21/fabrique.py public/fonts/afficheur-21.woff2
 - Dépendances : Python 3, `fontTools` et `brotli`.
 - Le script écrit aussi `couverture.txt` : la liste des caractères dessinés. Elle sert aux tests de la page : aucun
   caractère hors de cette liste n'atteint l'afficheur. Ce fichier ne doit pas changer sans que les tests le suivent.
-- Les mesures et les choix de dessin sont décrits en tête de `fabrique.py` : « 1 », « ? », « Y », « V », pas d'accents,
-  et « : », « . », « ' », « , » étroits (0,3 em). Ils ont été tranchés à la loupe sur la maquette, à la densité du
+- Les mesures et les choix de dessin sont décrits en tête de `fabrique.py` : « 1 », « ? », « Y », « V », « X » avec
+  ses quatre coins, pas d'accents, et « : », « . », « ' », « , » étroits (0,3 em). Ils ont été tranchés à la loupe sur la maquette, à la densité du
   Pixel 9a : ne pas les défaire sans refaire une maquette.
 - Les largeurs que compte la page (`lcdWidthEm`, dans `src/components/player/remote/remote-logic.ts`) sont vérifiées
   par un test contre la police elle-même (`tests/domain/afficheur-21.test.mjs`) : une chasse changée ici doit l'être
