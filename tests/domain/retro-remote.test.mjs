@@ -545,13 +545,16 @@ test('TÉLÉCOMMANDE 13c: l\'afficheur montre la question seule, en grand, la se
 test('AFFICHEUR 21: chaque texte de l\'afficheur passe par lcdDrawn, le lecteur d\'écran lit l\'original', () => {
   const src = read(COMPONENT);
   assert.ok(src.includes('lcdDrawn('), 'la page dessine ce que décide la logique pure');
-  // Les quatre pictogrammes, dessinés par la page, jamais par une police.
-  for (const icon of ['play', 'pause', 'stop', 'rewind']) assert.ok(new RegExp(`\\b${icon}: \\{`).test(src), `pictogramme ${icon}`);
+  // Les quatre pictogrammes, dessinés par la page, jamais par une police : leurs tracés et leurs mesures sont ceux de la
+  // logique pure (LCD_PICTOGRAMS, LCD_ICON_EM, LCD_ICON_GAP_EM, lcdIconWidthEm), qui compte aussi leur largeur.
+  assert.deepEqual(Object.keys(RL.LCD_PICTOGRAMS).sort(), ['pause', 'play', 'rewind', 'stop']);
   assert.ok(/<svg[^>]*className=\{styles\.lcdIcon\}/.test(src), 'en SVG');
+  for (const name of ['LCD_PICTOGRAMS[', 'lcdIconWidthEm(', 'LCD_ICON_EM', 'LCD_ICON_GAP_EM']) assert.ok(src.includes(name), `le composant emploie ${name}`);
   const css = read(CSS);
   const icon = css.match(/\.lcdIcon\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.ok(/fill:\s*currentColor/.test(icon), 'à la couleur de l\'encre, la nuit comme le jour');
-  assert.ok(/height:\s*0\.72em/.test(icon) && /margin-right:\s*0\.45em/.test(icon), '0,72 em de haut, 0,45 em de marge à droite');
+  // Les mesures ne sont pas recopiées : ni dans la feuille, ni en dur dans le composant.
+  for (const [rel, text] of [[CSS, icon], [COMPONENT, src]]) assert.ok(!/0\.72|0\.45/.test(text), `${rel} recopie une mesure des pictogrammes`);
   // Le dessin est caché aux lecteurs d'écran ; le texte d'origine est à côté, hors de la vue.
   assert.ok(src.includes('aria-hidden="true"') && src.includes('styles.lcdSpoken'), 'le texte d\'origine pour les lecteurs d\'écran');
   assert.ok(/\.lcdSpoken\s*\{[^}]*clip-path:\s*inset\(50%\)/.test(css), 'jamais peint');
@@ -559,4 +562,23 @@ test('AFFICHEUR 21: chaque texte de l\'afficheur passe par lcdDrawn, le lecteur 
   for (const field of ['view.lines.top[0]', 'view.lines.bottom[0]', 'view.lines.bottom[1]', 'view.lines.bottom[2]', 'view.question', 'view.press']) {
     assert.ok(!src.includes(`>{${field}}<`), `${field} posé sans passer par la police`);
   }
+});
+
+// Correction après les captures (spec § 8.1, précisée au commit 3220900) : jamais un caractère coupé sur l'afficheur.
+test('AFFICHEUR 21: jamais un caractère coupé — le nom de la télé aux mots entiers, les lignes qui défilent pas à pas', () => {
+  const src = read(COMPONENT);
+  const css = read(CSS);
+  // Le nom de la télé : coupé par la logique pure à sa place, celle que la feuille lui donne (55 % de la ligne).
+  assert.ok(src.includes('lcdFitWords(') && src.includes('lcdDeviceEm(suivi.afficheur)'), 'le nom de la télé coupé aux mots entiers');
+  const share = Number(css.match(/\.lcdDevice\s*\{[^}]*max-width:\s*([\d.]+)%/)?.[1]);
+  assert.equal(share / 100, RL.LCD_DEVICE_SHARE, 'la place du nom : la feuille et la logique disent la même chose');
+  // Chaque espace est une case, comme lcdWidthEm la compte : jamais fondue en début ou en fin de ligne (sinon un pas qui
+  // commence par une espace ne reculerait pas, puis sauterait).
+  assert.ok(/\.lcdFace\s*\{[^}]*white-space:\s*pre;/.test(css), 'les espaces de l\'afficheur sont des cases');
+  // Les lignes qui défilent : à chaque pas, un morceau de caractères entiers ; plus de glissement continu.
+  for (const name of ['lcdScrollStepCount(', 'lcdSlice(', 'lcdScrollAt(']) assert.ok(src.includes(name), `le défilement emploie ${name}`);
+  for (const [rel, text] of [[COMPONENT, src], [CSS, css]]) assert.ok(!/translateX|--lcd-shift|lcdLoop|lcdOnce/.test(text), `${rel} : plus de glissement continu`);
+  // Le titre va et vient, figé par « moins de mouvement » ; un message défile une fois, même avec « moins de mouvement ».
+  assert.ok(/<LcdScroll className=\{styles\.lcdTitle\}[^>]*mode=\{night\.reducedMotion \? 'still' : 'loop'\}/.test(src), 'le titre');
+  assert.ok(/<LcdScroll key=\{shown\.key\}[^>]*mode="once"/.test(src), 'le message');
 });

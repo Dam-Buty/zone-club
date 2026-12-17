@@ -17,8 +17,8 @@ import { VF, VO, VOSTFR, parseVersionChoice } from '../../src/utils/version-choi
 const ROOT = process.cwd();
 const COUVERTURE = readFileSync(path.join(ROOT, 'tools/afficheur-21/couverture.txt'), 'utf8').replace(/\n$/, '');
 const FONT = path.join(ROOT, 'public/fonts/afficheur-21.woff2');
-const NB = ' ';
-const NNB = ' ';
+const NB = '\u00a0';
+const NNB = '\u202f';
 const hex = (cp) => cp.toString(16).toUpperCase().padStart(4, '0');
 
 /** Dans la couverture du générateur, ou une lettre dont la lettre de base y est (la police la dessine sans accent). */
@@ -26,11 +26,12 @@ const covered = (c) => COUVERTURE.includes(c) || c === NB || c === NNB
   || (/\p{L}/u.test(c) && COUVERTURE.includes(c.normalize('NFD')[0].toUpperCase()));
 
 /**
- * Les points de code que la police servie dessine, lus dans sa table cmap. WOFF2 : un en-tête de 48 octets, le
- * répertoire des tables (drapeaux, étiquette, longueurs en UIntBase128), puis les tables à la suite dans un seul flux
- * Brotli ; cmap n'est jamais transformée. Sous-tables au format 4 : la police ne dépasse pas U+FFFF.
+ * La police servie : ses caractères (table cmap, point de code → glyphe) et la chasse de chaque glyphe (hhea, hmtx), en
+ * em. WOFF2 : un en-tête de 48 octets, le répertoire des tables (drapeaux, étiquette, longueurs en UIntBase128), puis
+ * les tables à la suite dans un seul flux Brotli ; seules glyf et loca y sont transformées. Sous-tables cmap au format
+ * 4 : la police ne dépasse pas U+FFFF.
  */
-function fontCodePoints(file) {
+function readFont(file) {
   const buf = readFileSync(file);
   assert.equal(buf.subarray(0, 4).toString('latin1'), 'wOF2', 'un vrai WOFF2');
   const numTables = buf.readUInt16BE(12);
@@ -46,7 +47,7 @@ function fontCodePoints(file) {
     throw new Error('UIntBase128 trop long');
   };
   let offset = 0;
-  let cmap = null;
+  const tables = new Map();
   for (let i = 0; i < numTables; i += 1) {
     const flags = buf[p++];
     const tag = flags & 0x3f;
@@ -56,12 +57,22 @@ function fontCodePoints(file) {
     // glyf (10) et loca (11) sont transformées sauf en version 3 ; les autres tables seulement hors de la version 0.
     const transformed = tag === 10 || tag === 11 ? version !== 3 : version !== 0;
     const stored = transformed ? base128() : length;
-    if (tag === 0) cmap = { offset, length };
+    tables.set(tag, { offset, length, transformed });
     offset += stored;
   }
-  assert.ok(cmap !== null, 'une table cmap');
-  const t = brotliDecompressSync(buf.subarray(p, p + compressedLength)).subarray(cmap.offset, cmap.offset + cmap.length);
-  const points = new Set();
+  const data = brotliDecompressSync(buf.subarray(p, p + compressedLength));
+  // Étiquettes connues de WOFF2 : 0 cmap, 1 head, 2 hhea, 3 hmtx.
+  const table = (tag) => {
+    const found = tables.get(tag);
+    assert.ok(found !== undefined && !found.transformed, `table ${tag} présente et non transformée`);
+    return data.subarray(found.offset, found.offset + found.length);
+  };
+  const unitsPerEm = table(1).readUInt16BE(18);
+  const metrics = table(2).readUInt16BE(34);
+  const hmtx = table(3);
+  const advanceEm = (glyph) => hmtx.readUInt16BE(4 * Math.min(glyph, metrics - 1)) / unitsPerEm;
+  const t = table(0);
+  const cmap = new Map();
   for (let i = 0; i < t.readUInt16BE(2); i += 1) {
     const sub = t.readUInt32BE(4 + i * 8 + 4);
     assert.equal(t.readUInt16BE(sub), 4, 'sous-table cmap au format 4');
@@ -78,11 +89,12 @@ function fontCodePoints(file) {
       for (let c = start; c <= end && c !== 0xffff; c += 1) {
         const raw = range === 0 ? c : t.readUInt16BE(ranges + s + range + 2 * (c - start));
         if (range !== 0 && raw === 0) continue;
-        if (((raw + delta) & 0xffff) !== 0) points.add(c);
+        const glyph = (raw + delta) & 0xffff;
+        if (glyph !== 0) cmap.set(c, glyph);
       }
     }
   }
-  return points;
+  return { cmap, advanceEm };
 }
 
 test('AFFICHEUR 21: le fichier de police est servi par le site, et la page connaît sa couverture', () => {
@@ -113,17 +125,17 @@ test('AFFICHEUR 21: lcdGlyphs garde ce que la police dessine, remplace le reste 
   assert.equal(RL.lcdGlyphs('A – B — C'), 'A - B - C');
   assert.equal(RL.lcdGlyphs('#1'), ' 1');
   assert.equal(RL.lcdGlyphs('🎬'), ' ', 'un émoji : une espace');
-  assert.equal(RL.lcdGlyphs('SALON ❤️'), 'SALON  ', 'son sélecteur de variante ne prend pas de case');
+  assert.equal(RL.lcdGlyphs('SALON ❤\ufe0f'), 'SALON  ', 'son sélecteur de variante ne prend pas de case');
   // Les espaces insécables de lcdText restent : la police les dessine.
   assert.equal(RL.lcdGlyphs(`SORTIR${NB}?`), `SORTIR${NB}?`);
   assert.equal(RL.lcdGlyphs(`A${NNB}B`), `A${NNB}B`);
   // Un accent resté séparé de sa lettre (texte décomposé) : la lettre accentuée, jamais une case vide.
-  assert.equal(RL.lcdGlyphs('ÉTÉ'), 'ÉTÉ');
+  assert.equal(RL.lcdGlyphs('E\u0301TE\u0301'), 'ÉTÉ');
   assert.equal(RL.lcdGlyphs(''), '');
 });
 
 test('AFFICHEUR 21: lcdGlyphs ne laisse passer que ce que la police servie dessine, et garde tout ce qu\'elle dessine', () => {
-  const drawn = fontCodePoints(FONT);
+  const drawn = new Set(readFont(FONT).cmap.keys());
   assert.ok(drawn.size > 100, `${drawn.size} caractères dans la police`);
   const leaks = [];
   for (let cp = 0; cp <= 0xffff; cp += 1) {
@@ -191,13 +203,17 @@ test('AFFICHEUR 21: tous les textes de l\'afficheur, passés par lcdGlyphs, sont
   }
 });
 
-test('AFFICHEUR 21: lcdWidthEm — 0,78 em par caractère, 0,3 em pour « : » et « . »', () => {
+test('AFFICHEUR 21: lcdWidthEm — 0,78 em par caractère, 0,3 em pour « : », « . », « \' » et « , »', () => {
   assert.equal(RL.lcdWidthEm('0:42:10'), 5 * 0.78 + 2 * 0.3);
   assert.equal(RL.lcdWidthEm(`SORTIR${NB}?`), 8 * 0.78);
   assert.equal(RL.lcdWidthEm('CONNEXION…'), 9 * 0.78 + 3 * 0.3, 'la largeur de ce que la police écrit : « ... »');
   assert.equal(RL.lcdWidthEm('ŒIL'), 4 * 0.78, '« OEIL »');
   assert.equal(RL.lcdWidthEm('RÉAPPUYER SUR TÉLÉPHONE'), 23 * 0.78);
   assert.equal(RL.lcdWidthEm(''), 0);
+  // L'apostrophe et la virgule sont étroites : dans une case entière, l'apostrophe se lisait comme une espace (« L 'ÉTÉ »).
+  assert.equal(RL.lcdWidthEm("L'ÉTÉ"), 4 * 0.78 + 0.3);
+  assert.equal(RL.lcdWidthEm('L’ÉTÉ'), 4 * 0.78 + 0.3, 'l\'apostrophe typographique devient l\'étroite');
+  assert.equal(RL.lcdWidthEm('A,B'), 2 * 0.78 + 0.3);
 });
 
 test('AFFICHEUR 21: ▶, ❚❚, ■ et ◀◀ en tête de ligne sont des pictogrammes, jamais confiés à une police', () => {
@@ -210,4 +226,153 @@ test('AFFICHEUR 21: ▶, ❚❚, ■ et ◀◀ en tête de ligne sont des pictog
   assert.deepEqual(RL.lcdDrawn('PLAY ▶'), { icon: null, text: 'PLAY  ' });
   assert.deepEqual(RL.lcdDrawn('▶PLAY'), { icon: null, text: ' PLAY' });
   assert.deepEqual(RL.lcdDrawn('■ L’ÉTÉ…'), { icon: 'stop', text: "L'ÉTÉ..." });
+});
+
+// ===== Correction après les captures (spec § 8.1, précisée au commit 3220900) : jamais un caractère coupé =====
+
+test('AFFICHEUR 21: chaque caractère de la police a la chasse que compte lcdWidthEm, « \' » et « , » étroits', () => {
+  const { cmap, advanceEm } = readFont(FONT);
+  const wrong = [];
+  for (const [cp, glyph] of cmap) {
+    const c = String.fromCodePoint(cp);
+    if (Math.abs(advanceEm(glyph) - RL.lcdWidthEm(c)) > 1e-9) wrong.push(`U+${hex(cp)} « ${c} » : police ${advanceEm(glyph)} em, lcdWidthEm ${RL.lcdWidthEm(c)} em`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.equal(advanceEm(cmap.get(0x27)), 0.3, 'l\'apostrophe');
+  assert.equal(advanceEm(cmap.get(0x2c)), 0.3, 'la virgule');
+});
+
+test('AFFICHEUR 21: une lettre que la police ne dessine pas devient sa lettre de base (§ 8.1)', () => {
+  assert.equal(RL.lcdGlyphs('SØREN'), 'SOREN');
+  assert.equal(RL.lcdGlyphs('ȘTEFAN'), 'STEFAN');
+  assert.equal(RL.lcdGlyphs('Ștefan Țara'), 'Stefan Tara', 'les minuscules aussi : la police les dessine en capitales');
+  assert.equal(RL.lcdGlyphs('ǍẠẼ'), 'AAE');
+  assert.equal(RL.lcdGlyphs('ŁÓDŹ'), 'LÓDŹ', 'Ó et Ź, que la police dessine, restent');
+  assert.equal(RL.lcdGlyphs('ĐORĐE ĦAMRUN ŦØŁĐĦ'), 'DORDE HAMRUN TOLDH');
+  assert.equal(RL.lcdGlyphs('øłđħŧ'), 'oldht');
+  assert.equal(RL.lcdGlyphs('ı'), 'ı', 'la police dessine déjà ı (en I) : rien à remplacer');
+  // Hors des lettres, rien n'est ramené : « ≠ » n'est pas « = » ; une lettre grecque n'a pas de lettre de base latine.
+  assert.equal(RL.lcdGlyphs('≠'), ' ');
+  assert.equal(RL.lcdGlyphs('ΩΣ'), '  ');
+});
+
+test('AFFICHEUR 21: lcdWidthEm compte un pictogramme de tête à sa vraie largeur, dessin et marge', () => {
+  assert.equal(RL.LCD_ICON_EM, 0.72);
+  assert.equal(RL.LCD_ICON_GAP_EM, 0.45);
+  assert.deepEqual(['play', 'pause', 'stop', 'rewind'].map(RL.lcdIconWidthEm), [0.72, 0.72, 0.72, 1.296]);
+  // Le tracé de chaque pictogramme tient dans une boîte haute de 10 : la largeur de la boîte dit celle du dessin.
+  for (const [icon, p] of Object.entries(RL.LCD_PICTOGRAMS)) {
+    assert.equal(RL.lcdIconWidthEm(icon), Math.round(((0.72 * p.w) / 10) * 1000) / 1000, icon);
+  }
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  assert.ok(near(RL.lcdWidthEm('▶ PLAY'), 0.72 + 0.45 + 4 * 0.78), `${RL.lcdWidthEm('▶ PLAY')}`);
+  assert.ok(near(RL.lcdWidthEm('◀◀ REMBOBINAGE'), 1.296 + 0.45 + 11 * 0.78), `${RL.lcdWidthEm('◀◀ REMBOBINAGE')}`);
+  assert.ok(near(RL.lcdWidthEm('▶'), 0.72 + 0.45));
+});
+
+test('AFFICHEUR 21: le nom de la télé, s\'il dépasse sa place, est coupé aux mots entiers (§ 8.1)', () => {
+  const glass = JSON.parse(readFileSync(path.join(ROOT, 'public/telecommande/suivi.json'), 'utf8')).afficheur;
+  const L = RL.LCD_LAYOUT;
+  // Sa place : 55 % de la largeur utile de la vitre (sans les marges de côté), moins 3 % pour l'arrondi du rendu, en em
+  // des petites lignes (12 cqh).
+  const room = RL.lcdDeviceEm(glass);
+  const usable = ((100 - 2 * L.padSideCqw) / 100) * (glass.l / glass.h) * 100;
+  assert.ok(Math.abs(room - (0.55 * usable * 0.97) / L.lineCqh) < 1e-9, `${room} em`);
+  // Le cas réel : le vidéoprojecteur de Rusmir, 24 cases (18,72 em) pour une place de 16,75 em.
+  const real = lcdText('Téléviseur Pièce à vivre');
+  assert.ok(RL.lcdWidthEm(real) > room, 'il ne tient pas entier');
+  assert.equal(RL.lcdFitWords(real, room), 'TÉLÉVISEUR PIÈCE À');
+  assert.equal(RL.lcdFitWords('SALON', room), 'SALON', 'un nom qui tient reste entier');
+  assert.equal(RL.lcdFitWords('SALON DU HAUT', 5), 'SALON');
+  // Sur ce que la police écrit : « Œ » prend deux cases.
+  assert.equal(RL.lcdFitWords('ŒIL DE BŒUF', 4), 'ŒIL');
+  // Un premier mot trop long seul : coupé à une case entière, autant de cases qu'il en tient.
+  const long = 'CHROMECASTDUSALONDELAMAISONDECAMPAGNE';
+  const cut = RL.lcdFitWords(long, room);
+  assert.equal(cut, long.slice(0, Math.floor(room / 0.78)));
+  assert.equal(RL.lcdFitWords('ŒŒŒ', 2), 'Œ');
+});
+
+/** La largeur de ce que montre une ligne (`lcdDrawn`, ou un morceau de `lcdSlice`), comptée ici indépendamment. */
+const inkWidth = (line) => (line.icon === null ? 0 : RL.lcdIconWidthEm(line.icon) + 0.45)
+  + [...line.text].reduce((w, c) => w + (":.',".includes(c) ? 0.3 : 0.78), 0);
+
+test('AFFICHEUR 21: une ligne qui défile ne montre que des caractères entiers, en avançant d\'un à chaque pas (§ 8.1)', () => {
+  const line = RL.lcdDrawn('ABCDEFGHIJ');
+  assert.equal(RL.lcdScrollStepCount(line, 8), 0, '7,8 em dans 8 em : elle tient, pas de défilement');
+  assert.deepEqual(RL.lcdSlice(line, 0, 8), line);
+  assert.equal(RL.lcdScrollStepCount(line, 5), 4, 'six cases dans 5 em : quatre pas jusqu\'à la fin');
+  assert.deepEqual(RL.lcdSlice(line, 0, 5), { icon: null, text: 'ABCDEF' });
+  assert.deepEqual(RL.lcdSlice(line, 4, 5), { icon: null, text: 'EFGHIJ' });
+  // Le pictogramme de tête est le premier pas, à sa largeur (1,17 em avec sa marge).
+  const play = RL.lcdDrawn('▶ PLAY AVEC UN TITRE LONG');
+  assert.deepEqual(RL.lcdSlice(play, 0, 5), { icon: 'play', text: 'PLAY' });
+  assert.deepEqual(RL.lcdSlice(play, 1, 5), { icon: null, text: 'PLAY A' });
+  // Avec des caractères étroits (« : », « . », « ' », « , ») aucune grille fixe ne tient : à chaque pas, la ligne montre
+  // les caractères entiers qui tiennent à partir du suivant, autant qu'il en tient, et la fin au dernier pas.
+  const texts = ["L'ÉTÉ... C'EST FINI, OU PAS.", 'LA VOSTFR NE SE LANCE PAS SUR SALON. LE FILM CONTINUE EN VF.', '◀◀ REMBOBINAGE : 0:00:00', '■ STOP'];
+  for (const text of texts) {
+    const drawn = RL.lcdDrawn(text);
+    const chars = [...drawn.text];
+    const head = drawn.icon === null ? 0 : 1;
+    for (const room of [2, 3.5, 4.5, 7.2, 10]) {
+      const steps = RL.lcdScrollStepCount(drawn, room);
+      for (let k = 0; k <= steps; k += 1) {
+        const slice = RL.lcdSlice(drawn, k, room);
+        const where = `« ${text} », ${room} em, pas ${k}`;
+        assert.ok(inkWidth(slice) <= room + 1e-9, `${where} : ${inkWidth(slice)} em, déborde`);
+        // Elle commence au k-ième élément (le pictogramme compte pour un) et n'en laisse aucun qui tiendrait encore.
+        assert.equal(slice.icon, k === 0 ? drawn.icon : null, where);
+        const from = Math.max(0, k - head);
+        assert.equal(slice.text, chars.slice(from, from + [...slice.text].length).join(''), where);
+        const next = chars[from + [...slice.text].length];
+        if (next !== undefined) assert.ok(inkWidth({ icon: slice.icon, text: slice.text + next }) > room, `${where} : « ${next} » tiendrait encore`);
+        if (k === steps) assert.equal(next, undefined, `${where} : le dernier pas montre la fin`);
+      }
+      if (steps > 0) assert.notEqual(chars[Math.max(0, steps - 1 - head) + [...RL.lcdSlice(drawn, steps - 1, room).text].length], undefined, `« ${text} », ${room} em : pas un pas de trop`);
+    }
+  }
+});
+
+test('AFFICHEUR 21: le pas montré à chaque instant — l\'attente, des pas à intervalles égaux, le rythme d\'avant', () => {
+  const plan = RL.lcdScroll(400);
+  assert.deepEqual(plan, { leadMs: 600, travelMs: 4000, totalMs: 5500 });
+  /** Les pas successifs en suivant `nextMs`, jusqu'à `until` ms (un même pas n'est compté qu'une fois). */
+  const walk = (mode, steps, until) => {
+    const seen = [];
+    let t = 0;
+    for (let n = 0; n < 200 && t < until; n += 1) {
+      const r = RL.lcdScrollAt(plan, steps, t, mode);
+      if (seen.at(-1) !== r.step) seen.push(r.step);
+      if (!Number.isFinite(r.nextMs)) break;
+      assert.ok(r.nextMs > 0, `${mode} à ${t} ms : nextMs ${r.nextMs}`);
+      t += r.nextMs;
+    }
+    return seen;
+  };
+  // Une fois (un message) : 0 pendant l'attente ; un pas toutes les travelMs / steps ms ; la fin à leadMs + travelMs, et
+  // elle reste (comme le glissement d'avant).
+  const once = (t) => RL.lcdScrollAt(plan, 8, t, 'once');
+  assert.equal(once(599).step, 0);
+  assert.equal(once(600 + 499).step, 0);
+  assert.equal(once(600 + 501).step, 1);
+  assert.equal(once(600 + 3999).step, 7);
+  assert.equal(once(600 + 4000).step, 8);
+  assert.deepEqual(once(60000), { step: 8, nextMs: Infinity });
+  assert.deepEqual(walk('once', 8, 60000), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  // En boucle (le titre) : un aller en totalMs — 15 % d'attente, le trajet en 70 %, 15 % d'attente —, puis le retour.
+  const T = plan.totalMs;
+  const hold = 0.15 * T;
+  const pace = (0.7 * T) / 8;
+  const loop = (t) => RL.lcdScrollAt(plan, 8, t, 'loop');
+  assert.equal(loop(hold + pace - 1).step, 0);
+  assert.equal(loop(hold + pace + 1).step, 1);
+  assert.equal(loop(hold + 8 * pace + 1).step, 8, 'au bout à 85 %');
+  assert.equal(loop(T + hold - 1).step, 8, 'le retour commence par attendre');
+  assert.equal(loop(T + hold + pace + 1).step, 7);
+  assert.equal(loop(2 * T + 1).step, 0, 'puis tout recommence');
+  assert.deepEqual(walk('loop', 8, 2 * T), [0, 1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+  // « Moins de mouvement » (le titre) : il ne bouge pas ; une ligne qui tient non plus.
+  assert.deepEqual(RL.lcdScrollAt(plan, 8, 3000, 'still'), { step: 0, nextMs: Infinity });
+  assert.deepEqual(RL.lcdScrollAt(plan, 0, 3000, 'loop'), { step: 0, nextMs: Infinity });
 });

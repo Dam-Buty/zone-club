@@ -532,6 +532,8 @@ test('LUMIÈRE: la télécommande pose le canevas sur son rendu DOM et demande l
 test('LUMIÈRE: avec « moins de mouvement », le titre ne défile plus et la confirmation ne clignote plus (WCAG 2.2.2)', () => {
   const css = read(CSS);
   const block = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] ?? '';
-  assert.ok(/\.lcdLoop/.test(block) && /\.lcdBlink/.test(block), 'titre défilant et clignotement');
+  assert.ok(/\.lcdBlink/.test(block), 'clignotement');
   assert.ok(/animation:\s*none/.test(block), 'sans animation');
+  // Le titre défile pas à pas, mené par la page (lcdScrollAt, tâche 13e0) : « moins de mouvement » le fige.
+  assert.ok(/mode=\{night\.reducedMotion \? 'still' : 'loop'\}/.test(read(COMPONENT)), 'le titre ne défile plus');
 });

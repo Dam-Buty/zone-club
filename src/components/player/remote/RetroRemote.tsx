@@ -7,10 +7,11 @@ import { readHereLabel } from '../here-label';
 import { usePlayerVersion } from '../usePlayerVersion';
 import suivi from '../../../../public/telecommande/suivi.json';
 import {
-  REMOTE_BLINK_MS, REMOTE_KEYS, REMOTE_LAMPS, REMOTE_MIN_HIT_PX, REMOTE_TRAVEL_MS, fitRemote, hereVariant, hitZone, keyLabel,
-  lampsOn, lcdDrawn, lcdMessage, lcdScroll, lcdView,
+  LCD_ICON_EM, LCD_ICON_GAP_EM, LCD_PICTOGRAMS, REMOTE_BLINK_MS, REMOTE_KEYS, REMOTE_LAMPS, REMOTE_MIN_HIT_PX, REMOTE_TRAVEL_MS,
+  fitRemote, hereVariant, hitZone, keyLabel, lampsOn, lcdDeviceEm, lcdDrawn, lcdFitWords, lcdIconWidthEm, lcdMessage,
+  lcdScroll, lcdScrollAt, lcdScrollStepCount, lcdSlice, lcdView, lcdWidthEm,
 } from './remote-logic';
-import type { HereVariant, LcdPictogram, RemoteKey, RemoteRect } from './remote-logic';
+import type { HereVariant, LcdInk, LcdPictogram, LcdScrollMode, RemoteKey, RemoteRect } from './remote-logic';
 import { NIGHT_FADE_MS, nightAt, nightLayers, readNightChoice } from './night-mode';
 import { RemoteRelief } from './RemoteCanvas';
 import { nightStorage, useNightMode } from './useNightMode';
@@ -30,7 +31,8 @@ import styles from './RetroRemote.module.css';
 // L'afficheur a ses trois lignes ; au premier appui sur TÉLÉPHONE ou RETOUR, la question de confirmation les efface et
 // s'écrit seule, en grand, sur toute sa largeur (§ 7, lcdView). Il écrit en « Afficheur 21 », la police à 21 segments
 // (§ 8.1) : seulement ce qu'elle dessine (lcdDrawn), le pictogramme de tête en SVG ; les lecteurs d'écran lisent le texte
-// d'origine, posé à côté hors de la vue.
+// d'origine, posé à côté hors de la vue. Jamais un caractère coupé : le nom de la télé est coupé aux mots entiers
+// (lcdFitWords), une ligne trop longue défile d'un caractère entier à la fois (LcdScroll).
 //
 // La nuit (§ 8 bis, night-mode.ts et useNightMode.ts) : après le coucher du soleil à Paris, ou à la main avec LIGHT, la
 // paire d'images fixes de nuit (relevée, et la touche enfoncée reprise dans l'image « enfoncée » de nuit) se pose en
@@ -103,57 +105,55 @@ function useBoxSize(ref: RefObject<HTMLDivElement | null>): { w: number; h: numb
   return size;
 }
 
-/**
- * Les pictogrammes de l'afficheur (§ 8.1), dans une boîte haute de 10 : ▶, ❚❚ et ■ repris de la maquette validée, ◀◀
- * dans le même esprit (deux triangles pointés à gauche, bout à bout). `w` : la largeur de la boîte.
- */
-const PICTOGRAMS: Record<LcdPictogram, { w: number; d: string }> = {
-  play: { w: 10, d: 'M1 0L9.5 5L1 10Z' },
-  pause: { w: 10, d: 'M1 0H4V10H1ZM6 0H9V10H6Z' },
-  stop: { w: 10, d: 'M0.5 0.5H9.5V9.5H0.5Z' },
-  rewind: { w: 18, d: 'M9 0L0.5 5L9 10ZM17.5 0L9 5L17.5 10Z' },
-};
-
-/** Un pictogramme, haut de 0,72 em (.lcdIcon) : sa largeur suit sa boîte. */
+/** Un pictogramme de tête (§ 8.1) : son tracé et ses mesures viennent de la logique pure, qui compte aussi sa largeur. */
 function Pictogram({ name }: { name: LcdPictogram }) {
-  const p = PICTOGRAMS[name];
+  const p = LCD_PICTOGRAMS[name];
+  const size: CSSProperties = { width: `${lcdIconWidthEm(name)}em`, height: `${LCD_ICON_EM}em`, marginRight: `${LCD_ICON_GAP_EM}em` };
   return (
-    <svg className={styles.lcdIcon} viewBox={`0 0 ${p.w} 10`} style={{ width: `${(p.w * 0.072).toFixed(3)}em` }}>
+    <svg className={styles.lcdIcon} viewBox={`0 0 ${p.w} 10`} style={size}>
       <path d={p.d} />
     </svg>
   );
 }
 
-/** Ce que l'afficheur dessine d'un texte (`lcdDrawn`) : son pictogramme de tête, puis ce que la police écrit. */
-function LcdInk({ text }: { text: string }) {
-  const drawn = lcdDrawn(text);
+/** Ce que l'afficheur dessine d'une ligne (`lcdDrawn`, ou un morceau de `lcdSlice`) : son pictogramme, puis le texte. */
+function Ink({ ink }: { ink: LcdInk }) {
   return (
     <>
-      {drawn.icon !== null && <Pictogram name={drawn.icon} />}
-      {drawn.text}
-    </>
-  );
-}
-
-/** Un texte de l'afficheur : le dessin, caché aux lecteurs d'écran ; à côté, hors de la vue, le texte d'origine. */
-function LcdText({ text }: { text: string }) {
-  return (
-    <>
-      <span aria-hidden="true"><LcdInk text={text} /></span>
-      <span className={styles.lcdSpoken}>{text}</span>
+      {ink.icon !== null && <Pictogram name={ink.icon} />}
+      {ink.text}
     </>
   );
 }
 
 /**
- * Une ligne de l'afficheur qui défile quand son texte est plus large qu'elle : le titre en boucle (`loop`), un message une
- * fois, en le gardant affiché le temps de le lire (`onNeed`). Mesurée dans la plaque, donc en pixels de l'image. Seul le
- * dessin défile ; le texte d'origine des lecteurs d'écran reste à côté, hors de la mesure.
+ * Un texte de l'afficheur : le dessin, caché aux lecteurs d'écran ; à côté, hors de la vue, le texte d'origine. `fitEm` :
+ * la place d'un texte qui ne défile pas (le nom de la télé) ; trop long, il est coupé aux mots entiers (`lcdFitWords`).
  */
-function LcdScroll({ text, className, loop = false, onNeed }: { text: string; className: string; loop?: boolean; onNeed?: (ms: number) => void }) {
+function LcdText({ text, fitEm }: { text: string; fitEm?: number }) {
+  return (
+    <>
+      <span aria-hidden="true"><Ink ink={lcdDrawn(fitEm === undefined ? text : lcdFitWords(text, fitEm))} /></span>
+      <span className={styles.lcdSpoken}>{text}</span>
+    </>
+  );
+}
+
+/** La place du nom de la télé sur la ligne 1, en em : la même pour tous les écrans (la mise en page est dans la plaque). */
+const DEVICE_EM = lcdDeviceEm(suivi.afficheur);
+
+/**
+ * Une ligne de l'afficheur qui défile quand son texte est plus large qu'elle (§ 8.1) : le titre en va-et-vient (`loop`,
+ * figé par « moins de mouvement » : `still`), un message une fois (`once`), gardé affiché le temps de le lire
+ * (`onNeed`). Elle avance d'un caractère entier à la fois et ne montre que des caractères entiers (`lcdSlice`), au rythme
+ * du glissement d'avant (`lcdScroll`, `lcdScrollAt`). Mesurée dans la plaque, donc en pixels de l'image ; le texte
+ * d'origine des lecteurs d'écran reste entier, à côté.
+ */
+function LcdScroll({ text, className, mode, onNeed }: { text: string; className: string; mode: LcdScrollMode; onNeed?: (ms: number) => void }) {
   const box = useRef<HTMLSpanElement>(null);
-  const inner = useRef<HTMLSpanElement>(null);
-  const [overflow, setOverflow] = useState(0);
+  // La fenêtre en em et la taille du texte en pixels de l'image, mesurées ; null avant la première mesure.
+  const [frame, setFrame] = useState<{ windowEm: number; fontPx: number } | null>(null);
+  const [step, setStep] = useState(0);
   const need = useRef(onNeed);
   useLayoutEffect(() => {
     need.current = onNeed;
@@ -161,29 +161,48 @@ function LcdScroll({ text, className, loop = false, onNeed }: { text: string; cl
 
   useLayoutEffect(() => {
     const b = box.current;
-    const t = inner.current;
-    if (!b || !t) return;
+    if (!b) return;
     const measure = () => {
-      const over = Math.max(0, t.scrollWidth - b.clientWidth);
-      setOverflow(over);
-      if (over > 0) need.current?.(lcdScroll(over).totalMs);
+      const fontPx = parseFloat(getComputedStyle(b).fontSize);
+      if (!(fontPx > 0)) return;
+      // Un pixel de moins : clientWidth est arrondi à l'entier, et un caractère ne doit jamais toucher le bord.
+      const windowEm = Math.max(0, b.clientWidth - 1) / fontPx;
+      setFrame((f) => (f !== null && f.windowEm === windowEm && f.fontPx === fontPx ? f : { windowEm, fontPx }));
     };
     measure();
-    // La police arrive parfois après le premier rendu : la largeur du texte change, on remesure.
+    // La place du titre suit celle du nom de la télé, qui change quand la police arrive : on remesure.
     const observer = new ResizeObserver(measure);
     observer.observe(b);
-    observer.observe(t);
     return () => observer.disconnect();
-  }, [text]);
+  }, []);
 
-  const scroll = lcdScroll(overflow);
-  const style = overflow > 0
-    ? ({ '--lcd-shift': `${-overflow}px`, '--lcd-lead': `${scroll.leadMs}ms`, '--lcd-travel': `${scroll.travelMs}ms`, '--lcd-total': `${scroll.totalMs}ms` } as CSSProperties)
-    : undefined;
-  const motion = overflow > 0 ? ` ${loop ? styles.lcdLoop : styles.lcdOnce}` : '';
+  const ink = useMemo(() => lcdDrawn(text), [text]);
+  const steps = frame === null ? 0 : lcdScrollStepCount(ink, frame.windowEm);
+  const overflowPx = frame === null || steps === 0 ? 0 : (lcdWidthEm(text) - frame.windowEm) * frame.fontPx;
+  const plan = lcdScroll(overflowPx);
+
+  useEffect(() => {
+    if (steps > 0) need.current?.(plan.totalMs);
+  }, [steps, plan.totalMs]);
+
+  // Le pas se calcule sur le temps écoulé depuis le début : un minuteur en retard ne décale pas la suite.
+  useEffect(() => {
+    const started = performance.now();
+    let timer: number | undefined;
+    const tick = () => {
+      const at = lcdScrollAt(plan, steps, performance.now() - started, mode);
+      setStep(at.step);
+      if (Number.isFinite(at.nextMs)) timer = window.setTimeout(tick, at.nextMs);
+    };
+    tick();
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- le plan se lit par ses trois durées
+  }, [ink, steps, mode, plan.leadMs, plan.travelMs, plan.totalMs]);
+
+  const shown = frame === null || steps === 0 ? ink : lcdSlice(ink, Math.min(step, steps), frame.windowEm);
   return (
-    <span ref={box} className={`${styles.lcdScroll} ${className}`}>
-      <span ref={inner} aria-hidden="true" className={`${styles.lcdScrollText}${motion}`} style={style}><LcdInk text={text} /></span>
+    <span ref={box} className={`${styles.lcdScroll} ${className}${steps > 0 ? ` ${styles.lcdScrolling}` : ''}`}>
+      <span aria-hidden="true" className={styles.lcdScrollText}><Ink ink={shown} /></span>
       <span className={styles.lcdSpoken}>{text}</span>
     </span>
   );
@@ -322,8 +341,8 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
               ) : (
                 <>
                   <div className={styles.lcdTop}>
-                    <span className={styles.lcdDevice}><LcdText text={view.lines.top[0]} /></span>
-                    <LcdScroll className={styles.lcdTitle} text={view.lines.top[1]} loop />
+                    <span className={styles.lcdDevice}><LcdText text={view.lines.top[0]} fitEm={DEVICE_EM} /></span>
+                    <LcdScroll className={styles.lcdTitle} text={view.lines.top[1]} mode={night.reducedMotion ? 'still' : 'loop'} />
                   </div>
                   <div className={styles.lcdMiddle} role="timer" aria-live="off">
                     <span className={styles.lcdTime}>{view.lines.time}</span>
@@ -331,7 +350,7 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
                   </div>
                   <div className={styles.lcdBottom}>
                     {shown !== null ? (
-                      <LcdScroll key={shown.key} className={styles.lcdMessage} text={view.lines.bottom[0]} onNeed={keys.holdMessage} />
+                      <LcdScroll key={shown.key} className={styles.lcdMessage} text={view.lines.bottom[0]} mode="once" onNeed={keys.holdMessage} />
                     ) : (
                       <>
                         <span className={styles.lcdState}><LcdText text={view.lines.bottom[0]} /></span>

@@ -173,7 +173,9 @@
   /* Les cases du dessin font l'espacement : la largeur d'un texte se compte caractère par caractère (lcdWidthEm). */
   letter-spacing: 0;
   line-height: 1;
-  white-space: nowrap;
+  /* Chaque espace est une case, comme sur un afficheur (lcdWidthEm la compte ainsi) : jamais fondue en début ou en fin
+     de ligne, sinon une ligne qui défile ferait du sur-place puis un saut. Jamais de retour à la ligne. */
+  white-space: pre;
   color: rgba(20, 25, 18, 0.88);
   /* L'ombre des segments sur le fond de l'écran, comme sur un vrai afficheur à cristaux liquides. */
   text-shadow: 0.4cqh 0.7cqh 0 rgba(0, 0, 0, 0.13);
@@ -267,13 +269,12 @@
 }
 
 /* Les pictogrammes de tête (▶, ❚❚, ■, ◀◀) : dessinés par la page, à la couleur de l'encre, posés sur la ligne de base
-   comme les segments ; la marge remplace l'espace qui les suivait dans le texte. */
+   comme les segments. Leur taille et leur marge (la place de l'espace qui les suivait) sont posées par RetroRemote.tsx
+   depuis remote-logic.ts, qui compte aussi leur largeur (lcdWidthEm). */
 .lcdIcon {
   display: inline-block;
-  height: 0.72em;
   fill: currentColor;
   vertical-align: baseline;
-  margin-right: 0.45em;
 }
 
 /* Le texte d'origine (accents, symboles), pour les lecteurs d'écran seulement : hors du flux, jamais peint. */
@@ -303,30 +304,18 @@
   display: inline-block;
 }
 
-/* Le titre trop long va et vient ; un message trop long défile une fois et s'arrête sur sa fin. */
-.lcdLoop {
-  animation: lcdLoop var(--lcd-total) linear infinite alternate;
+/* Une ligne trop longue défile d'un caractère entier à la fois (LcdScroll : le titre va et vient, un message défile une
+   fois et s'arrête sur sa fin) : son début est calé à gauche de sa place, comme une ligne d'afficheur, jamais un
+   caractère coupé au bord. */
+.lcdScrolling {
+  text-align: left;
 }
 
-.lcdOnce {
-  animation: lcdOnce var(--lcd-travel) linear var(--lcd-lead) both;
-}
-
-@keyframes lcdLoop {
-  0%, 15% { transform: translateX(0); }
-  85%, 100% { transform: translateX(var(--lcd-shift)); }
-}
-
-@keyframes lcdOnce {
-  from { transform: translateX(0); }
-  to { transform: translateX(var(--lcd-shift)); }
-}
-
-/* « Moins de mouvement » : le titre ne défile plus en boucle et la confirmation ne clignote plus (WCAG 2.2.2, rien qui
-   bouge ou clignote plus de 5 s sans moyen de l'arrêter). Le message long défile toujours une fois : sans cela, sa fin
-   resterait illisible. La lumière, elle, reste à la pose de repos (useTiltLight). */
+/* « Moins de mouvement » : la confirmation ne clignote plus (WCAG 2.2.2, rien qui bouge ou clignote plus de 5 s sans
+   moyen de l'arrêter) ; le titre, mené par la page, ne défile plus (RetroRemote.tsx, mode `still`). Le message long
+   défile toujours une fois : sans cela, sa fin resterait illisible. La lumière, elle, reste à la pose de repos
+   (useTiltLight). */
 @media (prefers-reduced-motion: reduce) {
-  .lcdLoop,
   .lcdBlink {
     animation: none;
   }

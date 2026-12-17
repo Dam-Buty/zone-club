@@ -15,7 +15,11 @@ Choix faits à la loupe sur la maquette (densité du Pixel 9a, 2,625) :
 - « V » en « |/ » : aucune combinaison des 21 segments ne dessine un vrai V ; le « U » se lisait « UOL » ;
 - pas d'accents (un afficheur à segments n'en a pas) : la table des caractères envoie É, È, À, Ç… sur la lettre de
   base ; les minuscules sur les majuscules ;
-- « : » et « . » étroits (0,3 em), deux et un carrés ; l'espace occupe une case entière.
+- « : » et « . » étroits (0,3 em), deux et un carrés ; l'espace occupe une case entière ;
+- « ' » et « , » étroits aussi (0,3 em, précision de la spec du 17/12 après les captures de la télécommande) : dans
+  une case entière, l'apostrophe se lisait comme une espace (« L 'ÉTÉ »). Une barre de la largeur des carrés de « : »,
+  un peu penchée, la tête vers la droite : en haut de la cellule pour l'apostrophe, en bas pour la virgule (la queue
+  vers la gauche).
 
 Usage : python3 fabrique.py <sortie.woff2> [W T GAP WD TI]
   W cellule (660), T cadre (124), GAP fente (18), WD diagonales (104), TI barres intérieures et centre (100),
@@ -151,7 +155,7 @@ GLYPHS = {
     '9': 'a1 a2 b c f g1 g2 x d1 d2 TL TR BL BR',
     ' ': '',
     '-': 'g1 g2 x', '+': 'g1 g2 i l x', '/': 'j x m', '·': 'x',
-    '!': 'i x', "'": 'j', ',': 'm',
+    '!': 'i x',
     '(': 'j k', ')': 'h m', '<': 'j k', '>': 'h m', '«': 'j k', '»': 'h m',
     '=': 'g1 g2 x d1 d2 BL BR', '_': 'd1 d2 BL BR', '*': 'h j m k i l g1 g2 x', '×': 'h j m k x',
 }
@@ -175,6 +179,16 @@ def narrow(squares):
         pen.closePath()
     return pen.glyph()
 
+# « ' » et « , » : une barre de la largeur des carrés de « : », de y0 à y1, penchée de LEAN (la tête vers la droite).
+LEAN = 40
+def bar(y0, y1):
+    pen = TTGlyphPen(None); q = T * 1.05; cx = NARROW / 2
+    pts = [(cx - q / 2 - LEAN / 2, y0), (cx - q / 2 + LEAN / 2, y1), (cx + q / 2 + LEAN / 2, y1), (cx + q / 2 - LEAN / 2, y0)]
+    pen.moveTo(tuple(map(round, pts[0])))
+    for p in pts[1:]: pen.lineTo(tuple(map(round, p)))
+    pen.closePath()
+    return pen.glyph()
+
 names = {}; glyf = {}; metrics = {}
 def add(ch, glyph, adv):
     n = 'g%04X' % ord(ch); names[ch] = n; glyf[n] = glyph; metrics[n] = (adv, glyph.xMin if hasattr(glyph, 'xMin') and glyph.numberOfContours else 0)
@@ -192,6 +206,9 @@ for ch, segs in DP.items():
     pen.closePath(); add(ch, pen.glyph(), ADV)
 add(':', narrow([M - 210, M + 210]), NARROW)
 add('.', narrow([T * 0.55]), NARROW)
+# Le haut et le bas des lettres (leurs bords, à une demi-fente de la cellule) : l'apostrophe en haut, la virgule en bas.
+add("'", bar(700, H - GAP / 2), NARROW)
+add(',', bar(GAP / 2, 300), NARROW)
 
 cmap = {ord(ch): n for ch, n in names.items()}
 for cp in list(range(0x61, 0x7B)) + list(range(0xC0, 0x180)):
