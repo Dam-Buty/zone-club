@@ -3,7 +3,6 @@ import { useStore } from '../../store';
 import { VHSEffects } from './VHSEffects';
 import { VHSControls } from './VHSControls';
 import { CastPanels } from './CastPanels';
-import { castCoversPlayer } from './remote/remote-logic';
 import { readHereLabel } from './here-label';
 import { CastNoticeLine, OtherFilmBanner } from './CastNotices';
 import { PlaybackFailurePanel } from './PlaybackFailurePanel';
@@ -61,11 +60,11 @@ export function VHSPlayer() {
   const castRentalGone = useStore(state => state.castRentalGone);
   // Page rechargée : la machine ne sait pas encore si la TV joue ce film (film mémorisé) — il ne part pas ici d'office.
   const castPendingHere = useStore(state => castPending(state.cast, state.currentPlayingFilm, state.lastCastFilmId));
-  // La TV a ce film, ou le prend : les panneaux du Cast couvrent le lecteur.
-  const remoteActive = castCoversPlayer(view);
-  // La TV a ce film, le prend, ou vient de le finir : la vidéo locale se tait (jamais sur les deux écrans, et jamais
-  // sous « BE KIND REWIND »). Un AUTRE film sur la TV laisse la main à celui-ci.
+  // La TV a ce film, le prend, ou vient de le finir : la vidéo locale se tait (jamais sur les deux écrans), et les panneaux
+  // du Cast couvrent le lecteur — la télécommande reste à la fin du film (remoteScreenFor, spec 2026-12-15, § 8 ter). Un
+  // AUTRE film sur la TV laisse la main à celui-ci.
   const tvOwnsFilm = !playsHere(view);
+  const remoteActive = tvOwnsFilm;
   // Le message du Cast pour ce film (ou sans film). « Cast indisponible » est un panneau, pas une ligne.
   const noticeHere = castNotice && (castNotice.filmId === null || castNotice.filmId === currentPlayingFilm) ? castNotice : null;
   const castMissing = noticeHere !== null && castNoticeView(noticeHere.code, null).mirroring;
@@ -106,6 +105,8 @@ export function VHSPlayer() {
   const rewindStartRef = useRef(0);
   const rewindRafRef = useRef<number | null>(null);
   const [pendingEject, setPendingEject] = useState(false);
+  // Film dont la proposition de l'ouverture est tranchée, ou tenue pour faite (voir « BE KIND REWIND » plus bas).
+  const rewindOfferedForRef = useRef<number | null>(null);
   // Film dont la location a été relue sur le serveur depuis l'ouverture du lecteur (voir l'effet
   // « Film already finished at opening »).
   const [rentalFreshFor, setRentalFreshFor] = useState<number | null>(null);
@@ -537,14 +538,6 @@ export function VHSPlayer() {
     setShowBlueScreen(true);
   }, []);
 
-  // La proposition « BE KIND REWIND » se ferme en éjectant (bouton, Échap, fin du rembobinage). Film fini sur la TV :
-  // la machine l'oublie aussi, plus de puce « Film terminé ». Le lecteur se ferme d'abord : son dernier enregistrement
-  // voit encore le film terminé et n'écrase pas les 100 % notés par le service.
-  const ejectAfterPrompt = useCallback(() => {
-    closePlayer();
-    if (view === 'ended') castDismiss();
-  }, [closePlayer, castDismiss, view]);
-
   // Close rewind modal (during or after rewind)
   const closeRewindModal = useCallback(() => {
     if (rewindRafRef.current !== null) {
@@ -555,12 +548,12 @@ export function VHSPlayer() {
     setRewindProgress(0);
     setRewindCredited(false);
     if (pendingEject) {
-      ejectAfterPrompt();
+      closePlayer();
     } else {
       setPlayerState('paused');
       setShowBlueScreen(true);
     }
-  }, [pendingEject, ejectAfterPrompt]);
+  }, [pendingEject, closePlayer]);
 
   // ===== Keyboard Controls (VCR style) =====
   useEffect(() => {
@@ -586,7 +579,7 @@ export function VHSPlayer() {
         if (e.key === 'Escape') {
           if (rewindPhase === 'prompt') {
             if (pendingEject) {
-              ejectAfterPrompt();
+              closePlayer();
             } else {
               setRewindPhase('none');
               setPlayerState('paused');
@@ -681,7 +674,7 @@ export function VHSPlayer() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPlayerOpen, playerState, rewindingToStart, rewindPhase, pendingEject, closePlayer, closeRewindModal, ejectAfterPrompt, handleEject, handleStop, handleFFCycle, handleRWCycle, handleRewindToStart, resumePlayFromRW, cycleAudio, cycleSubtitle, version, versionPanelShown, asking, closeVersionList, stopRW, remoteActive, failure]);
+  }, [isPlayerOpen, playerState, rewindingToStart, rewindPhase, pendingEject, closePlayer, closeRewindModal, handleEject, handleStop, handleFFCycle, handleRWCycle, handleRewindToStart, resumePlayFromRW, cycleAudio, cycleSubtitle, version, versionPanelShown, asking, closeVersionList, stopRW, remoteActive, failure]);
 
   // ===== Remote playback (AirPlay, voir useAirPlay) =====
   // Sélecteur d'Apple dans l'appui ; s'il ne s'ouvre pas, la raison dans l'en-tête et le panneau « recopie d'écran ».
@@ -778,6 +771,8 @@ export function VHSPlayer() {
     if (!castResume || castResume.filmId !== currentPlayingFilm || !video) return;
     const taken = takeCastResume(currentPlayingFilm);
     if (!taken) return;
+    // Un film rendu par la TV n'est pas une ouverture : il reprend, jamais sous « BE KIND REWIND » (§ 8 ter).
+    rewindOfferedForRef.current = currentPlayingFilm;
     video.currentTime = taken.position ?? rental?.watchPosition ?? 0;
     if (taken.play) void video.play().catch(() => {});
     else video.pause();
@@ -860,11 +855,10 @@ export function VHSPlayer() {
   // l'élément <video> courant ; où il reprend se décide dans video-swap (resumeSeek), sur la durée du fichier.
   useVideoLifecycle({ videoRef, videoKey, filmId: currentPlayingFilm, rentalPosition: rental?.watchPosition ?? 0, onEnded: handleEnded });
 
-  // ===== BE KIND REWIND : fin vue par la TV, ou film déjà fini à l'ouverture =====
-  // Une seule décision (rewindPromptFor). Fin vue par la TV : ÉJECTER, ou la sortie si le rembobinage est déjà
-  // réclamé. Film vu jusqu'au bout ailleurs (fin de lecture, fin estimée d'un Cast, téléphone éteint) : proposé une
-  // fois par ouverture et par film, et « NON MERCI » laisse revoir le film (pendingEject faux).
-  const rewindOfferedForRef = useRef<number | null>(null);
+  // ===== BE KIND REWIND : film déjà fini à l'ouverture =====
+  // Une seule décision (rewindPromptFor). Film vu jusqu'au bout ailleurs (fin de lecture, fin estimée d'un Cast, téléphone
+  // éteint) : proposé une fois par ouverture et par film, et « NON MERCI » laisse revoir le film (pendingEject faux). La
+  // fin vue par la TV reste sur la télécommande, qui la dit et rembobine (spec 2026-12-15, § 8 ter).
   useEffect(() => {
     if (!isPlayerOpen || !currentPlayingFilm) {
       rewindOfferedForRef.current = null;
@@ -883,20 +877,16 @@ export function VHSPlayer() {
       watchProgress: rental.watchProgress ?? 0,
       rewindClaimed: !!rental.rewindClaimed,
     });
-    // Données pas encore relues, ou la TV a ce film : on décidera plus tard (si le Cast s'arrête, la vue redevient
-    // locale et l'effet repasse ; s'il finit, la vue passe à « ended »).
+    // Données pas encore relues, ou la TV a ce film ou vient de le finir : on décidera plus tard (si le Cast s'arrête,
+    // la vue redevient locale et l'effet repasse).
     if (decision === 'wait') return;
     rewindOfferedForRef.current = currentPlayingFilm;
     if (decision === 'skip') return;
-    if (decision === 'close') {
-      ejectAfterPrompt();
-      return;
-    }
     videoRef.current?.pause();
     setPlayerState('paused');
-    setPendingEject(decision === 'eject');
+    setPendingEject(false);
     setRewindPhase('prompt');
-  }, [isPlayerOpen, currentPlayingFilm, rental, view, remoteActive, rentalFreshFor, rewindPhase, ejectAfterPrompt]);
+  }, [isPlayerOpen, currentPlayingFilm, rental, view, remoteActive, rentalFreshFor, rewindPhase]);
 
   // ===== Rewind Animation =====
   const startRewind = useCallback(() => {
@@ -1256,8 +1246,8 @@ export function VHSPlayer() {
         />
       )}
 
-      {/* Le Cast de ce film : attente (sélecteur, connexion, lancement), télécommande ou liaison perdue. Rien en
-          lecture locale, ni pour un autre film sur la TV ou un film fini : bandeau et « BE KIND REWIND » sont au lecteur. */}
+      {/* Le Cast de ce film : attente (sélecteur, connexion, lancement), télécommande — film fini compris — ou liaison
+          perdue. Rien en lecture locale, ni pour un autre film sur la TV : le bandeau est au lecteur. */}
       <CastPanels
         filmId={rental.filmId}
         title={currentFilm?.title ?? ''}
@@ -1342,7 +1332,7 @@ export function VHSPlayer() {
               ◀◀ REMBOBINER
             </button>
             {pendingEject ? (
-              <button onClick={ejectAfterPrompt} className={styles.ejectRewindBtn}>
+              <button onClick={closePlayer} className={styles.ejectRewindBtn}>
                 ⏏ ÉJECTER
               </button>
             ) : (

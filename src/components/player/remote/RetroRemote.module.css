@@ -297,6 +297,30 @@
   70% { opacity: 0.15; }
 }
 
+/* Une touche sans effet sur un écran en grand (§ 8 ter) : la ligne de la touche à presser clignote deux fois, avec la
+   diode et à son temps (REMOTE_BLINK_MS, --remote-blink). Un signal bref, comme la diode : gardé avec « moins de
+   mouvement ». */
+.lcdFlash {
+  animation: lcdFlash var(--remote-blink) step-end both;
+}
+
+@keyframes lcdFlash {
+  0% { opacity: 0.15; }
+  25% { opacity: 1; }
+  50% { opacity: 0.15; }
+  75% { opacity: 1; }
+}
+
+/* L'annonce d'un écran en grand (§ 8.2) : la première ligne seule, très grande, dans une fenêtre de quelques cases,
+   centrée ; sa taille, sa largeur et le vide qui suit le texte sont posés par RetroRemote.tsx depuis remote-screens.ts.
+   Le texte entre par la droite. La logique (announceFrame) n'y met que des caractères entiers qui tiennent dans la
+   fenêtre : rien n'est rogné ici, aucun caractère ne peut être coupé. */
+.lcdAnnounce {
+  box-sizing: border-box;
+  display: block;
+  text-align: right;
+}
+
 .lcdScroll {
   display: block;
   overflow: hidden;

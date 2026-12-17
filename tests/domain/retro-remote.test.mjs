@@ -585,3 +585,76 @@ test('AFFICHEUR 21: jamais un caractère coupé — le nom de la télé aux mots
   assert.ok(/<LcdScroll className=\{styles\.lcdTitle\}[^>]*mode=\{night\.reducedMotion \? 'still' : 'loop'\}/.test(src), 'le titre');
   assert.ok(/<LcdScroll key=\{shown\.key\}[^>]*mode="once"/.test(src), 'le message');
 });
+
+// ===== Tâche 13e : la fin du film sur la télécommande, l'écran en grand, l'annonce qui défile (§ 8 ter, § 8.2) =====
+// Les décisions sont testées pour de bon dans remote-screens.test.mjs (endReduce, endLcd, endView, announceFrame…) ; ici,
+// ce que seul le texte des composants et des crochets peut montrer.
+
+const END_HOOK = `${DIR}/useRemoteEnd.ts`;
+const SCREENS_LOGIC = `${DIR}/remote-screens.ts`;
+
+test('TÉLÉCOMMANDE 13e: la fin du film réclame le crédit comme la borne, à l\'échéance de la borne', () => {
+  const screens = read(SCREENS_LOGIC);
+  // REWIND_MS est celle de la borne, importée, jamais recopiée.
+  assert.ok(/import \{[^}]*\bREWIND_MS\b[^}]*\} from '\.\.\/\.\.\/kiosk\/kiosk-account-logic\.ts'/.test(screens), 'REWIND_MS importée');
+  assert.ok(!/60[_ ]?000/.test(screens), 'la minute n\'est pas recopiée');
+  const hook = read(END_HOOK);
+  assert.ok(hook.includes('endReduce(') && hook.includes('endDeadline('), 'les décisions viennent de la logique pure');
+  // Comme useKioskRewind : claimRewind, puis la relecture du compte.
+  const claim = hook.indexOf('api.rentals.claimRewind(');
+  assert.ok(claim > 0, 'le crédit se réclame par l\'appel de la borne');
+  assert.ok(hook.indexOf('fetchMe()', claim) > claim, 'puis le compte est relu');
+  assert.ok(/REWIND_SOUNDS\.rewind/.test(hook), 'le son du rembobinage de la borne, le jour où il existe');
+  // Page cachée puis revenue : l'échéance est rattrapée tout de suite.
+  assert.ok(/addEventListener\('visibilitychange', \w+\)/.test(hook) && /removeEventListener\('visibilitychange', \w+\)/.test(hook));
+  // RETOUR : le lecteur se ferme d'abord (son dernier enregistrement voit encore le film fini), puis le Cast oublie le film.
+  const leave = hook.slice(hook.indexOf('const leave = '));
+  assert.ok(leave.indexOf('onBack()') > 0 && leave.indexOf('castDismiss()') > leave.indexOf('onBack()'), 'onBack, puis castDismiss');
+  // Le lecteur se ferme pendant le rembobinage : minuterie coupée, aucun crédit.
+  assert.ok(/clearTimeout\(/.test(hook), 'la minuterie s\'arrête avec la télécommande');
+  for (const rel of [END_HOOK, SCREENS_LOGIC]) assert.ok(!/disabled/i.test(read(rel)), `${rel} : aucun bouton grisé`);
+  const calls = hook.match(/useStore\(/g) ?? [];
+  const single = hook.match(/useStore\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\1(\.\w+)+\s*\)/g) ?? [];
+  assert.equal(single.length, calls.length, 'chaque useStore( lit un seul champ');
+});
+
+test('TÉLÉCOMMANDE 13e: à la fin du film, le crochet des touches suit useRemoteEnd, et RETOUR pendant le rembobinage la question', () => {
+  const hook = read(HOOK);
+  const at = hook.indexOf('if (l.end !== null) {');
+  assert.ok(at > 0, 'une branche pour la fin du film');
+  const branch = hook.slice(at, hook.indexOf('\n      }\n', at));
+  assert.ok(branch.includes('l.end.press(key, at)'), 'endReduce décide (useRemoteEnd)');
+  assert.ok(branch.includes("{ type: 'press', key: 'retour', at }") && branch.includes("{ type: 'drop', at }"), 'la question de RETOUR par lcdReduce, et toute autre touche la fait tomber');
+  assert.ok(branch.includes('l.end.leave()') && branch.includes('blinkDiode()') && branch.includes('l.onLight()'), 'sortir, clignoter, LIGHT comme toujours');
+  // La fin du film vient avant keyAction : aucune commande ne part vers une télé qui a fini.
+  assert.ok(at < hook.indexOf('run(key, keyAction('), 'avant les commandes du film');
+  // L'annonce s'arrête au premier appui : le crochet compte les fonds de course.
+  assert.ok(/setPresses\(/.test(hook) && /presses,/.test(hook), 'les appuis comptés pour l\'annonce');
+});
+
+test('TÉLÉCOMMANDE 13e: l\'écran en grand — la fin du film, son annonce par cases, le clignotement', () => {
+  const src = read(COMPONENT);
+  assert.ok(src.includes('endView(') && src.includes("screen === 'ended'"), 'la fin du film décidée par endView');
+  assert.ok(src.includes('useRemoteEnd('), 'le crochet de la fin');
+  assert.ok(src.includes("view.kind === 'big'") && src.includes('<BigLcd'), 'l\'écran en grand');
+  // L'annonce (§ 8.2) : logique pure, réveillée aux pas seulement, rattrapée au retour de la page, coupée au premier appui.
+  for (const name of ['announceFor(', 'announceView(', 'announceNextAt(', 'announceCells(suivi.afficheur)', 'ANNOUNCE_CQH']) assert.ok(src.includes(name), name);
+  const hook = src.slice(src.indexOf('function useAnnounce('), src.indexOf('\n}\n', src.indexOf('function useAnnounce(')));
+  assert.ok(hook.includes('setTimeout(') && !hook.includes('requestAnimationFrame'), 'une minuterie aux pas, aucune boucle d\'animation');
+  assert.ok(/addEventListener\('visibilitychange', \w+\)/.test(hook), 'page revenue : l\'image du temps écoulé');
+  assert.ok(hook.includes('keys.presses') || src.includes('useAnnounce(') && src.includes('keys.presses'), 'un appui la termine');
+  assert.ok(src.includes('night.reducedMotion'), '« moins de mouvement » : l\'écran complet d\'emblée');
+  // Les lecteurs d'écran ont l'écran complet dès l'arrivée, jamais les pas du défilement.
+  const big = src.slice(src.indexOf('function BigLcd('), src.indexOf('\n}\n', src.indexOf('function BigLcd(')));
+  assert.ok(/className=\{styles\.lcdSpoken\}>\{line\.text\}</.test(big), 'le texte complet, accents compris');
+  assert.ok(/aria-hidden="true" className=\{styles\.lcdAnnounce\}/.test(big), 'le défilement est caché aux lecteurs d\'écran');
+  assert.ok(big.includes('lcdDrawn(line.text)'), 'l\'écran complet passe par la police');
+  // La ligne qui nomme la touche clignote lentement, et deux fois vite avec la diode sur une touche sans effet.
+  assert.ok(big.includes('styles.lcdBlink') && big.includes('styles.lcdFlash') && big.includes("flash.mode === 'blink'"), 'blink et flash');
+  const css = read(CSS);
+  const announce = css.match(/\.lcdAnnounce\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.ok(/text-align:\s*right/.test(announce), 'le texte entre par la droite');
+  assert.ok(!/overflow:\s*hidden/.test(announce), 'jamais un caractère coupé : la logique ne montre que ce qui tient');
+  assert.ok(/\.lcdFlash\s*\{[^}]*animation:\s*lcdFlash var\(--remote-blink\)/.test(css), 'le double clignotement, au temps de la diode');
+  assert.ok(/@media \(prefers-reduced-motion: reduce\)\s*\{[^}]*\.lcdBlink\s*\{\s*animation:\s*none;/.test(css), 'le clignotement lent coupé par « moins de mouvement »');
+});

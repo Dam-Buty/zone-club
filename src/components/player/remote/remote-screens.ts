@@ -1,0 +1,214 @@
+// Les écrans en grand de la télécommande (§ 8 ter) : la fin du film sur l'afficheur — REW rembobine pour un crédit,
+// comme à la borne —, et l'annonce qui fait défiler leur première ligne par cases à leur arrivée (§ 8.2). Logique pure,
+// sans React : Node la charge telle quelle (tests/domain/remote-screens.test.mjs). La tâche 13f y ajoutera l'attente, la
+// liaison perdue et les échecs. Spec : docs/superpowers/specs/2026-12-15-telecommande-retro-design.md (§ 7, § 8.2, § 8 ter).
+//
+// Imports de valeur avec leur extension et vers des modules eux-mêmes chargeables : Node charge ce fichier sans transformation.
+
+import { REWIND_MS } from '../../kiosk/kiosk-account-logic.ts';
+import { LCD_CELL_EM, lcdGlyphs, lcdScrollStepCount, lcdSlice, lcdUsableCqh } from './lcd-font.ts';
+import type { LcdInk } from './lcd-font.ts';
+import { askSizes, bigLcdSizes, lcdBigCap, lcdLines, lcdText } from './remote-logic.ts';
+import type { ConfirmAsk, LcdLines, LcdView, RemoteKey } from './remote-logic.ts';
+
+// ===== L'annonce : la première ligne défile par cases (§ 8.2, décision de Rusmir du 17/12) =====
+
+/** La première ligne seule, à cette taille (cqh), le temps du défilement. */
+export const ANNOUNCE_CQH = 70;
+/** Un caractère entier entre toutes les ANNOUNCE_STEP_MS ; le texte sorti, la vitre reste vide ANNOUNCE_BLANK_MS. */
+export const ANNOUNCE_STEP_MS = 300;
+export const ANNOUNCE_BLANK_MS = 350;
+
+/** Le nombre de cases de LCD_CELL_EM × ANNOUNCE_CQH dans la largeur utile de la vitre (6 pour la télécommande). */
+export function announceCells(glass: { l: number; h: number }): number {
+  return Math.floor(lcdUsableCqh(glass) / (LCD_CELL_EM * ANNOUNCE_CQH) + 1e-9);
+}
+
+/**
+ * Une image de l'annonce. `scroll` : `shown`, calé à droite de la fenêtre (`cells` cases, centrée), suivi de `padEm` em
+ * de cases vides ; `blank` : la vitre vide ; `full` : l'écran en grand, complet.
+ */
+export type AnnounceFrame = { phase: 'scroll'; shown: string; padEm: number } | { phase: 'blank' } | { phase: 'full' };
+
+/** Le nombre de pas du défilement : un par caractère qui entre, puis un par case vide jusqu'à ce que tout soit sorti. */
+function announceSteps(title: string, cells: number): number {
+  return [...lcdGlyphs(title)].length + cells;
+}
+
+/**
+ * L'image de l'annonce de `title` (la première ligne de l'écran) `elapsedMs` après son arrivée, dans une fenêtre de
+ * `cells` cases. Au pas k (k = floor(elapsedMs / ANNOUNCE_STEP_MS)), les k premiers caractères de ce que la police écrit
+ * (`lcdGlyphs`) sont entrés par la droite ; une fois le dernier entré, une case vide de plus à chaque pas, à droite
+ * (`padEm`). `shown` : les derniers caractères entrés qui tiennent ENTIERS dans la fenêtre moins `padEm` — un caractère
+ * étroit avance de sa propre largeur (`lcdScrollStepCount`, `lcdSlice`), jamais une grille fixe. Puis le blanc, puis
+ * l'écran complet. Calculée sur le temps écoulé : une page revenue au premier plan tombe sur la bonne image.
+ */
+export function announceFrame(title: string, elapsedMs: number, cells: number): AnnounceFrame {
+  const chars = [...lcdGlyphs(title)];
+  const t = Math.max(0, Number.isNaN(elapsedMs) ? 0 : elapsedMs);
+  const k = Math.floor(t / ANNOUNCE_STEP_MS);
+  const steps = chars.length + cells;
+  if (k >= steps) return t < steps * ANNOUNCE_STEP_MS + ANNOUNCE_BLANK_MS ? { phase: 'blank' } : { phase: 'full' };
+  const entered: LcdInk = { icon: null, text: chars.slice(0, Math.min(k, chars.length)).join('') };
+  const padEm = Math.round(Math.max(0, k - chars.length) * LCD_CELL_EM * 1000) / 1000;
+  const room = cells * LCD_CELL_EM - padEm;
+  return { phase: 'scroll', shown: lcdSlice(entered, lcdScrollStepCount(entered, room), room).text, padEm };
+}
+
+/**
+ * Le temps écoulé (ms) où l'image de l'annonce change ensuite — le pas suivant, puis la fin du blanc —, ou null une fois
+ * l'écran complet : la page ne se réveille qu'à ces heures-là (une minuterie, aucune boucle d'animation).
+ */
+export function announceNextAt(title: string, elapsedMs: number, cells: number): number | null {
+  const steps = announceSteps(title, cells);
+  const k = Math.floor(Math.max(0, elapsedMs) / ANNOUNCE_STEP_MS);
+  if (k < steps) return (k + 1) * ANNOUNCE_STEP_MS;
+  const end = steps * ANNOUNCE_STEP_MS + ANNOUNCE_BLANK_MS;
+  return elapsedMs < end ? end : null;
+}
+
+/** Une annonce : la première ligne de l'écran arrivé, l'heure de son arrivée, et le nombre d'appuis d'alors. */
+export type Announce = { first: string; at: number; presses: number };
+
+/**
+ * L'annonce de l'écran en grand affiché, dont `first` est la première ligne (null : autre chose à l'afficheur — les
+ * lignes ordinaires, la question du § 7). Elle est identifiée par sa première ligne : elle repart quand celle-ci change
+ * (ou que l'écran revient), jamais quand une autre ligne change. Rend le même objet tant qu'elle continue.
+ */
+export function announceFor(a: Announce | null, first: string | null, at: number, presses: number): Announce | null {
+  if (first === null) return null;
+  if (a !== null && a.first === first) return a;
+  return { first, at, presses };
+}
+
+/**
+ * Ce que montre l'annonce à `now` : l'écran complet d'emblée avec « moins de mouvement », et dès qu'un appui a suivi son
+ * arrivée (il l'arrête ; la touche agit comme sur l'écran complet) ; sinon l'image du temps écoulé.
+ */
+export function announceView(a: Announce | null, i: { now: number; presses: number; cells: number; reducedMotion: boolean }): AnnounceFrame {
+  if (a === null || i.reducedMotion || i.presses !== a.presses) return { phase: 'full' };
+  return announceFrame(a.first, i.now - a.at, i.cells);
+}
+
+// ===== La fin du film : REW rembobine pour un crédit (§ 8 ter, décision de Rusmir du 16/12) =====
+
+/**
+ * Le rembobinage de fin de film. `idle` : pas lancé (ou arrêté par STOP) ; `running` : lancé à `at` (ms, Date.now), le
+ * crédit tombe à `at + REWIND_MS` ; `done` : le crédit est réclamé (ou l'est en ce moment) ; `failed` : refusé, ou réseau
+ * en panne.
+ */
+export type EndRewind = { kind: 'idle' } | { kind: 'running'; at: number } | { kind: 'done' } | { kind: 'failed' };
+export const END_IDLE: EndRewind = { kind: 'idle' };
+
+export type EndEvent =
+  | { type: 'press'; key: RemoteKey; at: number }
+  | { type: 'tick'; at: number }
+  | { type: 'claimed'; ok: boolean };
+
+/**
+ * `claim` : réclamer le crédit (claimRewind, puis relire le compte) ; `leave` : sortir (le lecteur se ferme, le Cast
+ * oublie le film) ; `ask-leave` : RETOUR pendant le rembobinage — la question « SORTIR SANS LE CRÉDIT ? » de lcdReduce,
+ * même cycle qu'au § 7 ; `flash` : la ligne de la touche à presser et la diode clignotent deux fois.
+ */
+export type EndAct = 'claim' | 'leave' | 'ask-leave' | 'flash' | null;
+
+/**
+ * Le rembobinage de fin de film. REW lance le rembobinage s'il reste à faire (`idle` non réclamé) ou s'il a raté ; à
+ * l'échéance (REWIND_MS, celle de la borne), le crédit se réclame une seule fois, même vu en retard (page revenue au
+ * premier plan) — un appui arrivé avant le minuteur, l'échéance passée, réclame d'abord et s'absorbe. STOP arrête le
+ * rembobinage sans crédit. RETOUR sort au premier appui, sauf pendant le rembobinage (`ask-leave`). LIGHT ne concerne pas
+ * la fin (le crochet inverse jour et nuit) ; toute autre touche → `flash` : jamais un appui perdu sans signe (§ 6.4).
+ * `rewindClaimed` : la location dit le film déjà rembobiné.
+ */
+export function endReduce(s: EndRewind, e: EndEvent, rewindClaimed: boolean): { state: EndRewind; act: EndAct } {
+  const same = (act: EndAct) => ({ state: s, act });
+  if (e.type === 'claimed') return s.kind === 'done' && !e.ok ? { state: { kind: 'failed' }, act: null } : same(null);
+  if (s.kind === 'running' && e.at >= s.at + REWIND_MS) return { state: { kind: 'done' }, act: 'claim' };
+  if (e.type === 'tick') return same(null);
+  switch (e.key) {
+    case 'light': return same(null);
+    case 'rew':
+      if ((s.kind === 'idle' && !rewindClaimed) || s.kind === 'failed') return { state: { kind: 'running', at: e.at }, act: null };
+      return same('flash');
+    case 'stop': return s.kind === 'running' ? { state: END_IDLE, act: null } : same('flash');
+    case 'retour': return same(s.kind === 'running' ? 'ask-leave' : 'leave');
+    default: return same('flash');
+  }
+}
+
+/** L'heure (ms, Date.now) où le crédit du rembobinage tombe, ou null hors du rembobinage. */
+export function endDeadline(s: EndRewind): number | null {
+  return s.kind === 'running' ? s.at + REWIND_MS : null;
+}
+
+/** Le compteur du rembobinage se redessine à ce rythme (ms) : un compteur de bande qui file, sans boucle d'animation. */
+export const END_COUNTER_MS = 200;
+
+export type EndLcdInput = { rewindClaimed: boolean; duration: number; now: number; deviceName: string | null; title: string };
+
+/** Une ligne d'un écran en grand : son texte, sa taille au plus (cqh, à l'échelle du dessin), et si elle nomme la touche
+ * à presser (elle clignote lentement). */
+export type BigLcdLine = { text: string; maxCqh: number; blink: boolean };
+export type EndLcd = { kind: 'big'; lines: BigLcdLine[] } | { kind: 'lines'; lines: LcdLines };
+
+/** Les plafonds de la maquette (maquette-fin-du-film.webp), × LCD_BIG_SCALE : 1ʳᵉ ligne 34, 2ᵉ 26, la ligne qui nomme la touche 24. */
+const END_CAP = { first: lcdBigCap(34), second: lcdBigCap(26), key: lcdBigCap(24) };
+
+/** Un écran en grand : chaque ligne passée par `lcdText` ; `key` : celle qui nomme la touche à presser. */
+function bigScreen(...lines: [string, 'key'?][]): EndLcd {
+  return {
+    kind: 'big',
+    lines: lines.map(([text, key], n) => ({
+      text: lcdText(text),
+      maxCqh: n === 0 ? END_CAP.first : key === 'key' || n > 1 ? END_CAP.key : END_CAP.second,
+      blink: key === 'key',
+    })),
+  };
+}
+
+/**
+ * Ce que dit l'afficheur à la fin du film (le tableau du § 8 ter) : en grand « FIN DU FILM » / « REMBOBINER ? +1 CRÉDIT »
+ * / « APPUYER SUR REW » (ou « SORTIR : APPUYER SUR RETOUR » si le film est déjà rembobiné), « MERCI ! +1 CRÉDIT »,
+ * « REMBOBINAGE RATÉ » ; pendant le rembobinage, les trois lignes habituelles — le titre, le compteur qui va de la durée
+ * à 0:00:00 en REWIND_MS, « ◀◀ REMBOBINAGE » et « +1 CRÉDIT À 0:00:00 ».
+ */
+export function endLcd(s: EndRewind, i: EndLcdInput): EndLcd {
+  switch (s.kind) {
+    case 'running': {
+      const t = Math.min(1, Math.max(0, (i.now - s.at) / REWIND_MS));
+      const position = Number.isFinite(i.duration) && i.duration > 0 ? i.duration * (1 - t) : 0;
+      const l = lcdLines({
+        deviceName: i.deviceName, title: i.title, position, duration: i.duration, paused: false, halted: false, scan: null,
+        version: null, volume: 0, muted: false, message: null,
+      });
+      return { kind: 'lines', lines: { ...l, bottom: ['◀◀ REMBOBINAGE', '', lcdText('+1 crédit à 0:00:00')] } };
+    }
+    case 'done': return bigScreen(['Merci ! +1 crédit'], ['Sortir : appuyer sur retour', 'key']);
+    case 'failed': return bigScreen(['Rembobinage raté'], ['Réessayer : appuyer sur REW', 'key']);
+    case 'idle':
+      if (i.rewindClaimed) return bigScreen(['Fin du film'], ['Sortir : appuyer sur retour', 'key']);
+      return bigScreen(['Fin du film'], ['Rembobiner ? +1 crédit'], ['Appuyer sur REW', 'key']);
+  }
+}
+
+/** RETOUR pendant le rembobinage : la question du § 7, qui dit ce qu'on perd (maquette, écran 4). */
+export const END_LEAVE_ASK: ConfirmAsk = { question: lcdText('Sortir sans le crédit ?'), press: lcdText('Réappuyer sur retour') };
+
+/** Un écran en grand mis en page : chaque ligne à sa taille (`bigLcdSizes`) ; `first` identifie son annonce (§ 8.2). */
+export type BigLcdView = { kind: 'big'; lines: { text: string; cqh: number; blink: boolean }[]; first: string };
+
+/**
+ * L'afficheur à la fin du film : la question « SORTIR SANS LE CRÉDIT ? » tant qu'elle est armée (`ask`, son numéro) ET
+ * que le rembobinage court — comme la question du § 7, en grand, sans annonce ; sinon `endLcd`, l'écran en grand mis en
+ * page dans la vitre `glass`, ou les trois lignes du rembobinage.
+ */
+export function endView(s: EndRewind, i: EndLcdInput, ask: { seq: number } | null, glass: { l: number; h: number }): LcdView | BigLcdView {
+  if (ask !== null && s.kind === 'running') {
+    const size = askSizes(END_LEAVE_ASK, glass);
+    return { kind: 'ask', question: END_LEAVE_ASK.question, press: END_LEAVE_ASK.press, questionCqh: size.question, pressCqh: size.press, key: `ask${ask.seq}` };
+  }
+  const lcd = endLcd(s, i);
+  if (lcd.kind === 'lines') return lcd;
+  const sizes = bigLcdSizes(lcd.lines, glass);
+  return { kind: 'big', lines: lcd.lines.map((l, n) => ({ text: l.text, cqh: sizes[n], blink: l.blink })), first: lcd.lines[0].text };
+}

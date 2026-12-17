@@ -11,7 +11,10 @@ const read = (rel) => readText(path.join(process.cwd(), rel));
 
 test('VHSEffects: monté seulement quand le panneau du Cast ne couvre pas le lecteur', () => {
   const src = read('src/components/player/VHSPlayer.tsx');
-  assert.ok(src.includes('castCoversPlayer(view)'), 'la décision vient de la fonction pure');
+  // Tâche 13e : la télécommande reste à la fin du film (remoteScreenFor) ; le lecteur est couvert dès que la TV a ce film,
+  // le prend ou vient de le finir — la règle de playsHere (cast-on-open, testée), celle de tvOwnsFilm.
+  assert.match(src, /const tvOwnsFilm = !playsHere\(view\);\s*(?:\/\/[^\n]*\n\s*)*const remoteActive = tvOwnsFilm;/, 'la décision vient de la fonction pure');
+  assert.ok(!src.includes('castCoversPlayer'), 'remplacée');
   assert.match(src, /\{!remoteActive && <VHSEffects /, 'VHSEffects n\'est monté que sans panneau du Cast');
   assert.ok(!/^\s*<VHSEffects /m.test(src), 'aucun montage sans condition');
 });

@@ -42,8 +42,12 @@ test('CAST PANNEAUX: la télécommande rétro remplace l\'ancienne, et reste pen
     assert.ok(!src.includes(gone), `CastPanels.tsx contient encore ${gone}`);
   }
   assert.ok(!/\bsubtitles\b/.test(src), 'plus de prop `subtitles` : les touches ST FR / ST EN sont sur la télécommande');
-  assert.ok(src.includes('<RetroRemote filmId={filmId} title={title} onBack={onBack} />'), 'la télécommande rétro, avec les props de l\'ancienne');
-  assert.ok(src.includes('showsRemote(view, cast.swap !== null)'), 'en remote, et en loading quand cast.swap existe (§ 6.5)');
+  assert.ok(src.includes('<RetroRemote filmId={filmId} title={title} screen={screen} onBack={onBack} />'), 'la télécommande rétro, avec ce qu\'elle montre');
+  // Tâche 13e : une seule décision (remoteScreenFor) — en remote, en loading quand cast.swap existe (§ 6.5), et à la fin
+  // du film, où elle reste à l'écran (§ 8 ter).
+  assert.ok(src.includes('remoteScreenFor({ view, swapping: cast.swap !== null })'), 'ce que montre la télécommande');
+  assert.ok(/if \(screen !== null\) return <RetroRemote /.test(src), 'la même télécommande pour le film et sa fin : elle n\'est pas remontée');
+  assert.ok(!src.includes('showsRemote'), 'remplacée par remoteScreenFor');
   assert.ok(src.includes('<WaitingPanel') && src.includes('<LostPanel'), 'le panneau d\'attente d\'un premier lancement et la liaison perdue restent');
   // Les images de la télécommande se chargent dès le sélecteur ou la connexion : elle apparaît d'un coup.
   assert.ok(/^\s*useRetroRemotePreload\(\);/m.test(src), 'préchargement monté dans les panneaux');

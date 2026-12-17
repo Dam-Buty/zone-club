@@ -6,7 +6,7 @@ import { CAST_STATUS_TIMEOUT_MS, castView } from '../../cast/cast-machine';
 import { CAST_CHOOSING_TEXT, castWaitingParts, continueHereLabel } from '../../cast/cast-labels';
 import { readHereLabel } from './here-label';
 import { RetroRemote, useRetroRemotePreload } from './remote/RetroRemote';
-import { showsRemote } from './remote/remote-logic';
+import { remoteScreenFor } from './remote/remote-logic';
 import styles from './CastPanels.module.css';
 
 // Ce que le visiteur voit pendant qu'un film passe par le Cast : l'attente (sélecteur, connexion, lancement), la
@@ -21,7 +21,7 @@ export interface CastPanelsProps {
   filmId: number;
   /** Titre affiché sur la télécommande et sur l'écran verrouillé. */
   title: string;
-  /** RETOUR de la télécommande (confirmé), « Fermer » de la liaison perdue : quitter le lecteur, la TV continue. */
+  /** RETOUR de la télécommande, « Fermer » de la liaison perdue : quitter le lecteur, la TV continue. */
   onBack: () => void;
   /** Jaquette montrée sur l'écran verrouillé, si le lecteur en a une. */
   posterUrl?: string;
@@ -141,7 +141,9 @@ function LostPanel({ onBack }: Pick<CastPanelsProps, 'onBack'>) {
 
 /**
  * Le panneau du Cast de `filmId`, ou rien : lecteur local normal (`local`), film d'une autre TV (`other-on-tv`, le
- * lecteur montre son bandeau), film terminé (`ended`, « BE KIND REWIND » est au lecteur).
+ * lecteur montre son bandeau). La télécommande, quand remoteScreenFor le dit : la télé joue ce film, en recharge l'autre
+ * version (§ 6.5 : elle reste, sans être remontée, et dit « CHARGEMENT DE LA … »), ou vient de le finir (§ 8 ter : elle
+ * reste à l'écran et son afficheur parle). Toujours au même endroit : elle n'est jamais remontée entre le film et sa fin.
  */
 export function CastPanels({ filmId, title, onBack, posterUrl }: CastPanelsProps) {
   const cast = useStore((s) => s.cast);
@@ -150,21 +152,20 @@ export function CastPanels({ filmId, title, onBack, posterUrl }: CastPanelsProps
   // Les images de la télécommande se chargent dès le sélecteur ou la connexion : elle apparaît d'un coup.
   useRetroRemotePreload();
 
+  const screen = remoteScreenFor({ view, swapping: cast.swap !== null });
+  if (screen !== null) return <RetroRemote filmId={filmId} title={title} screen={screen} onBack={onBack} />;
   switch (view) {
-    case 'remote':
+    // Un premier lancement garde son panneau d'attente.
     case 'loading':
-      // La télé recharge l'autre version de ce film (§ 6.5) : la télécommande reste, sans être remontée, et dit
-      // « CHARGEMENT DE LA … ». Un premier lancement garde son panneau d'attente.
-      if (showsRemote(view, cast.swap !== null)) return <RetroRemote filmId={filmId} title={title} onBack={onBack} />;
-      return <WaitingPanel phase="loading" deviceName={cast.deviceName} />;
     case 'choosing':
     case 'connecting':
       return <WaitingPanel phase={view} deviceName={cast.deviceName} />;
     case 'lost':
       return <LostPanel onBack={onBack} />;
+    case 'remote':
+    case 'ended':
     case 'local':
     case 'other-on-tv':
-    case 'ended':
       return null;
   }
 }

@@ -494,14 +494,23 @@ const VF_EN = parseVersionChoice('vf', 'en');
 const VO_EN = parseVersionChoice('vo', 'en');
 const SIX = [VF, VOSTFR, VO, VF_ST, VF_EN, VO_EN];
 
-test('TÉLÉCOMMANDE LECTEUR: elle s\'affiche quand la télé joue ce film, et reste pendant un changement de version (§ 6.5)', () => {
-  assert.equal(RL.showsRemote('remote', false), true);
-  assert.equal(RL.showsRemote('loading', true), true, 'la télé recharge l\'autre version : la télécommande reste');
-  assert.equal(RL.showsRemote('loading', false), false, 'un premier lancement garde son panneau d\'attente');
-  for (const view of ['local', 'choosing', 'connecting', 'lost', 'ended', 'other-on-tv']) {
-    assert.equal(RL.showsRemote(view, false), false, view);
-    assert.equal(RL.showsRemote(view, true), false, `${view} (changement de version)`);
+// Tâche 13e : une seule décision de ce que montre la télécommande (remoteScreenFor remplace showsRemote et
+// castCoversPlayer) ; à la fin du film, elle reste à l'écran (§ 8 ter). La tâche 13f ajoutera l'attente, la liaison
+// perdue et les échecs.
+test('TÉLÉCOMMANDE LECTEUR: ce que montre la télécommande — le film, sa fin, ou rien (remoteScreenFor)', () => {
+  const screen = (view, swapping) => RL.remoteScreenFor({ view, swapping });
+  assert.equal(screen('remote', false), 'film');
+  assert.equal(screen('remote', true), 'film');
+  assert.equal(screen('loading', true), 'film', 'la télé recharge l\'autre version : la télécommande reste (§ 6.5)');
+  assert.equal(screen('loading', false), null, 'un premier lancement garde son panneau d\'attente');
+  assert.equal(screen('ended', false), 'ended', 'la fin du film : la télécommande reste, son afficheur parle');
+  assert.equal(screen('ended', true), 'ended');
+  for (const view of ['local', 'other-on-tv', 'choosing', 'connecting', 'lost']) {
+    assert.equal(screen(view, false), null, view);
+    assert.equal(screen(view, true), null, `${view} (changement de version)`);
   }
+  assert.equal('showsRemote' in RL, false, 'remplacée');
+  assert.equal('castCoversPlayer' in RL, false, 'remplacée');
 });
 
 test('TÉLÉCOMMANDE LECTEUR: « CHARGEMENT DE LA VF… » ou « … VO… » pendant le changement, l\'ancienne pendant le repli', () => {
@@ -608,13 +617,17 @@ test('TÉLÉCOMMANDE LECTEUR: un refus tardif des sous-titres par la télé se l
   assert.equal(lcdLines({ ...base, message: RL.REMOTE_SUBTITLES_REFUSED_LCD }).bottom[0], 'ST INDISPONIBLES SUR LA TV');
 });
 
-test('TÉLÉCOMMANDE LECTEUR: le panneau du Cast couvre le lecteur dans toute phase où CastPanels affiche quelque chose', () => {
-  for (const view of ['remote', 'loading', 'choosing', 'connecting', 'lost']) {
-    assert.equal(RL.castCoversPlayer(view), true, view);
-  }
-  for (const view of ['local', 'other-on-tv', 'ended']) {
-    assert.equal(RL.castCoversPlayer(view), false, view);
-  }
-  // Un changement de version (`loading` avec swap) garde la télécommande : le lecteur reste couvert.
-  assert.equal(RL.castCoversPlayer('loading'), RL.showsRemote('loading', true));
+// Tâche 13e : à la fin du film, pendant le rembobinage, toute autre touche que RETOUR fait tomber la question « SORTIR
+// SANS LE CRÉDIT ? » sans en poser une autre (TÉLÉPHONE n'y demande rien) : l'événement `drop`.
+test('AFFICHEUR 13e: `drop` fait tomber la question comme une autre touche, sans rien poser', () => {
+  assert.deepEqual(RL.lcdReduce(RL.IDLE_LCD, { type: 'drop', at: 10 }), { state: RL.IDLE_LCD, act: null }, 'sans question : rien');
+  const { state } = play([press('retour', 1000), { type: 'message', text: NOTICE, at: 1600 }]);
+  const r = RL.lcdReduce(state, { type: 'drop', at: 2000 });
+  assert.equal(r.act, null);
+  assert.deepEqual(shown(r.state, 2000), { ask: null, message: { text: NOTICE, seq: 2 } }, 'le message qui attendait se lit');
+  assert.equal(RL.lcdNextAt(r.state), 2000 + MSG);
+  // Le même effet qu'une touche ordinaire.
+  assert.deepEqual(r.state, RL.lcdReduce(state, press('stop', 2000)).state);
+  // La question tombée, RETOUR redemande.
+  assert.equal(RL.lcdReduce(r.state, press('retour', 2100)).act, 'ask');
 });

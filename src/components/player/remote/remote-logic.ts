@@ -147,13 +147,15 @@ export const IDLE_LCD: LcdState = { ask: null, message: null, seq: 0 };
 /**
  * `press` : le fond de course d'une touche ; `message` : un texte pour la ligne 3 (touche, avis du Cast, refus des
  * sous-titres) ; `hold` : le message affiché défile et doit rester `ms` ; `tick` : l'heure a passé (minuteur, retour de la
- * page au premier plan).
+ * page au premier plan) ; `drop` : la question tombe comme sous une autre touche, sans qu'aucune ne s'y lise (à la fin du
+ * film, toute touche autre que RETOUR pendant le rembobinage, TÉLÉPHONE compris, § 8 ter).
  */
 export type LcdEvent =
   | { type: 'press'; key: RemoteKey; at: number }
   | { type: 'message'; text: string; at: number }
   | { type: 'hold'; ms: number; at: number }
-  | { type: 'tick'; at: number };
+  | { type: 'tick'; at: number }
+  | { type: 'drop'; at: number };
 
 /**
  * L'état à l'heure `now`, sans autre événement : une question échue tombe, la demande avec elle ; le message qui attendait
@@ -170,6 +172,13 @@ function settleLcd(s: LcdState, now: number): LcdState {
   return ask === s.ask && message === s.message ? s : { ...s, ask, message };
 }
 
+/** La question tombe sur un appui : le message qui attendait sous elle se lit dès maintenant. Sans question, rien. */
+function dropAsk(s: LcdState, at: number): LcdState {
+  if (s.ask === null) return s;
+  const m = s.message;
+  return { ...s, ask: null, message: m !== null && m.until === null ? { ...m, until: at + REMOTE_MESSAGE_MS } : m };
+}
+
 /**
  * Le cycle de la question et du message (§ 7, décision de Rusmir du 15/12). Pour un appui, `act` dit au crochet quoi
  * faire, d'après `confirmReduce` sur la demande ENCORE armée à cette heure (une demande échue compte pour aucune, même si
@@ -182,12 +191,14 @@ function settleLcd(s: LcdState, now: number): LcdState {
  * - toute autre touche, STOP compris → `pass` : la question tombe, le message qui attendait se lit dès maintenant, et la
  *   touche agit normalement (elle peut écrire son propre message ensuite : le plus récent gagne).
  * Un `message` arrivé pendant la question attend sous elle (son temps ne court pas) ; sinon il se lit REMOTE_MESSAGE_MS.
- * `hold` prolonge le message affiché (jamais ne l'abrège), jamais celui qui attend. `act` est null hors d'un appui.
+ * `hold` prolonge le message affiché (jamais ne l'abrège), jamais celui qui attend. `drop` fait ce que fait `pass` à la
+ * question, sans appui. `act` est null hors d'un appui.
  */
 export function lcdReduce(s0: LcdState, e: LcdEvent): { state: LcdState; act: 'ask' | 'confirm' | 'pass' | null } {
   const s = settleLcd(s0, e.at);
   switch (e.type) {
     case 'tick': return { state: s, act: null };
+    case 'drop': return { state: dropAsk(s, e.at), act: null };
     case 'message': {
       const seq = s.seq + 1;
       return { state: { ...s, seq, message: { text: e.text, seq, until: s.ask !== null ? null : e.at + REMOTE_MESSAGE_MS } }, act: null };
@@ -205,9 +216,7 @@ export function lcdReduce(s0: LcdState, e: LcdEvent): { state: LcdState; act: 'a
         const seq = s.seq + 1;
         return { state: { ask: { key: c.state.key, at: e.at, seq }, message: asking ? s.message : null, seq }, act: 'ask' };
       }
-      if (!asking) return { state: s, act: 'pass' };
-      const m = s.message;
-      return { state: { ...s, ask: null, message: m !== null && m.until === null ? { ...m, until: e.at + REMOTE_MESSAGE_MS } : m }, act: 'pass' };
+      return { state: dropAsk(s, e.at), act: 'pass' };
     }
   }
 }
@@ -351,27 +360,44 @@ export function confirmLcd(key: ConfirmKey, here: HereVariant): ConfirmAsk {
   return { question: lcdText(words.question), press: lcdText(`Réappuyer sur ${words.key}`) };
 }
 
-
 /** La touche à rappuyer, au plus (cqh), avant la mise à l'échelle du dessin : plus petite que la question. */
 export const LCD_ASK_PRESS_MAX_CQH = 30;
+/** Un écran en grand tient en hauteur : la somme de ses tailles, au plus (cqh) — 80 × LCD_BIG_SCALE (§ 8.1). */
+export const LCD_BIG_SUM_CQH = 56;
 
 /** Un plafond d'écran en grand, à l'échelle du dessin d'« Afficheur 21 » (× LCD_BIG_SCALE), au centième. */
-function bigCap(cqh: number): number {
+export function lcdBigCap(cqh: number): number {
   return Math.round(cqh * LCD_BIG_SCALE * 100) / 100;
 }
 
 /**
- * Les tailles des deux lignes de la question, en cqh : pour chacune, la plus grande qui la fait tenir dans la largeur
- * utile de la vitre `glass` (pixels de l'image, `suivi.afficheur`), sans défiler ni déborder — « sur toute sa largeur » —,
- * plafonnée à la taille du compteur pour la question, à LCD_ASK_PRESS_MAX_CQH pour la touche à rappuyer, ces deux
- * plafonds × LCD_BIG_SCALE. La largeur se compte caractère par caractère (`lcdWidthEm`). La mise en page se fait dans la
- * plaque, avant la mise à l'échelle : la question tient de la même façon sur tous les écrans.
+ * Les tailles d'un écran en grand (§ 7, § 8 ter), en cqh, ligne par ligne : chacune à la plus grande qui la fait tenir
+ * dans la largeur utile de la vitre `glass` (pixels de l'image, `suivi.afficheur`), sans défiler ni déborder — « sur toute
+ * sa largeur » —, plafonnée à son `maxCqh` ; puis, si leur somme dépasse LCD_BIG_SUM_CQH, toutes réduites dans la même
+ * proportion : l'ensemble tient en hauteur. La largeur se compte caractère par caractère (`lcdWidthEm`). La mise en page
+ * se fait dans la plaque, avant la mise à l'échelle : l'écran tient de la même façon sur tous les écrans.
  */
-export function askSizes(ask: ConfirmAsk, glass: { l: number; h: number }): { question: number; press: number } {
+export function bigLcdSizes(lines: readonly { text: string; maxCqh: number }[], glass: { l: number; h: number }): number[] {
   const room = lcdUsableCqh(glass) * LCD_FILL;
   // Arrondi par défaut au centième : jamais un cheveu de trop.
-  const fit = (text: string, max: number) => Math.min(max, Math.floor((room / lcdWidthEm(text)) * 100) / 100);
-  return { question: fit(ask.question, bigCap(LCD_LAYOUT.timeCqh)), press: fit(ask.press, bigCap(LCD_ASK_PRESS_MAX_CQH)) };
+  const sizes = lines.map(({ text, maxCqh }) => Math.min(maxCqh, Math.floor((room / lcdWidthEm(text)) * 100) / 100));
+  const sum = sizes.reduce((a, b) => a + b, 0);
+  if (sum <= LCD_BIG_SUM_CQH) return sizes;
+  // Le millionième absorbe l'erreur du produit (16,8 × 56 / 58,8 vaut 16, pas 15,99).
+  return sizes.map((s) => Math.floor(((s * LCD_BIG_SUM_CQH) / sum) * 100 + 1e-6) / 100);
+}
+
+/**
+ * Les tailles des deux lignes de la question (§ 7), en cqh, par `bigLcdSizes` : la question plafonnée à la taille du
+ * compteur, la touche à rappuyer à LCD_ASK_PRESS_MAX_CQH, ces deux plafonds × LCD_BIG_SCALE (leur somme, 50,4, ne
+ * dépasse jamais LCD_BIG_SUM_CQH).
+ */
+export function askSizes(ask: ConfirmAsk, glass: { l: number; h: number }): { question: number; press: number } {
+  const [question, press] = bigLcdSizes([
+    { text: ask.question, maxCqh: lcdBigCap(LCD_LAYOUT.timeCqh) },
+    { text: ask.press, maxCqh: lcdBigCap(LCD_ASK_PRESS_MAX_CQH) },
+  ], glass);
+  return { question, press };
 }
 
 /** Ce que montre l'afficheur : la question de confirmation seule, ou ses trois lignes. */
@@ -618,20 +644,21 @@ function haltedAction(key: Exclude<RemoteKey, ConfirmKey>): RemoteAction | null 
 
 // ===== Branchée dans le lecteur : changement de version (§ 6.5), avis du Cast (§ 8), clavier du PC (§ 5) =====
 
-/**
- * La télécommande s'affiche quand la télé joue ce film (`remote`), et RESTE à l'écran pendant que la télé recharge l'autre
- * version du même film (`loading` avec `cast.swap`, § 6.5) : le panneau d'attente n'est que celui d'un premier lancement.
- */
-export function showsRemote(view: CastView, swapping: boolean): boolean {
-  return view === 'remote' || (view === 'loading' && swapping);
-}
+/** Ce que montre la télécommande : le film sur la télé, ou sa fin (§ 8 ter). La tâche 13f ajoutera l'attente, la liaison
+ * perdue et les échecs. */
+export type RemoteScreen = 'film' | 'ended';
 
 /**
- * Un panneau du Cast couvre le lecteur : tout ce que `CastPanels` affiche (télécommande, attente du sélecteur, de la
- * connexion ou du lancement, liaison perdue). Hors lecture locale, autre film sur la TV et film fini, qui ne montrent rien.
+ * La seule décision de ce que montre la télécommande. `film` : la télé joue ce film (`remote`), ou recharge l'autre
+ * version du même film (`loading` avec `cast.swap`, § 6.5) — le panneau d'attente n'est que celui d'un premier
+ * lancement. `ended` : la télé vient de le finir ; la télécommande RESTE à l'écran et son afficheur le dit (décision de
+ * Rusmir du 16/12, § 8 ter), jusqu'à RETOUR. null : rien de la télécommande (lecture ici, autre film sur la télé, attente,
+ * liaison perdue).
  */
-export function castCoversPlayer(view: CastView): boolean {
-  return view !== 'local' && view !== 'other-on-tv' && view !== 'ended';
+export function remoteScreenFor(i: { view: CastView; swapping: boolean }): RemoteScreen | null {
+  if (i.view === 'remote' || (i.view === 'loading' && i.swapping)) return 'film';
+  if (i.view === 'ended') return 'ended';
+  return null;
 }
 
 /** La piste audio d'un nom de version de `versionLcd` : « VF », « VF · ST FR » → VF ; « VO », « VOSTFR », « VO · ST EN » → VO. */

@@ -61,6 +61,11 @@ test('REMBOBINAGE: le lecteur décide sur la réponse fraîche et retire la prop
   // La TV joue ce film (la machine du Cast le dit, plus l'ancienne auto-détection du lecteur) : la télécommande l'emporte.
   assert.match(player, /if \(remoteActive && rewindPhase === 'prompt' && !pendingEject\) setRewindPhase\('none'\)/, 'la télécommande l\'emporte');
   assert.match(player, /tv: view === 'ended' \? 'ended' : remoteActive \? 'busy' : 'free'/, 'la décision attend tant que la TV a ce film, et connaît sa fin');
+  // Tâche 13e : la reprise d'un film revenu de la télé tient la proposition de l'ouverture pour faite.
+  const at = player.indexOf('const taken = takeCastResume(currentPlayingFilm);');
+  assert.ok(at > 0, 'la reprise est prise');
+  assert.match(player.slice(at, at + 400), /if \(!taken\) return;[\s\S]*rewindOfferedForRef\.current = currentPlayingFilm;/, 'un retour de la télé n\'est pas une ouverture');
+  assert.ok(player.indexOf('const rewindOfferedForRef = useRef') < at, 'la marque est déclarée avant l\'effet de la reprise');
 });
 
 // Relecture de la tâche 6 : fin vue par la TV, lecteur ouvert, location déjà à 100 % par les rapports de position. Deux
@@ -69,14 +74,18 @@ test('REMBOBINAGE: le lecteur décide sur la réponse fraîche et retire la prop
 test('REMBOBINAGE: une seule décision — fin vue par la TV, film fini à l\'ouverture, rembobinage déjà réclamé', async () => {
   const { rewindPromptFor } = await import('../../src/utils/cast-on-open.ts');
   const base = { tv: 'free', offered: false, fresh: true, watchProgress: 0, rewindClaimed: false };
-  // Fin vue par la TV, lecteur ouvert : ÉJECTER, même location à 100 %, même données fraîches, même proposition de
-  // l'ouverture déjà tranchée — jamais NON MERCI.
-  for (const patch of [{}, { watchProgress: 100 }, { offered: true }, { fresh: false }, { watchProgress: 100, offered: true }]) {
-    assert.equal(rewindPromptFor({ ...base, tv: 'ended', ...patch }), 'eject', JSON.stringify(patch));
+  // Tâche 13e (décision de Rusmir du 16/12, § 8 ter) : la fin vue par la TV ne passe plus par « BE KIND REWIND » — la
+  // télécommande reste à l'écran et son afficheur la dit. Le lecteur n'a rien à décider : `wait`, quoi qu'il arrive.
+  for (const patch of [{}, { watchProgress: 100 }, { offered: true }, { fresh: false }, { watchProgress: 100, offered: true }, { rewindClaimed: true, watchProgress: 100 }]) {
+    assert.equal(rewindPromptFor({ ...base, tv: 'ended', ...patch }), 'wait', JSON.stringify(patch));
   }
-  // Rembobinage déjà réclamé : la fin vue par la TV ferme le lecteur ; à l'ouverture, rien à proposer.
-  assert.equal(rewindPromptFor({ ...base, tv: 'ended', rewindClaimed: true, watchProgress: 100 }), 'close');
+  // Rembobinage déjà réclamé : à l'ouverture, rien à proposer.
   assert.equal(rewindPromptFor({ ...base, rewindClaimed: true, watchProgress: 100 }), 'skip');
+  // Le film revenu de la télé sur ce téléphone (TÉLÉPHONE, reprise consommée) : la proposition de l'ouverture est tenue
+  // pour faite (`offered`) — jamais « BE KIND REWIND » sur un retour de la télé, même vu à 100 %.
+  for (const patch of [{ watchProgress: 100 }, { watchProgress: 100, fresh: false }, { watchProgress: 80 }, {}]) {
+    assert.notEqual(rewindPromptFor({ ...base, offered: true, ...patch }), 'offer', JSON.stringify(patch));
+  }
   // Lecteur rouvert sur un film fini (TV au repos) : NON MERCI, une fois par ouverture ; pas avant la réponse fraîche.
   assert.equal(rewindPromptFor({ ...base, watchProgress: 100 }), 'offer');
   assert.equal(rewindPromptFor({ ...base, watchProgress: 100, offered: true }), 'skip');

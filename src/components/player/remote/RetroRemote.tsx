@@ -12,12 +12,15 @@ import {
   fitRemote, hereVariant, hitZone, keyLabel, lampsOn, lcdDeviceEm, lcdDrawn, lcdFitWords, lcdIconWidthEm, lcdMessage,
   lcdScroll, lcdScrollAt, lcdScrollStepCount, lcdSlice, lcdView, lcdWidthEm,
 } from './remote-logic';
-import type { HereVariant, LcdInk, LcdPictogram, LcdScrollMode, RemoteKey, RemoteRect } from './remote-logic';
+import type { HereVariant, LcdInk, LcdPictogram, LcdScrollMode, RemoteKey, RemoteRect, RemoteScreen } from './remote-logic';
+import { ANNOUNCE_CQH, announceCells, announceFor, announceNextAt, announceView, endView } from './remote-screens';
+import type { Announce, AnnounceFrame, BigLcdView } from './remote-screens';
 import { NIGHT_FADE_MS, nightAt, nightLayers, readNightChoice } from './night-mode';
 import { RemoteRelief } from './RemoteCanvas';
 import { nightStorage, useNightMode } from './useNightMode';
+import { useRemoteEnd } from './useRemoteEnd';
 import { useRemoteKeys } from './useRemoteKeys';
-import type { RemoteKeyHandlers } from './useRemoteKeys';
+import type { DiodeState, RemoteKeyHandlers } from './useRemoteKeys';
 import { askTiltPermission } from './useTiltLight';
 import styles from './RetroRemote.module.css';
 
@@ -34,6 +37,11 @@ import styles from './RetroRemote.module.css';
 // (§ 8.1) : seulement ce qu'elle dessine (lcdDrawn), le pictogramme de tête en SVG ; les lecteurs d'écran lisent le texte
 // d'origine, posé à côté hors de la vue. Jamais un caractère coupé : le nom de la télé est coupé aux mots entiers
 // (lcdFitWords), une ligne trop longue défile d'un caractère entier à la fois (LcdScroll).
+//
+// À la fin du film sur la télé (§ 8 ter, décision de Rusmir du 16/12), la télécommande reste à l'écran et son afficheur
+// parle en grand (endView, remote-screens.ts) : « FIN DU FILM », REW rembobine pour un crédit (useRemoteEnd), RETOUR sort.
+// Chaque écran en grand arrive en faisant défiler sa première ligne par cases (§ 8.2, useAnnounce) ; la question du § 7
+// ne défile pas.
 //
 // La nuit (§ 8 bis, night-mode.ts et useNightMode.ts) : après le coucher du soleil à Paris, ou à la main avec LIGHT, la
 // paire d'images fixes de nuit (relevée, et la touche enfoncée reprise dans l'image « enfoncée » de nuit) se pose en
@@ -142,6 +150,87 @@ function LcdText({ text, fitEm }: { text: string; fitEm?: number }) {
 
 /** La place du nom de la télé sur la ligne 1, en em : la même pour tous les écrans (la mise en page est dans la plaque). */
 const DEVICE_EM = lcdDeviceEm(suivi.afficheur);
+/** La fenêtre de l'annonce (§ 8.2) : ses cases, et sa largeur en em de son texte (ANNOUNCE_CQH). */
+const ANNOUNCE_CELLS = announceCells(suivi.afficheur);
+const ANNOUNCE_WINDOW_EM = ANNOUNCE_CELLS * LCD_CELL_EM;
+
+/**
+ * L'annonce de l'écran en grand affiché (§ 8.2) ; `first` : sa première ligne (null : autre chose à l'afficheur). Elle
+ * part à l'arrivée de l'écran et repart quand sa première ligne change (announceFor) ; un appui (`presses`) ou « moins de
+ * mouvement » donnent l'écran complet (announceView). La page ne se réveille qu'aux pas, par une minuterie
+ * (announceNextAt), et, revenue au premier plan, montre l'image du temps écoulé.
+ */
+function useAnnounce(first: string | null, presses: number, reducedMotion: boolean): AnnounceFrame {
+  const [run, setRun] = useState<{ announce: Announce | null; now: number }>({ announce: null, now: 0 });
+  // L'arrivée est datée avant la première peinture : le défilement part de la vitre vide, jamais de l'écran complet.
+  useLayoutEffect(() => {
+    const at = Date.now();
+    setRun((r) => {
+      const announce = announceFor(r.announce, first, at, presses);
+      return announce === r.announce ? r : { announce, now: at };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- les appuis se comptent à l'arrivée de l'écran, pas après
+  }, [first]);
+
+  const { announce } = run;
+  const done = announce === null || reducedMotion || presses !== announce.presses;
+  useEffect(() => {
+    if (announce === null || done) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      const t = Date.now();
+      const next = announceNextAt(announce.first, t - announce.at, ANNOUNCE_CELLS);
+      if (next !== null) timer = window.setTimeout(tick, Math.max(1, announce.at + next - t));
+    };
+    const tick = () => {
+      setRun((r) => (r.announce === announce ? { announce, now: Date.now() } : r));
+      schedule();
+    };
+    schedule();
+    // Une minuterie retardée en arrière-plan : au retour de la page, l'image du temps écoulé (finie si elle devait l'être).
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      window.clearTimeout(timer);
+      tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [announce, done]);
+
+  return announceView(announce, { now: run.now, presses, cells: ANNOUNCE_CELLS, reducedMotion });
+}
+
+/**
+ * Un écran en grand (§ 8 ter) : ses lignes centrées, chacune à sa taille (endView) ; la ligne qui nomme la touche à
+ * presser clignote lentement, et deux fois avec la diode sur une touche sans effet (`flash`). À son arrivée, sa première
+ * ligne défile d'abord par cases (`frame`), seule, à ANNOUNCE_CQH, dans une fenêtre centrée de ANNOUNCE_CELLS cases : la
+ * logique n'y met que des caractères entiers, déjà écrits par la police (lcdGlyphs). Les lecteurs d'écran ont l'écran
+ * complet dès l'arrivée, accents compris, jamais les pas du défilement.
+ */
+function BigLcd({ view, frame, flash }: { view: BigLcdView; frame: AnnounceFrame; flash: DiodeState }) {
+  return (
+    <div className={styles.lcdAsk}>
+      {view.lines.map((line) => (
+        <span key={`dit-${line.text}`} className={styles.lcdSpoken}>{line.text}</span>
+      ))}
+      {frame.phase === 'scroll' && (
+        <span aria-hidden="true" className={styles.lcdAnnounce} style={{ fontSize: `${ANNOUNCE_CQH}cqh`, width: `${ANNOUNCE_WINDOW_EM}em`, paddingRight: `${frame.padEm}em` }}>
+          {frame.shown}
+        </span>
+      )}
+      {frame.phase === 'full' && view.lines.map((line) => (
+        <span key={line.text} aria-hidden="true" className={`${styles.lcdAskLine}${line.blink ? ` ${styles.lcdBlink}` : ''}`} style={{ fontSize: `${line.cqh}cqh` }}>
+          <span key={flash.seq} className={line.blink && flash.mode === 'blink' ? styles.lcdFlash : undefined}>
+            <Ink ink={lcdDrawn(line.text)} />
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
 
 /**
  * Une ligne de l'afficheur qui défile quand son texte est plus large qu'elle (§ 8.1) : le titre en va-et-vient (`loop`,
@@ -214,38 +303,51 @@ export interface RetroRemoteProps {
   filmId: number;
   /** Le titre, sur la ligne 1 de l'afficheur (il défile s'il est trop long). */
   title: string;
-  /** RETOUR, confirmé : quitter le lecteur, la télé continue. */
+  /** Ce que montre la télécommande (remoteScreenFor) : le film sur la télé, ou sa fin (§ 8 ter). */
+  screen: RemoteScreen;
+  /** RETOUR, confirmé : quitter le lecteur, la télé continue. À la fin du film, RETOUR sort, et le Cast oublie le film. */
   onBack: () => void;
 }
 
-/** La télé joue : la télécommande photographiée dit son état réel et obéit une commande à la fois. */
-export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
+/** La télé joue ou vient de finir : la télécommande photographiée dit son état réel et obéit une commande à la fois. */
+export function RetroRemote({ filmId, title, screen, onBack }: RetroRemoteProps) {
   const cast = useStore((s) => s.cast);
   const from = useStore((s) => s.playerFrom);
   const rentals = useStore((s) => s.rentals);
   const previewRental = useStore((s) => s.previewRental);
   // L'appareil, lu comme « Sur ce téléphone » : la touche TÉLÉPHONE porte son nom (TÉLÉPHONE, ORDINATEUR, TABLETTE).
   const [here] = useState<HereVariant>(() => hereVariant(readHereLabel()));
-  // La location de ce film (ses adresses disent les versions offertes), relue quand les locations changent.
-  const urls = useMemo(
-    () => useStore.getState().getRental(filmId)?.streamingUrls,
+  // La location de ce film (ses adresses disent les versions offertes, et s'il est déjà rembobiné), relue quand les
+  // locations changent.
+  const rental = useMemo(
+    () => useStore.getState().getRental(filmId),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lues par getRental sur l'état complet
     [filmId, rentals, previewRental],
   );
-  const { offer, version } = usePlayerVersion(filmId, urls);
+  const rewindClaimed = !!rental?.rewindClaimed;
+  const { offer, version } = usePlayerVersion(filmId, rental?.streamingUrls);
   const night = useNightMode();
   const layers = nightLayers(night.phase);
-  const keys = useRemoteKeys({ filmId, onBack, here, version, offer, onLight: night.toggle });
+  // La fin du film (§ 8 ter) : REW rembobine pour un crédit, RETOUR sort ; ses touches passent par elle.
+  const end = useRemoteEnd({ filmId, active: screen === 'ended', rewindClaimed, onBack });
+  const keys = useRemoteKeys({ filmId, onBack, here, version, offer, onLight: night.toggle, end: screen === 'ended' ? end : null });
 
   const root = useRef<HTMLDivElement>(null);
   const box = useBoxSize(root);
   const fit = box === null ? null : fitRemote({ w: W, h: H, zoneTop: suivi.zoneUtile.haut, zoneBottom: suivi.zoneUtile.bas }, box);
 
   const lamps = lampsOn({ version, muted: cast.muted });
-  // La ligne 3 : le message d'une touche ou d'un avis, sinon « CHARGEMENT DE LA … » pendant un changement de version (§ 6.5).
-  const shown = lcdMessage({ message: keys.message, swap: cast.swap });
+  // La ligne 3 du film : le message d'une touche ou d'un avis, sinon « CHARGEMENT DE LA … » pendant un changement de
+  // version (§ 6.5).
+  const shown = screen === 'film' ? lcdMessage({ message: keys.message, swap: cast.swap }) : null;
   // L'afficheur : la question de TÉLÉPHONE ou RETOUR seule, en grand, tant qu'elle est armée (§ 7) ; sinon ses trois lignes.
-  const view = lcdView({
+  // À la fin du film, ce qu'en dit endView (§ 8 ter) : un écran en grand, le rembobinage, ou sa question.
+  const view = screen === 'ended' ? endView(
+    end.state,
+    { rewindClaimed, duration: cast.duration, now: end.now, deviceName: cast.deviceName, title },
+    keys.ask,
+    suivi.afficheur,
+  ) : lcdView({
     deviceName: cast.deviceName,
     title,
     position: keys.counter ?? cast.position,
@@ -258,6 +360,8 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
     muted: cast.muted,
     message: shown?.text ?? null,
   }, keys.ask, suivi.afficheur);
+  // Un écran en grand arrive en faisant défiler sa première ligne (§ 8.2) ; la question du § 7, jamais.
+  const frame = useAnnounce(view.kind === 'big' ? view.first : null, keys.presses, night.reducedMotion);
   const variant = suivi.images.telephone[here].fixe;
   const nightVariant = suivi.images.telephone[here].nuit;
   const rootStyle = {
@@ -339,6 +443,8 @@ export function RetroRemote({ filmId, title, onBack }: RetroRemoteProps) {
                   <span className={styles.lcdAskLine} style={{ fontSize: `${view.questionCqh}cqh` }}><LcdText text={view.question} /></span>
                   <span className={`${styles.lcdAskLine} ${styles.lcdBlink}`} style={{ fontSize: `${view.pressCqh}cqh` }}><LcdText text={view.press} /></span>
                 </div>
+              ) : view.kind === 'big' ? (
+                <BigLcd view={view} frame={frame} flash={keys.diode} />
               ) : (
                 <>
                   {/* Entre le nom de la télé et le titre, au moins deux cases : ils ne se lisent jamais d'une traite. */}

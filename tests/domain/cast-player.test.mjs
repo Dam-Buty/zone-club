@@ -111,16 +111,17 @@ test('CAST LECTEUR: « Regarder sur TV » met d\'abord la vidéo d\'ici en pause
   assert.match(body, /^const handleWatchOnTV = useCallback\(\(\) => \{\s*(?:\/\/[^\n]*\n\s*)*videoRef\.current\?\.pause\(\);/, 'pause() avant toute autre chose');
 });
 
-test('CAST LECTEUR: une seule décision pour « BE KIND REWIND », ÉJECTER à la fin vue par la TV', () => {
+test('CAST LECTEUR: une seule décision pour « BE KIND REWIND », jamais à la fin vue par la TV', () => {
   const src = read(PLAYER);
   // Deux effets écrivaient pendingEject (la fin : vrai ; « l'ouverture » : faux, qui gagnait) : un seul décide.
   assert.equal(src.split('rewindPromptFor(').length - 1, 1, 'une seule décision');
   assert.match(src, /tv: view === 'ended' \? 'ended'/, 'la décision connaît la fin vue par la TV');
-  assert.ok(src.includes("setPendingEject(decision === 'eject')"), 'ÉJECTER ou NON MERCI selon la décision');
-  // Hors de la décision, seul STOP (lecture locale à 80 %) ouvre une proposition NON MERCI.
+  // Tâche 13e : la fin vue par la TV reste sur la télécommande (§ 8 ter) — plus d'ÉJECTER décidé, plus de fermeture.
+  assert.ok(!src.includes("decision === 'eject'") && !src.includes("decision === 'close'"), 'les branches eject et close sont parties');
+  // NON MERCI : la proposition de l'ouverture (la décision) et celle de STOP (lecture locale à 80 %), seulement.
   const nonMerci = /setPendingEject\(false\);\s*setRewindPhase\('prompt'\)/g;
-  assert.equal((src.match(nonMerci) ?? []).length, 1, 'une seule proposition NON MERCI hors décision');
-  assert.match(callback(src, 'handleStop'), nonMerci, 'et c\'est celle de STOP');
+  assert.equal((src.match(nonMerci) ?? []).length, 2, 'deux propositions NON MERCI');
+  assert.match(callback(src, 'handleStop'), nonMerci, 'dont celle de STOP');
   assert.ok(!/useEffect\(\(\) => \{\s*if \(view !== 'ended'/.test(src), 'plus d\'effet de fin séparé');
 });
 
@@ -142,7 +143,9 @@ test('CAST LECTEUR: la reprise, la fin, le clavier', () => {
   const src = read(PLAYER);
   assert.ok(/takeCastResume\(currentPlayingFilm\)/.test(src), 'la reprise locale est prise une fois');
   assert.ok(/position \?\? rental\?\.watchPosition/.test(src), 'position inconnue → celle de la location');
-  assert.ok(callback(src, 'ejectAfterPrompt').includes('castDismiss()'), 'proposition fermée → castDismiss');
+  // Tâche 13e : sortir de la fin vue par la TV, c'est RETOUR sur la télécommande (useRemoteEnd : le lecteur se ferme,
+  // puis castDismiss) ; le lecteur n'éjecte plus rien de la TV.
+  assert.ok(!src.includes('ejectAfterPrompt'), 'plus d\'éjection de la fin vue par la TV dans le lecteur');
   // Pendant un Cast, Échap et E ferment le lecteur, la TV continue.
   const keys = src.slice(src.indexOf('if (remoteActive) {', src.indexOf('handleKeyDown')), src.indexOf('if (rewindingToStart)', src.indexOf('handleKeyDown')));
   assert.ok(keys.includes("e.key === 'Escape'") && keys.includes("e.key === 'e'") && keys.includes('closePlayer()'), 'Échap / E → closePlayer');

@@ -14,6 +14,7 @@ import {
   lcdReduce, lcdShown, pressReduce, remoteNoticeLcd, remoteShortcut, rewindShown, volumeStep,
 } from './remote-logic';
 import type { ConfirmAsk, HereVariant, LcdEvent, LcdState, PressState, RemoteAction, RemoteKey } from './remote-logic';
+import type { RemoteEnd } from './useRemoteEnd';
 
 // Les gestes de la télécommande rétro (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md, § 5 à 7) : la
 // course de chaque touche, le clac, la diode, les confirmations, la répétition du volume, les messages de l'afficheur,
@@ -27,6 +28,9 @@ import type { ConfirmAsk, HereVariant, LcdEvent, LcdState, PressState, RemoteAct
 // passe par l'état React. La question de confirmation et le message de la ligne 3 n'ont qu'UNE source de vérité, l'état
 // de lcdReduce : le crochet le fait avancer à chaque événement, à sa prochaine échéance (lcdNextAt) et au retour de la page
 // au premier plan (un minuteur retardé en arrière-plan), et montre ce qu'en dérive lcdShown.
+//
+// À la fin du film (§ 8 ter), les touches suivent useRemoteEnd (endReduce) au lieu de keyAction : aucune commande ne part
+// vers une télé qui a fini, RETOUR sort au premier appui, sauf pendant le rembobinage (la question de lcdReduce).
 
 export type DiodeState = { mode: 'off' | 'on' | 'blink'; seq: number };
 /** Un message de l'afficheur : il remplace la ligne 3. */
@@ -58,6 +62,8 @@ export interface RemoteKeys {
   volume: number;
   /** Le message affiché défile : il reste `ms` (au moins REMOTE_MESSAGE_MS). Sans effet sous une question. */
   holdMessage: (ms: number) => void;
+  /** Les fonds de course depuis le montage : un appui arrête l'annonce d'un écran en grand (§ 8.2). */
+  presses: number;
   handlers: (key: RemoteKey) => RemoteKeyHandlers;
 }
 
@@ -72,6 +78,8 @@ export function useRemoteKeys(i: {
   offer: VersionOffer;
   /** LIGHT, au fond de course : la télécommande passe du jour à la nuit ou l'inverse (useNightMode). */
   onLight: () => void;
+  /** La fin du film (useRemoteEnd), quand la télécommande la montre ; null pendant le film. */
+  end: RemoteEnd | null;
 }): RemoteKeys {
   const cast = useStore((s) => s.cast);
   const subtitleSize = useStore((s) => s.castSubtitleSize);
@@ -93,6 +101,7 @@ export function useRemoteKeys(i: {
   const [draft, setDraft] = useState<{ level: number; base: number } | null>(null);
   const [rewind, setRewind] = useState<{ from: number; at: number } | null>(null);
   const [now, setNow] = useState(0);
+  const [presses, setPresses] = useState(0);
 
   // Le dernier rendu, pour les minuteurs et les rappels : jamais une valeur d'un rendu passé.
   const latest = {
@@ -262,9 +271,22 @@ export function useRemoteKeys(i: {
     /** Le fond de course : le clac, la diode, puis la confirmation ou l'action. */
     const fire = (key: RemoteKey) => {
       const l = live.current;
+      const at = Date.now();
+      setPresses((n) => n + 1);
       if (key !== 'light') lightDiode();
+      if (l.end !== null) {
+        // La fin du film (§ 8 ter) : endReduce décide (useRemoteEnd). Pendant le rembobinage, RETOUR passe par la question
+        // « SORTIR SANS LE CRÉDIT ? » (lcdReduce, même cycle qu'au § 7) et toute autre touche la fait tomber ; une touche
+        // sans effet clignote avec la ligne de la touche à presser ; LIGHT agit comme toujours.
+        const act = l.end.press(key, at);
+        const asked = lcdStep(act === 'ask-leave' ? { type: 'press', key: 'retour', at } : { type: 'drop', at });
+        if (act === 'leave' || asked === 'confirm') return l.end.leave();
+        if (act === 'flash') return blinkDiode();
+        if (key === 'light') l.onLight();
+        return;
+      }
       // lcdReduce pose la question, la confirme, ou la fait tomber (autre touche, STOP compris) avant que la touche agisse.
-      const act = lcdStep({ type: 'press', key, at: Date.now() });
+      const act = lcdStep({ type: 'press', key, at });
       if (key === 'telephone' || key === 'retour') {
         // Jamais `pass` pour elles : sans confirmation, rien ne part (le second appui dans les 3 s confirme).
         if (act === 'confirm') {
@@ -439,6 +461,7 @@ export function useRemoteKeys(i: {
     counter: rewind === null ? null : rewindShown(rewind, now, Number.POSITIVE_INFINITY).position,
     volume: volumeShown(draft, cast.volume),
     holdMessage: engine.holdMessage,
+    presses,
     handlers: engine.handlers,
   };
 }

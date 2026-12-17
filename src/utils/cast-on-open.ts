@@ -97,15 +97,14 @@ export function playerWithoutRental(i: { open: boolean; hasRental: boolean; fres
 }
 
 /**
- * La proposition « BE KIND REWIND » que le lecteur montre maintenant, décidée à un seul endroit. Deux décisions
- * séparées se contredisaient : à la fin vue par la TV, la location déjà à 100 % faisait aussi proposer « l'ouverture »,
- * dont NON MERCI remplaçait ÉJECTER, et la question revenait une seconde fois.
+ * La proposition « BE KIND REWIND » que le lecteur montre maintenant, décidée à un seul endroit.
  * `tv` : la TV vient de finir ce film (`ended`), l'a ou le prend (`busy`), ou n'y est pour rien (`free`).
- * `offered` : la proposition de l'ouverture a déjà été tranchée pour ce film.
- * - `eject` : fin vue par la TV, à rembobiner — ÉJECTER ;
- * - `close` : fin vue par la TV, rembobinage déjà réclamé — le lecteur se ferme ;
+ * `offered` : la proposition de l'ouverture a déjà été tranchée pour ce film — ou tenue pour faite : un film rendu par la
+ * TV à cet appareil (TÉLÉPHONE) n'est pas une ouverture, il reprend.
  * - `offer` : film fini ailleurs, à l'ouverture — NON MERCI laisse le revoir ;
- * - `wait` : rien encore (données pas relues, ou la TV a le film) ; `skip` : rien pour cette ouverture.
+ * - `wait` : rien (données pas relues, la TV a le film, ou vient de le finir : la télécommande reste à l'écran et son
+ *   afficheur le dit, REW rembobine — spec 2026-12-15-telecommande-retro-design.md, § 8 ter) ; `skip` : rien pour cette
+ *   ouverture.
  */
 export function rewindPromptFor(i: {
   tv: 'ended' | 'busy' | 'free';
@@ -113,8 +112,8 @@ export function rewindPromptFor(i: {
   fresh: boolean;
   watchProgress: number;
   rewindClaimed: boolean;
-}): 'eject' | 'close' | 'offer' | 'wait' | 'skip' {
-  if (i.tv === 'ended') return i.rewindClaimed ? 'close' : 'eject';
+}): 'offer' | 'wait' | 'skip' {
+  if (i.tv === 'ended') return 'wait';
   if (i.offered) return 'skip';
   return rewindOfferOnOpen({ fresh: i.fresh, watchProgress: i.watchProgress, rewindClaimed: i.rewindClaimed, castingThisFilm: i.tv === 'busy' });
 }
