@@ -154,14 +154,18 @@ test('LECTEUR: la question des sous-titres retient la vidéo d\'ici tant qu\'ell
 // ici est arrêtée aussitôt, sous la même règle que sous le panneau d'échec.
 test('LECTEUR: une lecture qui part sous la question des sous-titres, sous le panneau d\'échec ou TV aux commandes est arrêtée', async () => {
   const { playHeldHere } = await import('../../src/utils/cast-on-open.ts');
-  const free = { tvOwnsFilm: false, failure: false, question: false };
+  const free = { remote: false, failure: false, question: false };
   assert.equal(playHeldHere(free), false, 'rien ne la retient : elle joue');
-  for (const held of ['tvOwnsFilm', 'failure', 'question']) {
+  for (const held of ['remote', 'failure', 'question']) {
     assert.equal(playHeldHere({ ...free, [held]: true }), true, held);
   }
   const player = readText(path.join(process.cwd(), 'src/components/player/VHSPlayer.tsx'));
   const onPlay = player.slice(player.indexOf('onPlay={() => {'), player.indexOf('onPause={() => {'));
-  assert.match(onPlay, /if \(playHeldHere\(\{ tvOwnsFilm, failure: failureHoldsPlayback\(failure\), question: asking \}\)\) \{\s*videoRef\.current\?\.pause\(\);\s*return;/, 'onPlay arrête la lecture sous la question');
+  // Tour de correction 1 de la tâche 13f : la télécommande qui couvre le lecteur (écran d'échec compris) est lue dans le
+  // magasin au moment de l'événement, pas dans le rendu : une touche média ne lance rien sous l'échec, et TÉLÉPHONE
+  // (castDismiss, synchrone, avant la lecture) n'est pas retenu.
+  assert.match(onPlay, /if \(playHeldHere\(\{ remote: remoteScreenOf\(useStore\.getState\(\)\) !== null, failure: failureHoldsPlayback\(failure\), question: asking \}\)\) \{\s*videoRef\.current\?\.pause\(\);\s*return;/, 'onPlay arrête la lecture sous la question');
+  assert.ok(!/playHeldHere\(\{ tvOwnsFilm/.test(player), 'plus la valeur du rendu');
 });
 
 // Relecture d'ensemble de la partie A (I3) : l'éjection ignorait le clic fantôme du toucher qui ouvre le lecteur (menu
@@ -187,4 +191,31 @@ test('LECTEUR: l\'éjection, les deux réponses de la question et son « Retour 
   assert.match(quit, /if \(!ghostClick\(mountedAtRef\.current, performance\.now\(\)\)\) closePlayer\(\);/, '« Retour » : la garde, puis la fermeture');
   assert.ok(player.includes('onQuit={quitQuestion}') && player.includes('onAnswer={answerQuestion}'), 'le panneau reçoit les deux gestionnaires gardés');
   assert.ok(!/performance\.now\(\) - mountedAtRef\.current < 500/.test(player), 'plus de délai écrit à la main');
+});
+
+// Tour de correction 1 de la tâche 13f (décision du contrôleur, spec 2026-12-15, § 8 ter) : TÉLÉPHONE sur un écran d'échec
+// du Cast rend le film à cet appareil — ce n'est pas une ouverture : jamais « BE KIND REWIND », même vu jusqu'au bout.
+test('REMBOBINAGE: TÉLÉPHONE sur un écran d\'échec tient la proposition de l\'ouverture pour faite', async () => {
+  const { rewindPromptFor } = await import('../../src/utils/cast-on-open.ts');
+  const RLx = await import('../../src/components/player/remote/remote-logic.ts');
+  const film = { fresh: true, watchProgress: 100, rewindClaimed: false };
+  const failure = { code: 'connect_failed', filmId: 42, deviceName: 'Salon' };
+  // L'écran d'échec couvre le lecteur : la décision attend.
+  const covered = RLx.remoteScreenFor({ view: 'local', swapping: false, notice: failure, filmId: 42 }) !== null;
+  assert.equal(covered, true);
+  assert.equal(rewindPromptFor({ tv: covered ? 'busy' : 'free', offered: false, ...film }), 'wait');
+  // TÉLÉPHONE : l'avis est effacé, la télécommande part ; marqué comme un retour de la télé, rien n'est proposé.
+  const after = RLx.remoteScreenFor({ view: 'local', swapping: false, notice: null, filmId: 42 }) !== null;
+  assert.equal(after, false);
+  assert.equal(rewindPromptFor({ tv: 'free', offered: true, ...film }), 'skip');
+  // Sans la marque, « BE KIND REWIND » couvrirait la lecture qui vient de repartir ici : le défaut corrigé.
+  assert.equal(rewindPromptFor({ tv: 'free', offered: false, ...film }), 'offer');
+  // Le branchement : la télécommande appelle le lecteur en disant qu'il vient de la télé, et le lecteur pose la marque
+  // avant de lancer la lecture ; « Continuer sur ce téléphone » de l'invite d'ouverture, non.
+  const player = readText(path.join(process.cwd(), 'src/components/player/VHSPlayer.tsx'));
+  assert.ok(player.includes('onWatchHere={() => handleWatchHere(true)}'), 'TÉLÉPHONE sur un échec : un retour de la télé');
+  const watch = player.slice(player.indexOf('const handleWatchHere = useCallback('), player.indexOf('}, [currentPlayingFilm]);', player.indexOf('const handleWatchHere = useCallback(')));
+  assert.match(watch, /useCallback\(\(fromTv = false\) => \{\s*if \(fromTv\) rewindOfferedForRef\.current = currentPlayingFilm;/, 'la marque avant la lecture');
+  assert.ok(watch.indexOf('rewindOfferedForRef.current') < watch.indexOf('.play()'));
+  assert.ok(player.includes('onClick={() => handleWatchHere()}'), 'l\'invite d\'ouverture n\'est pas un retour (et l\'événement du clic n\'est pas pris pour un « vrai »)');
 });

@@ -376,7 +376,7 @@ test('TÉLÉCOMMANDE PHOTO: le crochet applique la logique pure et ne perd aucun
   assert.ok(/onPointerUp: \(\) => end\(key, 'up'\)/.test(hook), 'pointerup = up');
   assert.ok(/onPointerLeave: \(\) => end\(key, 'leave'\)/.test(hook), 'pointerleave = leave');
   assert.ok(/onPointerCancel: \(\) => end\(key, 'cancel'\)/.test(hook), 'pointercancel = cancel');
-  assert.ok(/if \(step\.release\) lift\(key\)/.test(hook), 'au fond d\'une course levée, la touche remonte');
+  assert.ok(/if \(step\.release\) lift\(key, 'up'\)/.test(hook), 'au fond d\'une course levée, la touche remonte');
   assert.ok(/if \(!step\.release\) return;/.test(hook), 'un doigt levé pendant la descente ne coupe pas le fond de course');
   // Sélecteurs individuels, jamais le magasin entier.
   for (const rel of [COMPONENT, HOOK]) {
@@ -715,14 +715,23 @@ test('TÉLÉCOMMANDE 13f: PLAY sur un échec ouvre le sélecteur de Google Cast 
   const send = hook.slice(hook.indexOf('const sendToTv = '), hook.indexOf('\n    };\n', hook.indexOf('const sendToTv = ')));
   assert.ok(send.includes('screenSendsNow(navigator.userActivation)') && send.includes('live.current.onSendToTv()') && send.includes('g.sendOnLift = key'), 'tout de suite, ou au lever');
   const lift = hook.slice(hook.indexOf('const lift = '), hook.indexOf('\n    };\n', hook.indexOf('const lift = ')));
-  assert.match(lift, /if \(g\.sendOnLift === key\) \{\s*g\.sendOnLift = null;\s*live\.current\.onSendToTv\(\);/, 'au lever du doigt, une fois');
+  // Tour de correction 1 : au lever (`up`) seulement — un doigt qui glisse dehors ou un geste repris par le navigateur
+  // n'apportent pas l'activation ; la demande est alors oubliée (screenSendsOnRelease, logique pure).
+  assert.match(lift, /if \(g\.sendOnLift === key\) \{\s*g\.sendOnLift = null;\s*if \(screenSendsOnRelease\(how\)\) live\.current\.onSendToTv\(\);/, 'au lever du doigt, une fois');
+  assert.ok(/const lift = \(key: RemoteKey, how: 'up' \| 'leave' \| 'cancel'\) =>/.test(hook), 'lift sait comment la touche remonte');
+  assert.ok(/stop\('bottom'\);\s*lift\(key, type\);/.test(hook), 'up, leave ou cancel, tel quel');
 });
 
 test('TÉLÉCOMMANDE 13f: l\'afficheur des écrans du Cast vient de screenView, la même télécommande pour tous ses écrans', () => {
   const src = read(COMPONENT);
-  assert.ok(src.includes('screenView(screen, {') && src.includes('castScreen(screen)'), 'l\'attente, la liaison perdue et l\'échec décidés par screenView');
-  assert.ok(src.includes('calling: keys.calling'), '« APPEL DE … » le temps de l\'appel');
-  assert.ok(src.includes('notice: cast.notice') && src.includes('phase: cast.phase'), 'l\'avis et la phase de la tranche');
+  // Tour de correction 1 : l'écran dit par l'afficheur vient de castScreenFor (l'échec avec son avis, une seule table).
+  assert.ok(src.includes('castScreenFor({ view: castView(cast, filmId), swapping: cast.swap !== null, notice: cast.notice, filmId })'), 'l\'écran du Cast, avis compris');
+  assert.ok(src.includes('screenView(lcdScreen, {'), 'l\'attente, la liaison perdue et l\'échec décidés par screenView');
+  assert.ok(src.includes('calling: keys.calling') && src.includes('phase: cast.phase'), '« APPEL DE … » le temps de l\'appel, la phase de la tranche');
+  // L'annonce est identifiée par l'écran ET sa première ligne : la liaison perdue qui devient l'échec link_lost repart.
+  assert.ok(src.includes("useAnnounce(view.kind === 'big' ? { screen, first: view.first } : null, keys.presses, night.reducedMotion)"), 'l\'écran et sa première ligne');
+  const hook = src.slice(src.indexOf('function useAnnounce('), src.indexOf('\n}\n', src.indexOf('function useAnnounce(')));
+  assert.ok(/\}, \[screen, first\]\);/.test(hook), 'l\'arrivée est datée à chaque écran ou première ligne neuve');
   // Les écrans en grand passent par BigLcd et leur annonce (§ 8.2) ; la question du § 7, jamais sur ces écrans.
   assert.ok(src.includes("view.kind === 'big'") && src.includes('<BigLcd'), 'l\'écran en grand');
   // Le crochet des touches sait ce que montre la télécommande, et reçoit les gestes du lecteur.

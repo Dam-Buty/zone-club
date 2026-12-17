@@ -3,7 +3,7 @@ import { useStore } from '../../store';
 import { VHSEffects } from './VHSEffects';
 import { VHSControls } from './VHSControls';
 import { CastPanels } from './CastPanels';
-import { remoteScreenFor } from './remote/remote-logic';
+import { remoteScreenOf } from './remote/remote-logic';
 import { readHereLabel } from './here-label';
 import { CastNoticeLine, OtherFilmBanner } from './CastNotices';
 import { PlaybackFailurePanel } from './PlaybackFailurePanel';
@@ -63,7 +63,7 @@ export function VHSPlayer() {
   const castPendingHere = useStore(state => castPending(state.cast, state.currentPlayingFilm, state.lastCastFilmId));
   // La TV a, prend ou finit ce film : la vidéo d'ici se tait (playsHere). La télécommande couvre le lecteur, échec compris (§ 8 ter).
   const tvOwnsFilm = !playsHere(view);
-  const remoteScreen = useStore(state => remoteScreenFor({ view: castView(state.cast, state.currentPlayingFilm), swapping: state.cast.swap !== null, notice: state.cast.notice, filmId: state.currentPlayingFilm }));
+  const remoteScreen = useStore(remoteScreenOf);
   const remoteActive = remoteScreen !== null;
   // Le message du Cast pour ce film (ou sans film). « Cast indisponible » est un panneau, pas une ligne.
   const noticeHere = castNotice && (castNotice.filmId === null || castNotice.filmId === currentPlayingFilm) ? castNotice : null;
@@ -716,11 +716,12 @@ export function VHSPlayer() {
     sendToTv();
   }, [handleAirPlayPicker, view, sendToTv]);
 
-  // « Continuer sur ce téléphone » : le visiteur a choisi ici, la lecture part maintenant (jamais avant sa réponse).
-  const handleWatchHere = useCallback(() => {
+  // « Continuer sur ce téléphone » : la lecture part maintenant. Venu de la télé (TÉLÉPHONE sur un échec) : pas une ouverture, jamais « BE KIND REWIND ».
+  const handleWatchHere = useCallback((fromTv = false) => {
+    if (fromTv) rewindOfferedForRef.current = currentPlayingFilm;
     setShowMobileRemotePrompt(false);
     void videoRef.current?.play().catch(() => {});
-  }, []);
+  }, [currentPlayingFilm]);
 
   // ===== Le Cast vu du lecteur : chaque effet lit la machine, aucun n'écrit son état =====
 
@@ -1162,9 +1163,9 @@ export function VHSPlayer() {
         autoPlay={playWanted}
         playsInline
         onPlay={() => {
-          // La TV a ce film, le prend ou vient de le finir, le panneau d'échec ou la question des sous-titres est affiché :
-          // la vidéo locale ne joue pas, même lancée par une reprise du Cast ou une touche média.
-          if (playHeldHere({ tvOwnsFilm, failure: failureHoldsPlayback(failure), question: asking })) {
+          // La télécommande couvre le lecteur (lue au moment même : l'échec du Cast compris), « Cette version ne se lance pas »
+          // ou la question des sous-titres est affiché : la vidéo d'ici ne joue pas, même lancée par une reprise ou une touche média.
+          if (playHeldHere({ remote: remoteScreenOf(useStore.getState()) !== null, failure: failureHoldsPlayback(failure), question: asking })) {
             videoRef.current?.pause();
             return;
           }
@@ -1249,9 +1250,8 @@ export function VHSPlayer() {
       {/* La télécommande du Cast de ce film : le film, sa fin, l'attente, la liaison perdue, un échec (remoteScreenFor).
           Rien en lecture locale, ni pour un autre film sur la TV : le bandeau est au lecteur. */}
       <CastPanels
-        filmId={rental.filmId}
-        title={currentFilm?.title ?? ''}
-        onBack={closePlayer} onSendToTv={sendToTv} onWatchHere={handleWatchHere}
+        filmId={rental.filmId} title={currentFilm?.title ?? ''}
+        onBack={closePlayer} onSendToTv={sendToTv} onWatchHere={() => handleWatchHere(true)}
         posterUrl={currentFilm?.poster_path ? `/api/poster/w200${currentFilm.poster_path}` : undefined}
       />
 
@@ -1267,7 +1267,7 @@ export function VHSPlayer() {
             <button className={styles.mobileRemotePrimaryBtn} onClick={handleWatchOnTV}>
               {connectedTvLabel ? `Regarder sur ${connectedTvLabel}` : 'Regarder sur TV'}
             </button>
-            <button className={styles.mobileRemoteSecondaryBtn} onClick={handleWatchHere}>
+            <button className={styles.mobileRemoteSecondaryBtn} onClick={() => handleWatchHere()}>
               {continueHereLabel(here)}
             </button>
           </div>

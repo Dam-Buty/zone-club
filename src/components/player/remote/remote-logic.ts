@@ -7,7 +7,7 @@
 // Imports de valeur avec leur extension et vers des modules eux-mêmes chargeables : Node charge ce fichier sans transformation.
 
 import type { CastNotice, CastScan, CastState, CastView } from '../../../cast/cast-machine';
-import { CAST_ACK_TIMEOUT_MS } from '../../../cast/cast-machine.ts';
+import { CAST_ACK_TIMEOUT_MS, castView } from '../../../cast/cast-machine.ts';
 import { castBackLabel, castNoticeView, castScanLabel, castSubtitleSizeLcd, nextSubtitleSize } from '../../../cast/cast-labels.ts';
 import type { CastSubtitleSize } from '../../../cast/cast-labels';
 import { subtitleForKey, versionForKey, versionLcd } from '../../../cast/remote-keys.ts';
@@ -686,29 +686,68 @@ export type RemoteScreen = 'film' | 'ended' | 'waiting' | 'lost' | 'failed';
  * « Vous êtes déconnecté… », pas de source vidéo, Cast indisponible : le film est revenu ici pour une autre raison, ou n'en
  * est jamais parti) restent des lignes du lecteur (CastNoticeLine) ; le repli d'une version se lit pendant le film.
  */
-const FAILURE_NOTICES: readonly CastNotice[] = ['connect_failed', 'load_failed', 'tv_error', 'link_lost', 'stopped_elsewhere'];
+export type FailureNotice = Extract<CastNotice, 'connect_failed' | 'load_failed' | 'tv_error' | 'link_lost' | 'stopped_elsewhere'>;
+
+/**
+ * La seule table des échecs : la première ligne de l'afficheur pour chacun (§ 8 ter) — ses clés disent quels avis sont
+ * des échecs. Complète par son type : un échec sans sa ligne ne compile pas.
+ */
+export const FAILURE_FIRST: Readonly<Record<FailureNotice, string>> = {
+  connect_failed: 'Connexion impossible',
+  load_failed: 'Le film ne démarre pas',
+  tv_error: 'Lecture impossible',
+  link_lost: 'Liaison perdue',
+  stopped_elsewhere: 'Diffusion arrêtée',
+};
+
+function isFailureNotice(code: CastNotice): code is FailureNotice {
+  return Object.hasOwn(FAILURE_FIRST, code);
+}
+
+/** Ce que dit l'afficheur en grand hors du film et de sa fin : l'attente, la liaison perdue, ou l'échec, par son avis. */
+export type CastScreenLcd = 'waiting' | 'lost' | FailureNotice;
+
+export type RemoteScreenInput = { view: CastView; swapping: boolean; notice: CastState['notice']; filmId: number | null };
+
+/**
+ * Les écrans du Cast (décision de Rusmir du 16/12, § 8 ter : l'afficheur parle au lieu des panneaux d'avant) : `waiting`
+ * — le choix de la télé, la connexion, le premier lancement (un changement de version reste sur le film, § 6.5) —,
+ * `lost` — la télé ne répond plus —, ou l'avis de l'échec du Cast de CE film (film revenu ici). null : le film, sa fin,
+ * ou rien (lecture ici, autre film sur la télé, avis d'un autre film ou d'une autre nature).
+ */
+export function castScreenFor(i: RemoteScreenInput): CastScreenLcd | null {
+  switch (i.view) {
+    case 'loading': return i.swapping ? null : 'waiting';
+    case 'choosing': case 'connecting': return 'waiting';
+    case 'lost': return 'lost';
+    case 'local': {
+      const n = i.notice;
+      return n !== null && i.filmId !== null && n.filmId === i.filmId && isFailureNotice(n.code) ? n.code : null;
+    }
+    case 'remote': case 'ended': case 'other-on-tv': return null;
+  }
+}
 
 /**
  * La seule décision de ce que montre la télécommande — et donc de quand elle couvre le lecteur. `film` : la télé joue ce
  * film (`remote`), ou recharge l'autre version du même film (`loading` avec `cast.swap`, § 6.5). `ended` : la télé vient
- * de le finir ; la télécommande RESTE à l'écran et son afficheur le dit, jusqu'à RETOUR. `waiting` : le choix de la télé,
- * la connexion, le premier lancement ; `lost` : la télé ne répond plus ; `failed` : le Cast de CE film vient d'échouer
- * (`notice`, film revenu ici) — décision de Rusmir du 16/12 (§ 8 ter) : l'afficheur parle au lieu des panneaux d'avant.
- * null : rien de la télécommande (lecture ici, autre film sur la télé, avis d'un autre film ou d'une autre nature).
+ * de le finir ; la télécommande RESTE à l'écran et son afficheur le dit, jusqu'à RETOUR. Sinon, l'écran du Cast de
+ * castScreenFor : `waiting`, `lost`, ou `failed` pour un échec de ce film. null : rien de la télécommande.
  */
-export function remoteScreenFor(i: { view: CastView; swapping: boolean; notice: CastState['notice']; filmId: number | null }): RemoteScreen | null {
-  switch (i.view) {
-    case 'remote': return 'film';
-    case 'loading': return i.swapping ? 'film' : 'waiting';
-    case 'choosing': case 'connecting': return 'waiting';
-    case 'ended': return 'ended';
-    case 'lost': return 'lost';
-    case 'other-on-tv': return null;
-    case 'local': {
-      const n = i.notice;
-      return n !== null && i.filmId !== null && n.filmId === i.filmId && FAILURE_NOTICES.includes(n.code) ? 'failed' : null;
-    }
-  }
+export function remoteScreenFor(i: RemoteScreenInput): RemoteScreen | null {
+  if (i.view === 'remote' || (i.view === 'loading' && i.swapping)) return 'film';
+  if (i.view === 'ended') return 'ended';
+  const c = castScreenFor(i);
+  return c === null || c === 'waiting' || c === 'lost' ? c : 'failed';
+}
+
+/**
+ * remoteScreenFor lue dans le magasin (la tranche `cast` et le film du lecteur) : pour s'abonner, et pour décider au
+ * moment même d'un événement, sans la valeur d'un rendu passé.
+ */
+export function remoteScreenOf(s: { cast: CastState; currentPlayingFilm: number | null }): RemoteScreen | null {
+  const filmId = s.currentPlayingFilm;
+  return remoteScreenFor({ view: castView(s.cast, filmId), swapping: s.cast.swap !== null, notice: s.cast.notice, filmId });
 }
 
 /** La piste audio d'un nom de version de `versionLcd` : « VF », « VF · ST FR » → VF ; « VO », « VOSTFR », « VO · ST EN » → VO. */
@@ -743,10 +782,11 @@ export function lcdMessage(i: {
 }
 
 /**
- * L'avis du Cast que l'afficheur lit (§ 8) : le repli d'un changement de version de CE film seulement (« LA VOSTFR NE SE
- * LANCE PAS SUR SALON. LE FILM CONTINUE EN VF. »), que la machine garde justement pour qu'il se lise une fois la
- * télécommande revenue. Les autres avis de ce film font quitter la télécommande : le lecteur les montre. Celui d'un AUTRE
- * film, que la machine garde en reprenant la télécommande d'un film retrouvé sur la télé (`enterRemote`), n'est jamais dit ici.
+ * L'avis du Cast que l'afficheur lit sur sa ligne 3, pendant le film (§ 8) : le repli d'un changement de version de CE
+ * film seulement (« LA VOSTFR NE SE LANCE PAS SUR SALON. LE FILM CONTINUE EN VF. »), que la machine garde justement pour
+ * qu'il se lise une fois la télécommande revenue. Les échecs du Cast de ce film ont leur propre écran en grand
+ * (castScreenFor, FAILURE_FIRST) ; les autres avis restent des lignes du lecteur. Celui d'un AUTRE film, que la machine
+ * garde en reprenant la télécommande d'un film retrouvé sur la télé (`enterRemote`), n'est jamais dit ici.
  */
 export function remoteNoticeLcd(notice: CastState['notice'], filmId: number): string | null {
   if (notice === null || notice.code !== 'version_failed' || notice.filmId !== filmId) return null;

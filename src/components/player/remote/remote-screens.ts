@@ -12,8 +12,8 @@ import type { CastState } from '../../../cast/cast-machine';
 import { REWIND_MS } from '../../kiosk/kiosk-account-logic.ts';
 import { LCD_CELL_EM, LCD_LAYOUT, lcdGlyphs, lcdScrollStepCount, lcdSlice, lcdUsableCqh } from './lcd-font.ts';
 import type { LcdInk } from './lcd-font.ts';
-import { askSizes, bigLcdOverflows, bigLcdSizes, hereKeyName, lcdBigCap, lcdLines, lcdReduce, lcdText } from './remote-logic.ts';
-import type { ConfirmAsk, HereVariant, LcdLines, LcdState, LcdView, RemoteKey, RemoteScreen } from './remote-logic.ts';
+import { FAILURE_FIRST, askSizes, bigLcdOverflows, bigLcdSizes, hereKeyName, lcdBigCap, lcdLines, lcdReduce, lcdText } from './remote-logic.ts';
+import type { CastScreenLcd, ConfirmAsk, HereVariant, LcdLines, LcdState, LcdView, RemoteKey, RemoteScreen } from './remote-logic.ts';
 
 // ===== L'annonce : la première ligne défile par cases (§ 8.2, décision de Rusmir du 17/12) =====
 
@@ -71,18 +71,22 @@ export function announceNextAt(title: string, elapsedMs: number, cells: number):
   return elapsedMs < end ? end : null;
 }
 
-/** Une annonce : la première ligne de l'écran arrivé, l'heure de son arrivée, et le nombre d'appuis d'alors. */
-export type Announce = { first: string; at: number; presses: number };
+/** Une annonce : l'écran arrivé et sa première ligne, l'heure de son arrivée, et le nombre d'appuis d'alors. */
+export type Announce = { screen: RemoteScreen; first: string; at: number; presses: number };
 
 /**
- * L'annonce de l'écran en grand affiché, dont `first` est la première ligne (null : autre chose à l'afficheur — les
- * lignes ordinaires, la question du § 7). Elle est identifiée par sa première ligne : elle repart quand celle-ci change
- * (ou que l'écran revient), jamais quand une autre ligne change. Rend le même objet tant qu'elle continue.
+ * L'annonce de l'écran en grand affiché (`shown` : l'écran de la télécommande et sa première ligne ; null : autre chose à
+ * l'afficheur — les lignes ordinaires, la question du § 7). Elle est identifiée par l'écran ET sa première ligne : elle
+ * repart quand l'un ou l'autre change (« CONNEXION… » puis « CHARGEMENT… » ; la liaison perdue qui devient l'échec
+ * `link_lost`, même première ligne mais PLAY n'y fait plus la même chose), ou que l'écran revient ; jamais quand une autre
+ * ligne change (« APPEL DE … »). Rend le même objet tant qu'elle continue.
  */
-export function announceFor(a: Announce | null, first: string | null, at: number, presses: number): Announce | null {
-  if (first === null) return null;
-  if (a !== null && a.first === first) return a;
-  return { first, at, presses };
+export function announceFor(
+  a: Announce | null, shown: { screen: RemoteScreen; first: string } | null, at: number, presses: number,
+): Announce | null {
+  if (shown === null) return null;
+  if (a !== null && a.screen === shown.screen && a.first === shown.first) return a;
+  return { screen: shown.screen, first: shown.first, at, presses };
 }
 
 /**
@@ -276,23 +280,12 @@ export function castScreen(s: RemoteScreen | null): s is CastScreen {
 export type ScreenLcdInput = {
   /** La phase du Cast : `choosing`, `connecting` ou `loading` disent quelle attente. */
   phase: CastState['phase'];
-  /** L'avis de l'échec (remoteScreenFor l'a reconnu comme celui de ce film). */
-  notice: CastState['notice'];
   deviceName: string | null;
   title: string;
   /** L'appareil : la touche TÉLÉPHONE porte son nom (TÉLÉPHONE, ORDINATEUR, TABLETTE), l'afficheur aussi. */
   here: HereVariant;
   /** PLAY vient de rappeler la télé (screenCalling) : « APPEL DE {TÉLÉ}… » le temps de sa réponse. */
   calling: boolean;
-};
-
-/** La première ligne d'un échec, selon l'avis (§ 8 ter). */
-const FAILURE_FIRST: Partial<Record<NonNullable<CastState['notice']>['code'], string>> = {
-  connect_failed: 'Connexion impossible',
-  load_failed: 'Le film ne démarre pas',
-  tv_error: 'Lecture impossible',
-  link_lost: 'Liaison perdue',
-  stopped_elsewhere: 'Diffusion arrêtée',
 };
 
 /** La ligne des deux autres issues de la liaison perdue et des échecs : regarder ici, ou sortir. */
@@ -305,13 +298,14 @@ function exitsLine(here: HereVariant): string {
  * nomme la touche à presser clignotant : le choix de la télé (la fenêtre de Google Cast est par-dessus : rien à presser),
  * « CONNEXION… » et le nom de la télé (castDeviceLabel : « LA TÉLÉ » inconnue), « CHARGEMENT… » et le titre, puis
  * « ANNULER : APPUYER SUR STOP » ; « LIAISON PERDUE », PLAY pour réessayer — « APPEL DE {TÉLÉ}… » le temps de la
- * réponse —, TÉLÉPHONE et RETOUR ; un échec, sa première ligne selon l'avis, « REPRENDRE » après un arrêt venu de la télé.
+ * réponse —, TÉLÉPHONE et RETOUR ; un échec (`s` : son avis, castScreenFor), sa première ligne de FAILURE_FIRST,
+ * « REPRENDRE » après un arrêt venu de la télé.
  * Le nom de la télé est écrit en entier, à la taille qui tient (screenView) ; le titre aussi, jamais sous les petites
  * lignes de la lecture — trop long, il défile en boucle comme le titre de la lecture.
  */
-export function screenLcd(screen: CastScreen, i: ScreenLcdInput): BigLcdLine[] {
+export function screenLcd(s: CastScreenLcd, i: ScreenLcdInput): BigLcdLine[] {
   const tv = castDeviceLabel(i.deviceName);
-  switch (screen) {
+  switch (s) {
     case 'waiting':
       if (i.phase === 'choosing') return bigLines(['Choix de la télé…'], ['Dans la fenêtre Google Cast']);
       if (i.phase === 'connecting') return bigLines(['Connexion…'], [tv], ['Annuler : appuyer sur STOP', 'key']);
@@ -322,18 +316,16 @@ export function screenLcd(screen: CastScreen, i: ScreenLcdInput): BigLcdLine[] {
     case 'lost':
       if (i.calling) return bigLines(['Liaison perdue'], [`Appel de ${tv}…`]);
       return bigLines(['Liaison perdue'], ['Réessayer : appuyer sur PLAY', 'key'], [exitsLine(i.here)]);
-    case 'failed': {
-      const code = i.notice?.code;
-      const first = (code !== undefined ? FAILURE_FIRST[code] : undefined) ?? 'Liaison perdue';
-      const play = code === 'stopped_elsewhere' ? 'Reprendre : appuyer sur PLAY' : 'Réessayer : appuyer sur PLAY';
-      return bigLines([first], [play, 'key'], [exitsLine(i.here)]);
+    default: {
+      const play = s === 'stopped_elsewhere' ? 'Reprendre : appuyer sur PLAY' : 'Réessayer : appuyer sur PLAY';
+      return bigLines([FAILURE_FIRST[s]], [play, 'key'], [exitsLine(i.here)]);
     }
   }
 }
 
 /** L'écran en grand de l'attente, de la liaison perdue ou d'un échec, mis en page dans la vitre `glass`. */
-export function screenView(screen: CastScreen, i: ScreenLcdInput, glass: { l: number; h: number }): BigLcdView {
-  return bigView(screenLcd(screen, i), glass);
+export function screenView(s: CastScreenLcd, i: ScreenLcdInput, glass: { l: number; h: number }): BigLcdView {
+  return bigView(screenLcd(s, i), glass);
 }
 
 /**
@@ -401,4 +393,13 @@ export function screenPress(
  */
 export function screenSendsNow(activation: { isActive: boolean } | undefined): boolean {
   return activation === undefined || activation.isActive;
+}
+
+/**
+ * PLAY d'un échec qui attend le lever du doigt (screenSendsNow faux) part quand la touche remonte — au lever (`up`)
+ * seulement : c'est lui qui donne l'activation. Un doigt qui glisse hors de la touche (`leave`) ou un geste repris par le
+ * navigateur (`cancel`) n'en donnent pas : la fenêtre de Google Cast serait refusée, la demande est oubliée.
+ */
+export function screenSendsOnRelease(how: 'up' | 'leave' | 'cancel'): boolean {
+  return how === 'up';
 }

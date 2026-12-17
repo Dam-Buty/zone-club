@@ -3,17 +3,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, RefObject } from 'react';
 import { useStore } from '../../../store';
+import { castView } from '../../../cast/cast-machine';
 import { readHereLabel } from '../here-label';
 import { usePlayerVersion } from '../usePlayerVersion';
 import suivi from '../../../../public/telecommande/suivi.json';
 import {
   LCD_CELL_EM, LCD_DEVICE_GAP_CELLS, LCD_ICON_EM, LCD_ICON_GAP_EM, LCD_PICTOGRAMS, REMOTE_BLINK_MS, REMOTE_KEYS, REMOTE_LAMPS,
   REMOTE_MIN_HIT_PX, REMOTE_TRAVEL_MS,
-  fitRemote, hereVariant, hitZone, keyLabel, lampsOn, lcdDeviceEm, lcdDrawn, lcdFitWords, lcdIconWidthEm, lcdMessage,
+  castScreenFor, fitRemote, hereVariant, hitZone, keyLabel, lampsOn, lcdDeviceEm, lcdDrawn, lcdFitWords, lcdIconWidthEm, lcdMessage,
   lcdScroll, lcdScrollAt, lcdScrollStepCount, lcdSlice, lcdView, lcdWidthEm,
 } from './remote-logic';
 import type { HereVariant, LcdInk, LcdPictogram, LcdScrollMode, RemoteKey, RemoteRect, RemoteScreen } from './remote-logic';
-import { ANNOUNCE_CQH, announceCells, announceFor, announceNextAt, announceView, castScreen, endView, screenView } from './remote-screens';
+import { ANNOUNCE_CQH, announceCells, announceFor, announceNextAt, announceView, endView, screenView } from './remote-screens';
 import type { Announce, AnnounceFrame, BigLcdView } from './remote-screens';
 import { NIGHT_FADE_MS, nightAt, nightLayers, readNightChoice } from './night-mode';
 import { RemoteRelief } from './RemoteCanvas';
@@ -156,22 +157,24 @@ const ANNOUNCE_CELLS = announceCells(suivi.afficheur);
 const ANNOUNCE_WINDOW_EM = ANNOUNCE_CELLS * LCD_CELL_EM;
 
 /**
- * L'annonce de l'écran en grand affiché (§ 8.2) ; `first` : sa première ligne (null : autre chose à l'afficheur). Elle
- * part à l'arrivée de l'écran et repart quand sa première ligne change (announceFor) ; un appui (`presses`) ou « moins de
- * mouvement » donnent l'écran complet (announceView). La page ne se réveille qu'aux pas, par une minuterie
- * (announceNextAt), et, revenue au premier plan, montre l'image du temps écoulé.
+ * L'annonce de l'écran en grand affiché (§ 8.2) ; `shown` : l'écran de la télécommande et sa première ligne (null :
+ * autre chose à l'afficheur). Elle part à l'arrivée de l'écran et repart quand l'écran ou sa première ligne change
+ * (announceFor) ; un appui (`presses`) ou « moins de mouvement » donnent l'écran complet (announceView). La page ne se
+ * réveille qu'aux pas, par une minuterie (announceNextAt), et, revenue au premier plan, montre l'image du temps écoulé.
  */
-function useAnnounce(first: string | null, presses: number, reducedMotion: boolean): AnnounceFrame {
+function useAnnounce(shown: { screen: RemoteScreen; first: string } | null, presses: number, reducedMotion: boolean): AnnounceFrame {
   const [run, setRun] = useState<{ announce: Announce | null; now: number }>({ announce: null, now: 0 });
+  const screen = shown?.screen ?? null;
+  const first = shown?.first ?? null;
   // L'arrivée est datée avant la première peinture : le défilement part de la vitre vide, jamais de l'écran complet.
   useLayoutEffect(() => {
     const at = Date.now();
     setRun((r) => {
-      const announce = announceFor(r.announce, first, at, presses);
+      const announce = announceFor(r.announce, screen === null || first === null ? null : { screen, first }, at, presses);
       return announce === r.announce ? r : { announce, now: at };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- les appuis se comptent à l'arrivée de l'écran, pas après
-  }, [first]);
+  }, [screen, first]);
 
   const { announce } = run;
   const done = announce === null || reducedMotion || presses !== announce.presses;
@@ -364,14 +367,16 @@ export function RetroRemote({ filmId, title, screen, onBack, onSendToTv, onWatch
   const shown = screen === 'film' ? lcdMessage({ message: keys.message, swap: cast.swap }) : null;
   // L'afficheur : la question de TÉLÉPHONE ou RETOUR seule, en grand, tant qu'elle est armée (§ 7) ; sinon ses trois lignes.
   // À la fin du film, ce qu'en dit endView (§ 8 ter) : un écran en grand, le rembobinage, ou sa question. Sur l'attente, la
-  // liaison perdue et un échec, l'écran en grand de screenView (§ 8 ter) : jamais de question, rien ne s'y confirme.
+  // liaison perdue et un échec (castScreenFor : l'échec par son avis), l'écran en grand de screenView (§ 8 ter) : jamais
+  // de question, rien ne s'y confirme.
+  const lcdScreen = castScreenFor({ view: castView(cast, filmId), swapping: cast.swap !== null, notice: cast.notice, filmId });
   const view = screen === 'ended' ? endView(
     end.state,
     { rewindClaimed, duration: cast.duration, now: end.now, deviceName: cast.deviceName, title },
     keys.ask,
     suivi.afficheur,
-  ) : castScreen(screen) ? screenView(screen, {
-    phase: cast.phase, notice: cast.notice, deviceName: cast.deviceName, title, here, calling: keys.calling,
+  ) : lcdScreen !== null ? screenView(lcdScreen, {
+    phase: cast.phase, deviceName: cast.deviceName, title, here, calling: keys.calling,
   }, suivi.afficheur) : lcdView({
     deviceName: cast.deviceName,
     title,
@@ -386,7 +391,7 @@ export function RetroRemote({ filmId, title, screen, onBack, onSendToTv, onWatch
     message: shown?.text ?? null,
   }, keys.ask, suivi.afficheur);
   // Un écran en grand arrive en faisant défiler sa première ligne (§ 8.2) ; la question du § 7, jamais.
-  const frame = useAnnounce(view.kind === 'big' ? view.first : null, keys.presses, night.reducedMotion);
+  const frame = useAnnounce(view.kind === 'big' ? { screen, first: view.first } : null, keys.presses, night.reducedMotion);
   const variant = suivi.images.telephone[here].fixe;
   const nightVariant = suivi.images.telephone[here].nuit;
   const rootStyle = {

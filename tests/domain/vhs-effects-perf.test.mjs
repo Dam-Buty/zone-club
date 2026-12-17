@@ -14,7 +14,7 @@ test('VHSEffects: monté seulement quand le panneau du Cast ne couvre pas le lec
   // Tâche 13e : la télécommande reste à la fin du film (remoteScreenFor) ; le lecteur est couvert dès que la TV a ce film,
   // le prend ou vient de le finir. Tâche 13f : et sur un échec du Cast de ce film — la télécommande est là, exactement
   // (remoteScreenFor, testée : jamais un lecteur découvert quand la TV a le film).
-  assert.match(src, /const tvOwnsFilm = !playsHere\(view\);\s*const remoteScreen = useStore\(state => remoteScreenFor\(/, 'la décision vient de la fonction pure');
+  assert.match(src, /const tvOwnsFilm = !playsHere\(view\);\s*const remoteScreen = useStore\(remoteScreenOf\);/, 'la décision vient de la fonction pure');
   assert.match(src, /const remoteActive = remoteScreen !== null;/);
   assert.ok(!src.includes('castCoversPlayer'), 'remplacée');
   assert.match(src, /\{!remoteActive && <VHSEffects /, 'VHSEffects n\'est monté que sans panneau du Cast');

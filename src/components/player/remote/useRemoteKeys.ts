@@ -14,7 +14,7 @@ import {
   lcdReduce, lcdShown, pressReduce, remoteNoticeLcd, remoteShortcut, rewindShown, volumeStep,
 } from './remote-logic';
 import type { ConfirmAsk, HereVariant, LcdEvent, LcdState, PressState, RemoteAction, RemoteKey, RemoteScreen } from './remote-logic';
-import { castScreen, screenPress, screenSendsNow } from './remote-screens';
+import { castScreen, screenPress, screenSendsNow, screenSendsOnRelease } from './remote-screens';
 import type { ScreenAct, ScreenCall } from './remote-screens';
 import type { RemoteEnd } from './useRemoteEnd';
 
@@ -303,7 +303,7 @@ export function useRemoteKeys(i: {
     /**
      * PLAY sur un échec : le film repart sur la télé (onSendToTv, la demande du lecteur). La fenêtre de Google Cast exige
      * l'activation du visiteur, qu'au toucher le navigateur ne donne qu'au lever du doigt (screenSendsNow) : doigt encore
-     * posé au fond de course, la demande part au lever (lift).
+     * posé au fond de course, la demande part au lever (lift, screenSendsOnRelease).
      */
     const sendToTv = (key: RemoteKey) => {
       if (screenSendsNow(navigator.userActivation)) live.current.onSendToTv();
@@ -380,16 +380,20 @@ export function useRemoteKeys(i: {
     };
 
     // ----- La course de la touche : pressReduce décide, le crochet ne fait qu'exécuter -----
-    /** La touche remonte : son image, la répétition, la diode ; un geste de volume part. */
-    const lift = (key: RemoteKey) => {
+    /**
+     * La touche remonte (`how` : le doigt levé, sorti de la touche, ou le geste repris par le navigateur) : son image, la
+     * répétition, la diode ; un geste de volume part.
+     */
+    const lift = (key: RemoteKey, how: 'up' | 'leave' | 'cancel') => {
       stop('repeat');
       setPressed(null);
       releaseDiode();
       if (key === 'vol-plus' || key === 'vol-moins') settleVolume(true);
-      // PLAY d'un échec, doigt resté posé au fond de course : la demande part maintenant, avec l'activation du lever.
+      // PLAY d'un échec, doigt resté posé au fond de course : la demande part au lever, avec l'activation qu'il donne ;
+      // sortie de la touche ou geste repris, elle est oubliée (screenSendsOnRelease).
       if (g.sendOnLift === key) {
         g.sendOnLift = null;
-        live.current.onSendToTv();
+        if (screenSendsOnRelease(how)) live.current.onSendToTv();
       }
     };
     /** Le doigt se lève (`up`), sort de la touche (`leave`), ou le navigateur reprend le geste (`cancel`). */
@@ -399,7 +403,7 @@ export function useRemoteKeys(i: {
       // Doigt levé pendant la descente : la course continue, le fond de course remontera la touche.
       if (!step.release) return;
       stop('bottom');
-      lift(key);
+      lift(key, type);
     };
     const down = (key: RemoteKey) => {
       // Un second doigt sur une autre touche : la première remonte d'abord (une seule course à la fois).
@@ -411,8 +415,9 @@ export function useRemoteKeys(i: {
         g.press = step.state;
         if (step.click) remotePressClick();
         if (step.fire) fire(key);
-        // Une tape brève : la touche remonte aussitôt après son fond de course (VOL : un seul cran, la répétition s'arrête).
-        if (step.release) lift(key);
+        // Une tape brève : la touche remonte aussitôt après son fond de course (VOL : un seul cran, la répétition s'arrête) ;
+        // le doigt s'était levé pendant la descente.
+        if (step.release) lift(key, 'up');
       });
     };
     /** Clavier ou lecteur d'écran (un clic sans pointeur) : une tape, qui va au bout de sa course. */

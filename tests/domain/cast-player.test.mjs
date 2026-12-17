@@ -49,10 +49,10 @@ test('CAST LECTEUR: il lit la machine, monte les panneaux, et dit d\'où l\'on v
   assert.ok(src.includes('onBack={closePlayer}'), 'le retour de la télécommande ferme le lecteur');
   // Tâche 13f : sur un échec du Cast, PLAY relance comme « Réessayer » (sendToTv, la demande dans la pile de l'appui) et
   // TÉLÉPHONE lance la lecture ici comme « Continuer sur ce téléphone » (handleWatchHere).
-  assert.ok(src.includes('onBack={closePlayer} onSendToTv={sendToTv} onWatchHere={handleWatchHere}'), 'les gestes du lecteur passent à la télécommande');
+  assert.ok(src.includes('onBack={closePlayer} onSendToTv={sendToTv} onWatchHere={() => handleWatchHere(true)}'), 'les gestes du lecteur passent à la télécommande');
   // La télécommande couvre le lecteur exactement quand elle est là (remoteScreenFor, la décision des panneaux) : jamais
   // un lecteur découvert, ni un en-tête sous la télécommande.
-  assert.match(src, /const remoteScreen = useStore\(state => remoteScreenFor\(\{ view: castView\(state\.cast, state\.currentPlayingFilm\), swapping: state\.cast\.swap !== null, notice: state\.cast\.notice, filmId: state\.currentPlayingFilm \}\)\);\s*const remoteActive = remoteScreen !== null;/, 'remoteActive vient de remoteScreenFor');
+  assert.match(src, /const remoteScreen = useStore\(remoteScreenOf\);\s*const remoteActive = remoteScreen !== null;/, 'remoteActive vient de remoteScreenFor (remoteScreenOf)');
   // Le lecteur ne grossit jamais (règle du plan de la télécommande) : 1 568 lignes au commit bcbfdac.
   assert.ok((src.match(/\n/g) ?? []).length <= 1568, 'VHSPlayer.tsx ne grossit pas');
   assert.ok(src.includes("playerFrom === 'kiosk'"), 'le libellé du retour suit l\'origine du lecteur');
