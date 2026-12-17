@@ -247,7 +247,8 @@ puis une police **plus grasse**, et a validé la maquette `2026-12-15-telecomman
   deux cases au moins du titre — « TÉLÉVISEUR PIÈCE À VIVRE » s'écrit « TÉLÉVISEUR PIÈCE ». Le « X » allume ses quatre
   coins (sans eux il paraissait minuscule). « ı » est dessiné en I par la police elle-même.
 - **Choix faits à la loupe** (densité 2,625), à ne pas défaire : « 1 » centré avec drapeau et pied (collé à droite, il
-  se lisait comme une espace) ; « ? » avec un point sous le crochet (avec un jambage, il se lisait « 7 ») ; « Y » en
+  se lisait comme une espace) ; « ? » avec un point sous le crochet (avec un jambage, il se lisait « 7 ») ; « ! » avec
+  son trait et le même point (sans point, « MERCI ! » se lisait « MERCI ' ») ; « Y » en
   segments droits (à diagonales, il devenait un petit « y » une fois le trait épaissi) ; « V » en « |/ » (aucune
   combinaison ne dessine un vrai V ; le « U » se lisait « UOL »).
 - **Pas de segments éteints** visibles, même très pâles : ils refaisaient des taches autour du compteur.
@@ -384,7 +385,9 @@ lentement (pas avec « moins de mouvement »). Le contenu est annoncé aux lecte
 
 - Le rembobinage dure **une minute** de temps réel, comme à la borne (`REWIND_MS`) : téléphone verrouillé pendant la
   minute, le crédit tombe au retour ; le crédit se réclame à son échéance, par le même
-  appel que la borne (`claimRewind`, puis relecture du compte). Le son de rembobinage de la borne
+  appel que la borne (`claimRewind`, puis relecture du compte). **« MERCI ! +1 CRÉDIT » n'apparaît qu'une fois le
+  crédit accordé** : en attendant la réponse, l'afficheur garde le rembobinage à 0:00:00 ; RETOUR sort au premier
+  appui (la demande est partie), les autres touches clignotent. Le son de rembobinage de la borne
   (`REWIND_SOUNDS.rewind`) l'accompagne le jour où il existe ; silence d'ici là.
 - Sortir (RETOUR) éjecte : le lecteur se ferme et le Cast oublie le film (plus de puce), comme « ÉJECTER » aujourd'hui.
   Un film sorti sans être rembobiné se rembobine plus tard à la borne (« Mon compte »), qui le propose déjà.
