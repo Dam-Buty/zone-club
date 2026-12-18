@@ -22,6 +22,8 @@ export interface CafMedia extends CastMediaLike {
   play: (request: null, onSuccess: OnSuccess, onError: OnError) => void;
   pause: (request: null, onSuccess: OnSuccess, onError: OnError) => void;
   seek: (request: CafSeekRequest, onSuccess: OnSuccess, onError: OnError) => void;
+  /** « Stops the media player » : le média s'arrête, la séance Cast reste ouverte (doc lue le 15/12/2026). */
+  stop: (request: object, onSuccess: OnSuccess, onError: OnError) => void;
   editTracksInfo: (request: object, onSuccess: OnSuccess, onError: OnError) => Promise<void> | void;
 }
 
@@ -35,6 +37,10 @@ export interface CafCastSession {
   addMessageListener: (namespace: string, listener: (namespace: string, message: unknown) => void) => void;
   addEventListener: (type: string, handler: (event: { mediaSession?: CafMedia | null }) => void) => void;
   setVolume: (level: number) => Promise<unknown>;
+  /** Documenté dans `cast.framework.CastSession` : la promesse se règle quand le récepteur est à jour, rejette avec un code d'erreur. */
+  setMute: (isMute: boolean) => Promise<unknown>;
+  /** Booléen, ou null « si indisponible ». */
+  isMute: () => boolean | null;
 }
 
 /** Données des événements CAST_STATE_CHANGED et SESSION_STATE_CHANGED du contexte. */
@@ -86,6 +92,12 @@ export interface CafMediaInfo {
   metadata?: { title?: string };
   customData?: unknown;
   tracks?: CafTrack[];
+  textTrackStyle?: CafTextTrackStyle;
+}
+
+/** `chrome.cast.media.TextTrackStyle` : `fontScale` est le facteur d'échelle du texte (1.0 par défaut). */
+export interface CafTextTrackStyle {
+  fontScale?: number;
 }
 
 export interface CafLoadRequest {
@@ -94,8 +106,10 @@ export interface CafLoadRequest {
   activeTrackIds?: number[];
 }
 
+/** `resumeState` : `chrome.cast.media.ResumeState.PLAYBACK_START` ou `PLAYBACK_PAUSE` (les deux acceptés par la vraie télé, mesuré le 21/11/2026). */
 export interface CafSeekRequest {
   currentTime?: number;
+  resumeState?: string;
 }
 
 export interface CafChromeCast {
@@ -112,7 +126,12 @@ export interface CafChromeCast {
     Track: new (trackId: number, trackType: string) => CafTrack;
     LoadRequest: new (mediaInfo: CafMediaInfo) => CafLoadRequest;
     SeekRequest: new () => CafSeekRequest;
-    EditTracksInfoRequest: new (activeTrackIds: number[]) => object;
+    /** Sans paramètre ; seul champ, `customData`, inutile ici. */
+    StopRequest: new () => object;
+    ResumeState: { PLAYBACK_START: string; PLAYBACK_PAUSE: string };
+    TextTrackStyle: new () => CafTextTrackStyle;
+    /** Les deux paramètres sont facultatifs : absents, les pistes actives et le style existant restent. */
+    EditTracksInfoRequest: new (activeTrackIds?: number[], textTrackStyle?: CafTextTrackStyle) => object;
   };
 }
 

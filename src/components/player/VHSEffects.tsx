@@ -1,17 +1,21 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PlayerState } from '../../types';
+import { canvasShown, needsLoop, vhsEffectsMode } from './vhs-effects-logic';
 import styles from './VHSEffects.module.css';
 
 interface VHSEffectsProps {
   playerState: PlayerState;
-  intensity?: number;
 }
 
-export function VHSEffects({ playerState, intensity = 1 }: VHSEffectsProps) {
+export function VHSEffects({ playerState }: VHSEffectsProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Track distortion intensity for fade transition
   const distortionRef = useRef(0);
-  const prevStateRef = useRef<PlayerState>(playerState);
+  const mode = vhsEffectsMode(playerState);
+  // La distorsion d'un FF/RW fini retombe en ~300 ms : le canevas reste monté jusque-là, la boucle l'efface et le démonte.
+  const [fading, setFading] = useState(false);
+  if (mode.distortion && !fading) setFading(true);
+  const shown = canvasShown(mode, fading);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -20,50 +24,21 @@ export function VHSEffects({ playerState, intensity = 1 }: VHSEffectsProps) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animationId: number;
+    let animationId = 0;
 
+    // Dessin des seuls effets qui bougent (lignes de suivi de la pause, barres de FF/RW) : aucune lecture de pixels.
+    // La boucle s'arrête dès qu'il n'y a plus rien à dessiner (distorsion retombée à 0 hors pause / FF / RW).
     const render = () => {
-      const isDistorted = playerState === 'rewinding' || playerState === 'fastforwarding';
-      const wasDistorted = prevStateRef.current === 'rewinding' || prevStateRef.current === 'fastforwarding';
-
-      // Smooth distortion intensity (fade in/out over ~300ms at 60fps)
       const fadeSpeed = 0.06; // ~300ms to go 0→1 at 60fps
-      if (isDistorted) {
-        distortionRef.current = Math.min(1, distortionRef.current + fadeSpeed);
-      } else {
-        distortionRef.current = Math.max(0, distortionRef.current - fadeSpeed);
-      }
-      // Update prev state only when distortion fully transitions
-      if (!isDistorted && !wasDistorted) {
-        prevStateRef.current = playerState;
-      } else if (isDistorted) {
-        prevStateRef.current = playerState;
-      }
-
+      distortionRef.current = mode.distortion
+        ? Math.min(1, distortionRef.current + fadeSpeed)
+        : Math.max(0, distortionRef.current - fadeSpeed);
       const distortion = distortionRef.current;
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Scanlines (always present)
-      ctx.fillStyle = `rgba(0, 0, 0, ${0.03 * intensity})`;
-      for (let y = 0; y < canvas.height; y += 2) {
-        ctx.fillRect(0, y, canvas.width, 1);
-      }
-
-      // Film grain
-      const grainIntensity = playerState === 'paused' ? 0.08 : 0.03;
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const data = imageData.data;
-      for (let i = 0; i < data.length; i += 4) {
-        const noise = (Math.random() - 0.5) * 255 * grainIntensity * intensity;
-        data[i] += noise;
-        data[i + 1] += noise;
-        data[i + 2] += noise;
-      }
-      ctx.putImageData(imageData, 0, 0);
-
       // Tracking lines (on pause)
-      if (playerState === 'paused' && distortion === 0) {
+      if (mode.trackingLines && distortion === 0) {
         const time = Date.now() / 100;
         for (let i = 0; i < 3; i++) {
           const y = ((time * 50 + i * 100) % canvas.height);
@@ -99,20 +74,30 @@ export function VHSEffects({ playerState, intensity = 1 }: VHSEffectsProps) {
         }
       }
 
-      animationId = requestAnimationFrame(render);
+      if (needsLoop(mode, distortionRef.current)) animationId = requestAnimationFrame(render);
+      else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        setFading(false);
+      }
     };
 
-    render();
+    // Page cachée : la boucle s'arrête (rien n'est vu) et reprend au retour.
+    const onVisibility = () => {
+      cancelAnimationFrame(animationId);
+      if (document.visibilityState === 'hidden') return;
+      if (needsLoop(mode, distortionRef.current)) animationId = requestAnimationFrame(render);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
-    return () => cancelAnimationFrame(animationId);
-  }, [playerState, intensity]);
+    if (document.visibilityState !== 'hidden' && needsLoop(mode, distortionRef.current)) render();
+    else ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  return (
-    <canvas
-      ref={canvasRef}
-      className={styles.overlay}
-      width={1920}
-      height={1080}
-    />
-  );
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      cancelAnimationFrame(animationId);
+    };
+  }, [shown, mode.loop, mode.trackingLines, mode.distortion]);
+
+  if (!shown) return null;
+  return <canvas ref={canvasRef} className={styles.overlay} width={1920} height={1080} />;
 }

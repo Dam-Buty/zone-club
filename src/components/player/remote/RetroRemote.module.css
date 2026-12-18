@@ -1,0 +1,378 @@
+/* La télécommande rétro du Cast (docs/superpowers/specs/2026-12-15-telecommande-retro-design.md). Aucune position ici :
+   toutes viennent de public/telecommande/suivi.json, posées en style par RetroRemote.tsx, en pixels de l'image, dans
+   une plaque qu'une seule transformation met à l'échelle de l'écran. Les tailles de l'afficheur sont relatives à sa
+   vitre (unités de conteneur), donc à l'image elle aussi. */
+
+/* La police de l'afficheur : « Afficheur 21 », un afficheur à cristaux liquides à 21 segments (décision de Rusmir du
+   17/12/2026, spec § 8.1). Faite pour Zone Club, sans licence tierce : public/fonts/afficheur-21.woff2 est écrit par
+   tools/afficheur-21/fabrique.py. Une seule graisse : jamais de gras simulé, qui boucherait les fentes entre segments.
+   Elle ne dessine que sa couverture (tools/afficheur-21/couverture.txt, plus les lettres accentuées, sans accent) :
+   remote-logic.ts (lcdGlyphs) remplace tout le reste avant l'affichage, et ▶ ❚❚ ■ ◀◀ sont des pictogrammes de la page
+   (.lcdIcon). `block` : le texte de l'afficheur ne s'écrit jamais dans une autre police le temps qu'elle arrive ; elle
+   est préchargée avec les images (preloadRetroRemote). */
+@font-face {
+  font-family: 'Afficheur 21';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('/fonts/afficheur-21.woff2') format('woff2');
+}
+
+.remote {
+  /* La police de l'afficheur, à un seul endroit. */
+  --remote-lcd-font: 'Afficheur 21', monospace;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* La hauteur réelle de l'écran, barre d'adresse mobile comprise ou non. */
+  height: 100dvh;
+  overflow: hidden;
+  /* Au-dessus de l'en-tête du lecteur : la télécommande prend tout l'écran. */
+  z-index: 20;
+  /* Pas de défilement, de zoom ni de sélection sous le doigt : c'est un objet, pas une page. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.stage {
+  position: absolute;
+  overflow: hidden;
+}
+
+.plate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.photo,
+.layer {
+  position: absolute;
+  display: block;
+  max-width: none;
+  pointer-events: none;
+}
+
+.photo {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* La touche enfoncée : son rectangle de l'image « enfoncée », en fondu. Elle remonte en ~60 ms (§ 6.1). */
+.press {
+  position: absolute;
+  background-repeat: no-repeat;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 60ms ease-out;
+}
+
+/* Elle descend en REMOTE_TRAVEL_MS (40 ms), la durée de la course. */
+.pressDown {
+  opacity: 1;
+  transition: opacity var(--remote-travel) linear;
+}
+
+/* Le canevas du relief (RemoteCanvas.tsx) : les couches de lumière mélangées selon l'inclinaison, le jour comme la
+   nuit, à la taille de l'image, par-dessus tout le rendu DOM (photo fixe, touches, paire de nuit). Caché tant qu'il
+   n'est pas apparu, et à la perte du contexte : le rendu DOM dessous reprend. */
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+/* La nuit du rendu DOM (night-mode.ts) : la paire d'images fixes de nuit, opaque, par-dessus le jour (photo, touches
+   DOM), en fondu de --night-fade (900 ms, 0 avec « moins de mouvement », posé par RetroRemote.tsx), sous le canevas du
+   relief qui mène son propre fondu. Effacée, elle n'est plus peinte (visibility, à la fin du fondu seulement) ; posée,
+   elle couvre le jour entier. */
+.night {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--night-fade) ease-in-out, visibility 0s linear var(--night-fade);
+}
+
+.nightOn {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--night-fade) ease-in-out, visibility 0s linear 0s;
+}
+
+/* Les petits voyants verts : éteints, c'est la photo qui les montre ; allumés, la page les fait luire (la nuit aussi). */
+.lamp {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform var(--remote-travel) linear;
+}
+
+.lampOn {
+  background: radial-gradient(circle at 42% 38%, #f4ffe9 0%, #b4ff8c 26%, #4fd845 56%, rgba(46, 176, 46, 0) 100%);
+  box-shadow: 0 0 calc(var(--r) * 1.6) calc(var(--r) * 0.25) rgba(122, 255, 104, 0.5);
+}
+
+/* La diode de la fenêtre infrarouge : allumée au fond de course, deux éclats pour un appui qui n'envoie rien. */
+.diode {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 45% 40%, #fff0e6 0%, #ff8a66 24%, #ff2a12 55%, rgba(255, 30, 10, 0) 100%);
+  box-shadow: 0 0 calc(var(--r) * 2.2) calc(var(--r) * 0.5) rgba(255, 60, 30, 0.55);
+}
+
+.diodeOn {
+  opacity: 1;
+}
+
+.diodeBlink {
+  animation: diodeBlink var(--remote-blink) step-end both;
+}
+
+@keyframes diodeBlink {
+  0% { opacity: 1; }
+  25% { opacity: 0; }
+  50% { opacity: 1; }
+  75% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+/* L'afficheur : du texte vivant posé sur la vitre rendue dans l'image. La boîte de la vitre est le conteneur (sans
+   marge intérieure : les unités cqh / cqw de tout ce qu'elle contient se rapportent à sa taille entière) ; sa face
+   porte les marges, l'encre et l'ombre. Les marges de la face, la taille du compteur et celle des lignes ordinaires
+   sont reprises par remote-logic.ts (LCD_LAYOUT) pour mettre la question en page : un test vérifie qu'elles concordent. */
+.lcd {
+  position: absolute;
+  container-type: size;
+  pointer-events: none;
+}
+
+.lcdFace {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 7cqh 3.6cqw 6cqh;
+  font-family: var(--remote-lcd-font);
+  font-weight: 400;
+  font-synthesis: none;
+  /* Les cases du dessin font l'espacement : la largeur d'un texte se compte caractère par caractère (lcdWidthEm). */
+  letter-spacing: 0;
+  line-height: 1;
+  /* Chaque espace est une case, comme sur un afficheur (lcdWidthEm la compte ainsi) : jamais fondue en début ou en fin
+     de ligne, sinon une ligne qui défile ferait du sur-place puis un saut. Jamais de retour à la ligne. */
+  white-space: pre;
+  color: rgba(20, 25, 18, 0.88);
+  /* L'ombre des segments sur le fond de l'écran, comme sur un vrai afficheur à cristaux liquides. */
+  text-shadow: 0.4cqh 0.7cqh 0 rgba(0, 0, 0, 0.13);
+  transition: color var(--night-fade) ease-in-out;
+}
+
+/* La nuit, la vitre de l'image est un vert rétroéclairé atténué, bien plus sombre que le gris-vert du jour : l'encre
+   passe au presque noir (mesuré sur nuit-releve.webp, fond moyen (30, 89, 65) : contraste 2,33:1, contre 2,03:1 avec
+   l'encre du jour ; le noir pur plafonnerait à environ 2,6:1). */
+.lcdNight .lcdFace {
+  color: rgba(4, 14, 9, 0.95);
+}
+
+.lcdTop,
+.lcdBottom {
+  font-size: 12cqh;
+}
+
+/* L'écart entre le nom de la télé et le titre (au moins deux cases) est posé par RetroRemote.tsx depuis remote-logic.ts
+   (LCD_DEVICE_GAP_CELLS × LCD_CELL_EM). */
+.lcdTop {
+  display: flex;
+  align-items: baseline;
+}
+
+/* Le nom de la télé ne prend jamais plus de 40 % de la ligne (LCD_DEVICE_SHARE) : le titre garde de quoi défiler, et le
+   nom trop long est coupé aux mots entiers par la page (lcdFitWords), jamais au milieu d'une lettre. */
+.lcdDevice {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+}
+
+.lcdTitle {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.lcdMiddle {
+  display: flex;
+  align-items: baseline;
+  gap: 2.5cqw;
+}
+
+.lcdTime {
+  font-size: 42cqh;
+}
+
+.lcdTotal {
+  font-size: 15cqh;
+}
+
+.lcdBottom {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  gap: 3cqw;
+}
+
+.lcdState {
+  justify-self: start;
+}
+
+.lcdVersion {
+  justify-self: center;
+}
+
+.lcdVolume {
+  justify-self: end;
+}
+
+.lcdMessage {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+/* La question de confirmation (§ 7) : elle efface les trois lignes et prend toute la vitre, deux lignes centrées. Leurs
+   tailles (cqh) sont posées par RetroRemote.tsx, calculées par askSizes : la plus grande qui tient dans la largeur, la
+   question au plus à la taille du compteur. */
+.lcdAsk {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+}
+
+/* Deux blocs : le lecteur d'écran les lit comme deux lignes. */
+.lcdAskLine {
+  display: block;
+}
+
+/* Le titre du film trop long d'un écran en grand (§ 8 ter, correction de la tâche 13f) : jamais sous les petites lignes
+   de la lecture, il défile comme le titre de la lecture, sur toute la largeur utile de la ligne. */
+.lcdBigScroll {
+  align-self: stretch;
+}
+
+/* Centré s'il tient finalement à la mesure de la page ; à gauche dès qu'il défile (.lcdScrolling). */
+.lcdBigTitle:not(.lcdScrolling) {
+  text-align: center;
+}
+
+/* Les pictogrammes de tête (▶, ❚❚, ■, ◀◀) : dessinés par la page, à la couleur de l'encre, posés sur la ligne de base
+   comme les segments. Leur taille et leur marge (la place de l'espace qui les suivait) sont posées par RetroRemote.tsx
+   depuis remote-logic.ts, qui compte aussi leur largeur (lcdWidthEm). */
+.lcdIcon {
+  display: inline-block;
+  fill: currentColor;
+  vertical-align: baseline;
+}
+
+/* Le texte d'origine (accents, symboles), pour les lecteurs d'écran seulement : hors du flux, jamais peint. */
+.lcdSpoken {
+  position: absolute;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* La touche à rappuyer clignote lentement, comme les segments d'un magnétoscope qui attend ; la question, au-dessus,
+   reste allumée : le message se lit à tout instant. */
+.lcdBlink {
+  animation: lcdBlink 1.4s step-end infinite;
+}
+
+@keyframes lcdBlink {
+  0% { opacity: 1; }
+  70% { opacity: 0.15; }
+}
+
+/* Une touche sans effet sur un écran en grand (§ 8 ter) : la ligne de la touche à presser clignote deux fois, avec la
+   diode et à son temps (REMOTE_BLINK_MS, --remote-blink). Un signal bref, comme la diode : gardé avec « moins de
+   mouvement ». */
+.lcdFlash {
+  animation: lcdFlash var(--remote-blink) step-end both;
+}
+
+@keyframes lcdFlash {
+  0% { opacity: 0.15; }
+  25% { opacity: 1; }
+  50% { opacity: 0.15; }
+  75% { opacity: 1; }
+}
+
+/* L'annonce d'un écran en grand (§ 8.2) : la première ligne seule, très grande, dans une fenêtre de quelques cases,
+   centrée ; sa taille, sa largeur et le vide qui suit le texte sont posés par RetroRemote.tsx depuis remote-screens.ts.
+   Le texte entre par la droite. La logique (announceFrame) n'y met que des caractères entiers qui tiennent dans la
+   fenêtre : rien n'est rogné ici, aucun caractère ne peut être coupé. */
+.lcdAnnounce {
+  box-sizing: border-box;
+  display: block;
+  text-align: right;
+}
+
+.lcdScroll {
+  display: block;
+  overflow: hidden;
+}
+
+.lcdScrollText {
+  display: inline-block;
+}
+
+/* Une ligne trop longue défile d'un caractère entier à la fois (LcdScroll : le titre va et vient, un message défile une
+   fois et s'arrête sur sa fin) : son début est calé à gauche de sa place, comme une ligne d'afficheur, jamais un
+   caractère coupé au bord. */
+.lcdScrolling {
+  text-align: left;
+}
+
+/* « Moins de mouvement » : la confirmation ne clignote plus (WCAG 2.2.2, rien qui bouge ou clignote plus de 5 s sans
+   moyen de l'arrêter) ; le titre, mené par la page, ne défile plus (RetroRemote.tsx, mode `still`). Le message long
+   défile toujours une fois : sans cela, sa fin resterait illisible. La lumière, elle, reste à la pose de repos
+   (useTiltLight). */
+@media (prefers-reduced-motion: reduce) {
+  .lcdBlink {
+    animation: none;
+  }
+}
+
+/* Les zones d'appui : invisibles, posées sur les touches de la photo. */
+.key {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8%;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+/* Au clavier (PC), la touche sous le focus se voit. */
+.key:focus-visible {
+  box-shadow: 0 0 0 0.4em rgba(255, 255, 255, 0.55);
+}

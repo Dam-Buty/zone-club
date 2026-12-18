@@ -1191,6 +1191,8 @@ export const useStore = create<VideoClubState>()(
         hasCompletedTutorial: state.hasCompletedTutorial,
         // Le film dont le Cast court peut-être encore (page rechargée). Jamais l'état du Cast : adresse du film, drapeaux passagers.
         lastCastFilmId: state.lastCastFilmId,
+        // La taille des sous-titres sur la télé : retenue sur l'appareil, rejouée à chaque chargement du Cast.
+        castSubtitleSize: state.castSubtitleSize,
         // Le choix fait pour chaque film loué, avec le compte à qui il appartient : retenu sur l'appareil. Jamais la
         // version préférée : le serveur la tient.
         filmVersions: state.filmVersions, filmVersionsUser: state.filmVersionsUser,

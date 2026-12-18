@@ -1,3 +1,4 @@
+/* Le canevas n'est monté que pour les lignes de suivi de la pause et les barres de FF/RW (voir VHSEffects.tsx). */
 .overlay {
   position: absolute;
   inset: 0;

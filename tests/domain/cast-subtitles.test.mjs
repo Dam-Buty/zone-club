@@ -1,16 +1,13 @@
 /**
  * Sous-titres en cast — le receiver ne reçoit que le MP4, les WebVTT doivent
- * être déclarés en side-load. Ces tests couvrent la sélection des pistes et
- * l'ID à activer.
+ * être déclarés en side-load. Ces tests couvrent la sélection des pistes (l'ID à
+ * activer se calcule dans src/cast/cast-wire.ts, castSubtitleId).
  *
  * Run: node --test tests/domain/cast-subtitles.test.mjs
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  buildCastSubtitleTracks,
-  activeSubtitleId,
-} from '../../src/utils/cast-subtitles.ts';
+import { buildCastSubtitleTracks } from '../../src/utils/cast-subtitles.ts';
 
 const FR = 'https://club-storage.lazone.at/uuid/subs_fr.vtt';
 const EN = 'https://club-storage.lazone.at/uuid/subs_en.vtt';
@@ -46,18 +43,4 @@ test('CAST-SUBS: les URLs relatives du seed sont exclues', () => {
     subtitles_en: '/seed-media/sub.en.vtt',
   });
   assert.deepEqual(tracks, []);
-});
-
-test('CAST-SUBS: mapping de la piste sélectionnée', () => {
-  const tracks = buildCastSubtitleTracks({ subtitles: FR, subtitles_en: EN });
-
-  assert.equal(activeSubtitleId(tracks, 'fr'), 1);
-  assert.equal(activeSubtitleId(tracks, 'en'), 2);
-  assert.equal(activeSubtitleId(tracks, 'off'), null);
-});
-
-test('CAST-SUBS: langue absente → aucune piste active', () => {
-  const frOnly = buildCastSubtitleTracks({ subtitles: FR });
-  assert.equal(activeSubtitleId(frOnly, 'en'), null);
-  assert.equal(activeSubtitleId([], 'fr'), null);
 });

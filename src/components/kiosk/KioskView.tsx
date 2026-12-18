@@ -56,7 +56,7 @@ import {
   type DetailTab,
   type KioskTab,
 } from './kiosk-logic';
-import { followView, viewingAngle, type EyeDirection } from './viewing-angle';
+import { followView, viewingAngle, viewingAngleRuns, eyeOnResume, type EyeDirection } from './viewing-angle';
 import states from './KioskStates.module.css';
 import { useFilmTap, useLiftHold, useRentalEnd, useWaitingBonus } from './kiosk-hooks';
 import { myReservationFrom } from './kiosk-reservation-logic';
@@ -198,14 +198,18 @@ function usePhoneLayoutVars(screen: RefObject<HTMLDivElement | null>, castBar: b
  * dessus l'image se délave, vue d'en dessous elle s'assombrit, de côté sa teinte glisse, et le
  * reflet glisse sur la vitre. Écrit en variables CSS sur l'écran de la borne, à chaque image, sans
  * passer par React. Rien sur un appareil sans capteur (PC), ni sur iPhone, qui exigerait une
- * autorisation, ni pour qui a demandé moins de mouvement.
+ * autorisation, ni pour qui a demandé moins de mouvement, ni tant que le lecteur ou la borne cachée
+ * couvre l'écran (viewingAngleRuns : écouteur retiré, aucune image demandée). À chaque reprise l'effet repart
+ * de la vue courante (eyeOnResume : première mesure = écart nul), sans saut.
  */
-function useViewingAngle(screen: RefObject<HTMLDivElement | null>) {
+function useViewingAngle(screen: RefObject<HTMLDivElement | null>, covered: { playerOpen: boolean; hidden: boolean }) {
+  const { playerOpen, hidden } = covered;
   useEffect(() => {
     const el = screen.current;
-    if (!el || typeof window.DeviceOrientationEvent === 'undefined') return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let eye: EyeDirection | null = null;
+    const hasSensor = typeof window.DeviceOrientationEvent !== 'undefined';
+    const reducedMotion = hasSensor && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!el || !viewingAngleRuns({ playerOpen, hidden, reducedMotion, hasSensor })) return;
+    let eye: EyeDirection | null = eyeOnResume();
     let last = 0;
     let frame = 0;
     let sample: { alpha: number | null; beta: number; gamma: number } | null = null;
@@ -235,7 +239,7 @@ function useViewingAngle(screen: RefObject<HTMLDivElement | null>) {
       window.removeEventListener('deviceorientation', onOrientation);
       cancelAnimationFrame(frame);
     };
-  }, [screen]);
+  }, [screen, playerOpen, hidden]);
 }
 
 /**
@@ -310,7 +314,7 @@ export function KioskView() {
   const density = useScreenDensity();
   const screenRef = useRef<HTMLDivElement>(null);
   const layoutVars = usePhoneLayoutVars(screenRef, castBarFilm !== null);
-  useViewingAngle(screenRef);
+  useViewingAngle(screenRef, { playerOpen: isPlayerOpen, hidden: phoneLandscape });
   // Allumage du rétroéclairage à l'ouverture de la borne (.kWarm), une seule fois ; pas pour qui a
   // demandé moins de mouvement.
   const [warming, setWarming] = useState(() => typeof window !== 'undefined' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches);

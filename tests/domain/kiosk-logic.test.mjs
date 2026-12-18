@@ -482,6 +482,34 @@ test('DALLE: la bande tourne à 25 images par seconde, avec un ralenti en fin de
   assert.deepEqual(K.steppedScroll(0, 300, 0), [300], 'durée nulle : on y va d\'un coup');
 });
 
+test('DALLE: l\'angle de vue ne tourne pas sous le lecteur, ni borne cachée, ni sans capteur, ni à mouvement réduit', () => {
+  const base = { playerOpen: false, hidden: false, reducedMotion: false, hasSensor: true };
+  assert.equal(VA.viewingAngleRuns(base), true, 'borne visible : actif');
+  assert.equal(VA.viewingAngleRuns({ ...base, playerOpen: true }), false, 'le lecteur (et la télécommande) couvre la borne');
+  assert.equal(VA.viewingAngleRuns({ ...base, hidden: true }), false, 'borne non visible (paysage)');
+  assert.equal(VA.viewingAngleRuns({ ...base, reducedMotion: true }), false);
+  assert.equal(VA.viewingAngleRuns({ ...base, hasSensor: false }), false);
+});
+test('DALLE: à la reprise après le lecteur, la première mesure donne un écart nul, puis l\'effet suit', () => {
+  // L'œil d'avant la pause, tenu dans une autre posture : repartir de lui ferait sauter l'effet (dt = 0 -> il ne bouge pas).
+  const before = VA.followView(null, 0, 45, 0, 16).eye;
+  const stale = VA.followView(before, 0, 100, 20, 0);
+  assert.ok(Math.abs(stale.dBeta) > 10, 'témoin : un œil périmé donne un grand écart');
+  const first = VA.followView(VA.eyeOnResume(), 0, 100, 20, 0);
+  assert.ok(Math.abs(first.dBeta) < 1e-9 && Math.abs(first.dGamma) < 1e-9, 'écart nul (au bruit flottant près)');
+  const a = VA.viewingAngle(first.dBeta, first.dGamma);
+  assert.equal(a.washOut + a.darken + a.warm + a.cool, 0);
+  assert.ok(Math.abs(a.reflectX) < 1e-9 && Math.abs(a.reflectY) < 1e-9, 'le reflet ne saute pas');
+  const next = VA.followView(first.eye, 0, 110, 20, 16);
+  assert.ok(next.dBeta !== 0, 'ensuite l\'effet suit le geste');
+});
+test('DALLE: useViewingAngle consulte viewingAngleRuns et repart de eyeOnResume', () => {
+  const src = readText('src/components/kiosk/KioskView.tsx');
+  const hook = src.slice(src.indexOf('function useViewingAngle('), src.indexOf('function KioskRotate('));
+  assert.match(hook, /viewingAngleRuns\(/);
+  assert.match(hook, /eyeOnResume\(\)/);
+  assert.match(src, /useViewingAngle\(screenRef, \{ playerOpen: isPlayerOpen/);
+});
 test('DALLE: l\'angle de vue d\'une TN — délavée vue d\'en dessus, assombrie vue d\'en dessous', () => {
   const zero = { washOut: 0, darken: 0, warm: 0, cool: 0, reflectX: 0, reflectY: 0 };
   assert.deepEqual(VA.viewingAngle(0, 0), zero);

@@ -33,14 +33,19 @@
 import {
   castReduce, initialCastState, CAST_ACK_TIMEOUT_MS, CAST_REPORT_EVERY_MS, CAST_STATUS_TIMEOUT_MS,
 } from './cast-machine.ts';
+import { CAST_SCAN_MIN_INTERVAL_MS } from './cast-scan.ts';
 import type { CastCommand, CastEffect, CastEvent, CastMediaRequest, CastState } from './cast-machine.ts';
 import { loadRequestData, mediaStatusEvent } from './cast-wire.ts';
-import type { CastLoadData, CastMediaLike } from './cast-wire.ts';
 import { __resetCastSdkForTests, castNamespaces, loadCastSdk } from './cast-sdk.ts';
 import type {
-  CafCastSession, CafChromeCast, CafContext, CafContextEvent, CafFramework, CafLoadRequest, CafMedia,
+  CafCastSession, CafChromeCast, CafContext, CafContextEvent, CafFramework, CafMedia,
   CafRemotePlayer, CafRemotePlayerController,
 } from './cast-sdk.ts';
+import {
+  askRejoin, buildLoadRequest, deviceNameOf, editTvTracks, keepLoop, mediaStateOf, mediaStatusList, seekTv, sendTvCommand,
+  sessionMuted, statusEntry, stopTv, timedAck, trace,
+} from './cast-tv.ts';
+import type { TvTarget } from './cast-tv.ts';
 
 /** Ce que le service demande au reste de l'application (la tranche du store les branche sur l'API et sur lui). */
 export interface CastPorts {
@@ -104,6 +109,10 @@ let tickLoop: ReturnType<typeof setInterval> | null = null;
 let positionLoop: ReturnType<typeof setInterval> | null = null;
 let loadLoop: ReturnType<typeof setInterval> | null = null;
 let serverQueue: Promise<unknown> = Promise.resolve();
+/** Minuteur de l'intervalle entre deux sauts du défilement : tant qu'il court, un nouveau saut attend (voir scanSeek). */
+let scanHot: ReturnType<typeof setTimeout> | null = null;
+/** Le saut retardé, le plus récent seul : un saut plus récent le remplace (le dernier ordre gagne). */
+let pendingScan: Extract<CastEffect, { type: 'SCAN_SEEK' }> | null = null;
 
 // ---------------------------------------------------------------------------------------------------------
 // API
@@ -155,6 +164,9 @@ export function __resetCastForTests(): void {
   tickLoop = null;
   positionLoop = null;
   loadLoop = null;
+  if (scanHot !== null) clearTimeout(scanHot);
+  scanHot = null;
+  pendingScan = null;
   ports = null;
   state = initialCastState;
   listeners.clear();
@@ -194,47 +206,46 @@ export function sendCast(event: CastEvent): void {
  */
 export function setCastSubtitle(trackId: number | null): Promise<boolean> {
   const current = media;
-  const chromeCast = sdk?.chromeCast;
-  if (!current || !chromeCast) return Promise.resolve(false);
+  if (!current || !sdk) return Promise.resolve(false);
   if ((current.activeTrackIds?.[0] ?? null) === trackId) return Promise.resolve(true);
+  return orderTracks({ trackIds: trackId === null ? [] : [trackId], fontScale: null });
+}
+
+/**
+ * Change la taille des sous-titres sur la TV sans recharger le film ni changer de piste : les pistes actives COURANTES
+ * du média repartent avec le style (`fontScale`). Même règle d'accusé que setCastSubtitle : vrai quand la TV a accusé
+ * réception ; faux sans média, sur refus ou sans réponse — la liaison est alors revérifiée.
+ */
+export function setCastSubtitleScale(scale: number): Promise<boolean> {
+  const current = media;
+  if (!current || !sdk) return Promise.resolve(false);
+  return orderTracks({ trackIds: current.activeTrackIds ?? null, fontScale: scale });
+}
+
+/** Un ordre de pistes/style à la TV : un seul verdict, l'échéance vaut un échec, un échec fait revérifier la liaison. */
+function orderTracks(request: { trackIds: number[] | null; fontScale: number | null }): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
-    let done = false;
-    const deadline = setTimeout(() => finish(false), CAST_ACK_TIMEOUT_MS);
-    function finish(ok: boolean): void {
-      if (done) return;
-      done = true;
-      clearTimeout(deadline);
+    editTvTracks(tvTarget(), request, timedAck(CAST_ACK_TIMEOUT_MS, (ok) => {
       if (!ok) requestStatus();
       resolve(ok);
-    }
-    try {
-      const request = new chromeCast.media.EditTracksInfoRequest(trackId === null ? [] : [trackId]);
-      // Documenté avec des rappels ; selon les versions la CAF rend aussi une promesse : on accepte les deux.
-      const pending = current.editTracksInfo(request, () => finish(true), () => finish(false));
-      if (pending && typeof pending.then === 'function') pending.then(() => finish(true), () => finish(false));
-    } catch {
-      finish(false);
-    }
+    }));
   });
+}
+
+/** La cible des ordres à la télé : `session` est lue à la demande (la séance courante au moment de l'ordre). */
+function tvTarget(): TvTarget {
+  return {
+    media,
+    chromeCast: sdk?.chromeCast ?? null,
+    get session() {
+      return currentSession();
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------
 // La machine
 // ---------------------------------------------------------------------------------------------------------
-
-/**
- * Trace de recette, inerte tant que personne ne pose `window.__castTrace = []` dans la console (ou par CDP) : chaque
- * pas de la machine, et ce que le SDK rend au chargement. Ni adresse ni contenu d'événement : des noms et des numéros.
- * C'est elle qui a montré, sur le Pixel, où la réalité du SDK quittait nos hypothèses (voir l'en-tête).
- */
-function traceSink(): unknown[] | null {
-  const sink = (globalThis as { __castTrace?: unknown }).__castTrace;
-  return Array.isArray(sink) ? sink : null;
-}
-
-function trace(what: string, detail?: () => unknown): void {
-  traceSink()?.push({ at: new Date().toISOString().slice(11, 23), what, detail: detail?.() });
-}
 
 function apply(event: CastEvent): void {
   if (event.type === 'REQUEST_CAST') dropDeadLink();
@@ -292,8 +303,10 @@ function runEffect(effect: CastEffect): void {
     case 'OPEN_PICKER': openPicker(); return;
     case 'LOAD_MEDIA': loadMedia(effect.filmId, effect.media); return;
     case 'REQUEST_STATUS': requestStatus(); return;
+    case 'SCAN_SEEK': scanSeek(effect); return;
     case 'SEND_COMMAND': sendCommand(effect.command, effect.position, effect.paused); return;
     case 'STOP_AND_END_SESSION': stopAndEndSession(); return;
+    case 'STOP_MEDIA': stopMedia(); return;
     case 'START_TIMER': startPhaseTimer(effect.timer, effect.ms); return;
     case 'CLEAR_TIMER': clearPhaseTimer(effect.timer); return;
     case 'SERVER_OPEN': case 'SERVER_REPORT': case 'SERVER_CLOSE': toServer(effect); return;
@@ -360,14 +373,6 @@ function currentSession(): CafCastSession | null {
     return sdk.context.getCurrentSession();
   } catch {
     return null;                                     // chaque appelant en tire son événement (échec, hasSession)
-  }
-}
-
-function deviceNameOf(session: CafCastSession | null): string | null {
-  try {
-    return session?.getCastDevice()?.friendlyName || null;
-  } catch {
-    return null;                                     // l'événement part sans nom d'appareil
   }
 }
 
@@ -477,7 +482,7 @@ function onMediaUpdate(updated: CafMedia, isAlive: boolean): void {
 function reportMedia(from: CafMedia): void {
   let event: CastEvent;
   try {
-    event = mediaStatusEvent(from, receiverVolume());
+    event = mediaStatusEvent(from, receiverVolume(), sessionMuted(currentSession()));
   } catch {
     event = { type: 'STATUS_FAILED' };              // objet média illisible : la liaison est à vérifier
   }
@@ -532,36 +537,10 @@ function onMediaMessage(session: CafCastSession, message: unknown): void {
     fromTv({ type: 'NO_MEDIA' });
     return;
   }
-  const entry = statusEntry(status[0]);
+  const entry = statusEntry(status[0], media);
   if (entry === null) return;                        // entrée illisible : l'échéance tranchera
-  fromTv(mediaStatusEvent(entry, receiverVolume()));
+  fromTv(mediaStatusEvent(entry, receiverVolume(), sessionMuted(session)));
   setTimeout(() => adoptSessionMedia(session), 0);
-}
-
-/**
- * Une entrée brute du statut. Le récepteur peut omettre `media` quand il n'a pas changé : on reprend celui de la
- * séance média courante, si c'est la même.
- */
-function statusEntry(entry: unknown): CastMediaLike | null {
-  if (typeof entry !== 'object' || entry === null) return null;
-  const raw = entry as CastMediaLike & { mediaSessionId?: unknown };
-  const sameMedia = media !== null && raw.mediaSessionId !== undefined && raw.mediaSessionId === media.mediaSessionId;
-  if ((raw.media === undefined || raw.media === null) && sameMedia) return { ...raw, media: media?.media };
-  return raw;
-}
-
-function mediaStatusList(message: unknown): unknown[] | null {
-  let data = message;
-  if (typeof message === 'string') {
-    try {
-      data = JSON.parse(message);
-    } catch {
-      return null;                                   // voir l'appelant : l'échéance de la demande conclut
-    }
-  }
-  if (typeof data !== 'object' || data === null) return null;
-  const { type, status } = data as { type?: unknown; status?: unknown };
-  return type === 'MEDIA_STATUS' && Array.isArray(status) ? status : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -680,44 +659,6 @@ function loadMedia(filmId: number, request: CastMediaRequest): void {
   }
 }
 
-/** Pour la trace : l'état de l'objet média de la séance au moment où le chargement se dit réglé. */
-function mediaStateOf(session: CafCastSession): string {
-  try {
-    return session.getMediaSession()?.playerState ?? 'aucun';
-  } catch {
-    return 'illisible';
-  }
-}
-
-function buildLoadRequest(chromeCast: CafChromeCast, data: CastLoadData): CafLoadRequest {
-  const m = chromeCast.media;
-  const info = new m.MediaInfo(data.contentId, data.contentType);
-  info.streamType = m.StreamType.BUFFERED;
-  const metadata = new m.GenericMediaMetadata();
-  metadata.title = data.title;
-  info.metadata = metadata;
-  info.customData = data.customData;
-  // WebVTT side-loadés : le récepteur standard ne lit que les pistes texte. Déclarer des pistes impose le CORS au
-  // MP4 comme au VTT (le stockage l'envoie sur les deux).
-  if (data.tracks.length > 0) {
-    info.tracks = data.tracks.map((t) => {
-      const track = new m.Track(t.trackId, m.TrackType.TEXT);
-      track.trackContentId = t.trackContentId;
-      track.trackContentType = 'text/vtt';
-      track.subtype = m.TextTrackType.SUBTITLES;
-      track.name = t.name;
-      track.language = t.language;
-      track.customData = null;
-      return track;
-    });
-  }
-  const load = new m.LoadRequest(info);
-  load.autoplay = data.autoplay;
-  load.currentTime = data.currentTime;
-  load.activeTrackIds = data.activeTrackIds;
-  return load;
-}
-
 /**
  * REQUEST_STATUS : GET_STATUS sur le canal média (F2). La réponse revient par onMediaMessage ou par la séance
  * média ; silence au-delà de CAST_STATUS_TIMEOUT_MS → STATUS_FAILED ; exception ou rejet → statusSendFailed.
@@ -751,7 +692,7 @@ function requestStatus(): void {
  */
 function statusSendFailed(session: CafCastSession): void {
   if (rejoin === 'asked') return;                    // reprise en route
-  if (rejoin === 'none' && askRejoin(session)) {
+  if (rejoin === 'none' && askRejoin(session, sdk?.chromeCast ?? null)) {
     rejoin = 'asked';
     statusDeadline ??= setTimeout(statusFailed, CAST_STATUS_TIMEOUT_MS);
     rejoinLoop ??= setInterval(retryStatus, CAST_REJOIN_RETRY_MS);
@@ -791,17 +732,6 @@ function stopRejoinLoop(): void {
   rejoinLoop = null;
 }
 
-function askRejoin(session: CafCastSession): boolean {
-  try {
-    const id = session.getSessionId?.();
-    if (!id || !sdk || typeof sdk.chromeCast.requestSessionById !== 'function') return false;
-    sdk.chromeCast.requestSessionById(id);
-    return true;
-  } catch {
-    return false;                                    // l'appelant conclut : liaison perdue
-  }
-}
-
 function clearStatusDeadline(): void {
   if (statusDeadline !== null) clearTimeout(statusDeadline);
   statusDeadline = null;
@@ -819,46 +749,63 @@ function statusFailed(): void {
  * COMMAND_DONE ; refus, exception ou silence au-delà de CAST_ACK_TIMEOUT_MS → COMMAND_FAILED.
  */
 function sendCommand(command: CastCommand, position: number, paused: boolean): void {
+  // Le défilement est fini (retour au début) ou n'est plus : un saut encore en attente écraserait cet ordre.
+  if (command.kind === 'restart' || command.kind === 'toggle') pendingScan = null;
   const ack = commandAck();
-  const current = media;
-  try {
-    switch (command.kind) {
-      case 'toggle':
-        if (!current) return ack.failed();
-        if (paused) current.play(null, ack.done, ack.failed);
-        else current.pause(null, ack.done, ack.failed);
-        return;
-      case 'seekBy': {
-        if (!current || !sdk) return ack.failed();
-        const seek = new sdk.chromeCast.media.SeekRequest();
-        const target = Math.max(0, position + command.seconds);
-        seek.currentTime = state.duration > 0 ? Math.min(target, state.duration) : target;
-        current.seek(seek, ack.done, ack.failed);
-        return;
-      }
-      case 'volume': {
-        const session = currentSession();
-        if (!session) return ack.failed();
-        session.setVolume(Math.min(1, Math.max(0, command.level))).then(ack.done, ack.failed);
-        return;
-      }
-    }
-  } catch {
-    ack.failed();
-  }
+  // Le récepteur est à jour quand la promesse de setMute se règle : le statut dit alors `muted` (le SDK n'en parle pas seul).
+  const done = command.kind === 'mute' ? () => { ack.done(); if (media) reportMedia(media); } : ack.done;
+  sendTvCommand(tvTarget(), command, position, paused, state.duration, { done, failed: ack.failed });
 }
 
 /** Un accusé par commande : le premier verdict compte, l'échéance est toujours levée. */
 function commandAck(): { done: () => void; failed: () => void } {
-  let settledAck = false;
-  const deadline = setTimeout(() => verdict('COMMAND_FAILED'), CAST_ACK_TIMEOUT_MS);
-  function verdict(type: 'COMMAND_DONE' | 'COMMAND_FAILED'): void {
-    if (settledAck) return;
-    settledAck = true;
-    clearTimeout(deadline);
-    sendCast({ type });
+  return timedAck(CAST_ACK_TIMEOUT_MS, (ok) => sendCast({ type: ok ? 'COMMAND_DONE' : 'COMMAND_FAILED' }));
+}
+
+/**
+ * SCAN_SEEK : un saut du défilement. Deux sauts ne partent jamais à moins de CAST_SCAN_MIN_INTERVAL_MS : un saut trop
+ * tôt attend (un seul en attente, le plus récent), puis part ; deux sauts peuvent être en vol à la fois (changement de
+ * vitesse, arrêt), chacun avec son accusé — celui d'un `id` périmé, la machine l'ignore. Seul le dernier ordre compte :
+ * le saut remplacé n'est pas envoyé.
+ */
+function scanSeek(effect: Extract<CastEffect, { type: 'SCAN_SEEK' }>): void {
+  if (scanHot !== null) {
+    pendingScan = effect;
+    return;
   }
-  return { done: () => verdict('COMMAND_DONE'), failed: () => verdict('COMMAND_FAILED') };
+  scanHot = setTimeout(releaseScanGate, CAST_SCAN_MIN_INTERVAL_MS);   // avant l'envoi : un accusé immédiat doit déjà attendre
+  sendScanSeek(effect);
+}
+
+function releaseScanGate(): void {
+  scanHot = null;
+  const waiting = pendingScan;
+  pendingScan = null;
+  // La machine a pu quitter la télécommande (liaison perdue, autre version) : un saut vers l'ancien objet média n'a plus de sens.
+  if (waiting && state.phase === 'remote') scanSeek(waiting);
+}
+
+function sendScanSeek({ id, position, resume }: Extract<CastEffect, { type: 'SCAN_SEEK' }>): void {
+  // `at` : l'horloge d'ICI, à l'accusé (la machine ne lit jamais la sienne).
+  const ack = timedAck(CAST_ACK_TIMEOUT_MS, (ok) => sendCast(ok ? { type: 'SCAN_STEP_DONE', id, at: Date.now() } : { type: 'SCAN_STEP_FAILED', id }));
+  seekTv(tvTarget(), position, resume, ack);
+}
+
+/**
+ * STOP_MEDIA (STOP de la télécommande) : le média s'arrête, la séance Cast reste ouverte. Un saut de défilement en attente
+ * ne part plus. Accusé → HALT_DONE, et l'objet média arrêté n'est plus jamais repris (lookForMedia, adoptSessionMedia) ;
+ * refus, exception ou silence au-delà de CAST_ACK_TIMEOUT_MS → HALT_FAILED.
+ */
+function stopMedia(): void {
+  pendingScan = null;
+  const stopped = media;
+  stopTv(tvTarget(), timedAck(CAST_ACK_TIMEOUT_MS, (ok) => {
+    if (ok && stopped) {
+      deadMedia.add(stopped);
+      if (media === stopped) media = null;
+    }
+    sendCast({ type: ok ? 'HALT_DONE' : 'HALT_FAILED' });
+  }));
 }
 
 /**
@@ -963,14 +910,6 @@ function syncLoops(): void {
   loadLoop = keepLoop(loadLoop, state.phase === 'loading', CAST_LOAD_LOOK_EVERY_MS, lookForMedia);
 }
 
-function keepLoop(
-  loop: ReturnType<typeof setInterval> | null, wanted: boolean, ms: number, run: () => void,
-): ReturnType<typeof setInterval> | null {
-  if (wanted) return loop ?? setInterval(run, ms);
-  if (loop !== null) clearInterval(loop);
-  return null;
-}
-
 /** Position lue sur l'horloge de la séance média ; rien si elle n'a pas bougé (pause). */
 function sendPosition(): void {
   if (!media) return;
@@ -1010,6 +949,6 @@ function probeLink(): void {
   try {
     session.sendMessage(MEDIA_NAMESPACE, { type: 'GET_STATUS', requestId: ++statusRequestId }).then(undefined, () => undefined);
   } catch {
-    if (askRejoin(session)) trace('séance redemandée (sonde)');
+    if (askRejoin(session, sdk?.chromeCast ?? null)) trace('séance redemandée (sonde)');
   }
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readText } from '../helpers/repo.mjs';
+import * as RL from '../../src/components/player/remote/remote-logic.ts';
 
 // Le lecteur (src/components/player/VHSPlayer.tsx) ne décide plus rien du Cast : il lit la tranche `cast` du magasin et
 // demande par ses actions (docs/superpowers/specs/2026-11-18-cast-refonte-design.md, § 5.4). Avant, cinq effets et deux
@@ -44,8 +45,16 @@ test('CAST LECTEUR: il lit la machine, monte les panneaux, et dit d\'où l\'on v
   for (const needle of ['castView(', 'takeCastResume', '<CastPanels', 'RETOUR À LA BORNE', 'RETOUR VIDÉOCLUB']) {
     assert.ok(src.includes(needle), `VHSPlayer.tsx doit contenir ${needle}`);
   }
-  // « Retour » de la télécommande, « Fermer » de la liaison perdue : le lecteur se ferme, la TV continue.
+  // RETOUR de la télécommande : le lecteur se ferme, la TV continue.
   assert.ok(src.includes('onBack={closePlayer}'), 'le retour de la télécommande ferme le lecteur');
+  // Tâche 13f : sur un échec du Cast, PLAY relance comme « Réessayer » (sendToTv, la demande dans la pile de l'appui) et
+  // TÉLÉPHONE lance la lecture ici comme « Continuer sur ce téléphone » (handleWatchHere).
+  assert.ok(src.includes('onBack={closePlayer} onSendToTv={sendToTv} onWatchHere={() => handleWatchHere(true)}'), 'les gestes du lecteur passent à la télécommande');
+  // La télécommande couvre le lecteur exactement quand elle est là (remoteScreenFor, la décision des panneaux) : jamais
+  // un lecteur découvert, ni un en-tête sous la télécommande.
+  assert.match(src, /const remoteScreen = useStore\(remoteScreenOf\);\s*const remoteActive = remoteScreen !== null;/, 'remoteActive vient de remoteScreenFor (remoteScreenOf)');
+  // Le lecteur ne grossit jamais (règle du plan de la télécommande) : 1 568 lignes au commit bcbfdac.
+  assert.ok((src.match(/\n/g) ?? []).length <= 1568, 'VHSPlayer.tsx ne grossit pas');
   assert.ok(src.includes("playerFrom === 'kiosk'"), 'le libellé du retour suit l\'origine du lecteur');
 });
 
@@ -110,22 +119,25 @@ test('CAST LECTEUR: « Regarder sur TV » met d\'abord la vidéo d\'ici en pause
   assert.match(body, /^const handleWatchOnTV = useCallback\(\(\) => \{\s*(?:\/\/[^\n]*\n\s*)*videoRef\.current\?\.pause\(\);/, 'pause() avant toute autre chose');
 });
 
-test('CAST LECTEUR: une seule décision pour « BE KIND REWIND », ÉJECTER à la fin vue par la TV', () => {
+test('CAST LECTEUR: une seule décision pour « BE KIND REWIND », jamais à la fin vue par la TV', () => {
   const src = read(PLAYER);
   // Deux effets écrivaient pendingEject (la fin : vrai ; « l'ouverture » : faux, qui gagnait) : un seul décide.
   assert.equal(src.split('rewindPromptFor(').length - 1, 1, 'une seule décision');
   assert.match(src, /tv: view === 'ended' \? 'ended'/, 'la décision connaît la fin vue par la TV');
-  assert.ok(src.includes("setPendingEject(decision === 'eject')"), 'ÉJECTER ou NON MERCI selon la décision');
-  // Hors de la décision, seul STOP (lecture locale à 80 %) ouvre une proposition NON MERCI.
+  // Tâche 13e : la fin vue par la TV reste sur la télécommande (§ 8 ter) — plus d'ÉJECTER décidé, plus de fermeture.
+  assert.ok(!src.includes("decision === 'eject'") && !src.includes("decision === 'close'"), 'les branches eject et close sont parties');
+  // NON MERCI : la proposition de l'ouverture (la décision) et celle de STOP (lecture locale à 80 %), seulement.
   const nonMerci = /setPendingEject\(false\);\s*setRewindPhase\('prompt'\)/g;
-  assert.equal((src.match(nonMerci) ?? []).length, 1, 'une seule proposition NON MERCI hors décision');
-  assert.match(callback(src, 'handleStop'), nonMerci, 'et c\'est celle de STOP');
+  assert.equal((src.match(nonMerci) ?? []).length, 2, 'deux propositions NON MERCI');
+  assert.match(callback(src, 'handleStop'), nonMerci, 'dont celle de STOP');
   assert.ok(!/useEffect\(\(\) => \{\s*if \(view !== 'ended'/.test(src), 'plus d\'effet de fin séparé');
 });
 
 test('CAST LECTEUR: rien de périmé ne reparaît, les lignes du Cast restent à portée', () => {
   const src = read(PLAYER);
-  assert.match(src, /if \(view !== 'remote'\) setRemoteError\(prev => \(prev === TV_SUBTITLE_ERROR \? null : prev\)\);/, 'erreur de sous-titres effacée hors télécommande');
+  // Le message d'échec des sous-titres sur la télé est parti avec la rangée STFR/STEN (tâche 11) : un refus fait
+  // clignoter la diode de la télécommande. `remoteError` ne porte plus que l'échec d'AirPlay, dans l'en-tête.
+  assert.ok(!src.includes('TV_SUBTITLE_ERROR'), 'plus de message de sous-titres à effacer');
   assert.match(src, /if \(view !== 'other-on-tv'\) setConfirmReplace\(false\);/, 'la question « Remplacer » tombe avec son bandeau');
   assert.match(src, /const castLineShown = view === 'other-on-tv' \|\| \(noticeHere !== null && !castMissing\);/, 'ligne du Cast affichée');
   // Ni sous une ligne du Cast, ni sans version lisible (relecture d'ensemble de la partie A, I4) : la note « Ce film n'a
@@ -139,11 +151,17 @@ test('CAST LECTEUR: la reprise, la fin, le clavier', () => {
   const src = read(PLAYER);
   assert.ok(/takeCastResume\(currentPlayingFilm\)/.test(src), 'la reprise locale est prise une fois');
   assert.ok(/position \?\? rental\?\.watchPosition/.test(src), 'position inconnue → celle de la location');
-  assert.ok(callback(src, 'ejectAfterPrompt').includes('castDismiss()'), 'proposition fermée → castDismiss');
+  // Tâche 13e : sortir de la fin vue par la TV, c'est RETOUR sur la télécommande (useRemoteEnd : le lecteur se ferme,
+  // puis castDismiss) ; le lecteur n'éjecte plus rien de la TV.
+  assert.ok(!src.includes('ejectAfterPrompt'), 'plus d\'éjection de la fin vue par la TV dans le lecteur');
   // Pendant un Cast, Échap et E ferment le lecteur, la TV continue.
   const keys = src.slice(src.indexOf('if (remoteActive) {', src.indexOf('handleKeyDown')), src.indexOf('if (rewindingToStart)', src.indexOf('handleKeyDown')));
   assert.ok(keys.includes("e.key === 'Escape'") && keys.includes("e.key === 'e'") && keys.includes('closePlayer()'), 'Échap / E → closePlayer');
   assert.ok(!keys.includes('handleEject') && !keys.includes('handleStop'), 'jamais l\'éjection locale pendant un Cast');
+  // Tour de correction 1 de la tâche 13e : à la fin du film, Échap et E sont RETOUR sur la télécommande (remoteShortcut) —
+  // le lecteur ne se ferme pas de lui-même, sans question ni castDismiss. Tâche 13f : de même sur l'attente, la liaison
+  // perdue et l'échec ; le lecteur ne les prend que pendant le film.
+  assert.match(keys, /if \(remoteScreen === 'film' && \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\)\) closePlayer\(\);/, 'hors du film, la télécommande prend Échap et E');
 });
 
 test('CAST LECTEUR: les messages et le bandeau d\'un autre film viennent des libellés purs', () => {
@@ -165,10 +183,9 @@ test('CAST LECTEUR: les styles du Cast ont quitté la feuille du lecteur, aucune
   for (const name of new Set([...read(PLAYER).matchAll(/\bstyles\.(\w+)/g)].map((m) => m[1]))) {
     assert.ok(new RegExp(`\\.${name}\\b`).test(css), `.${name} manque dans VHSPlayer.module.css`);
   }
-  const castCss = read('src/components/player/CastPanels.module.css');
-  for (const name of new Set([...read(PLAYER).matchAll(/\bcastStyles\.(\w+)/g)].map((m) => m[1]))) {
-    assert.ok(new RegExp(`\\.${name}\\b`).test(castCss), `.${name} manque dans CastPanels.module.css`);
-  }
+  // Tâche 13f : la feuille des panneaux du Cast est partie avec eux ; le lecteur n'en emploie aucune classe.
+  assert.ok(!fs.existsSync(path.join(ROOT, 'src/components/player/CastPanels.module.css')), 'CastPanels.module.css retirée');
+  assert.ok(!/\bcastStyles\./.test(read(PLAYER)), 'aucune classe des panneaux du Cast dans le lecteur');
 });
 
 // Relecture finale, A3 : sans location le lecteur ne dessine rien ; il se ferme de lui-même une fois les données
@@ -210,7 +227,50 @@ test('CAST LECTEUR B13: l\'invite dit « Continuer sur ce téléphone / cette ta
   assert.ok(!src.includes('Continuer sur smartphone'), 'plus de libellé en dur');
   assert.ok(src.includes('continueHereLabel(here)'), 'le libellé des panneaux');
   assert.ok(/const \[here\] = useState\(readHereLabel\)/.test(src), 'l\'appareil lu comme les panneaux le lisent');
-  assert.ok(/export function readHereLabel\(/.test(read('src/components/player/CastPanels.tsx')), 'une seule lecture de l\'appareil');
+  // Une seule lecture de l'appareil, dans un module neutre : le lecteur, les panneaux et la télécommande l'importent.
+  assert.ok(/export function readHereLabel\(/.test(read('src/components/player/here-label.ts')), 'une seule lecture de l\'appareil');
+  assert.ok(src.includes("import { readHereLabel } from './here-label';"), 'le lecteur la prend dans here-label.ts');
+});
+
+// Tâche 11 de la télécommande rétro (spec 2026-12-15-telecommande-retro-design.md, § 2, 5, 6.5) : la télécommande
+// photographiée porte VF, VO, ST FR, ST EN ; le lecteur perd la rangée STFR/STEN et sa bascule de sous-titres.
+test('TÉLÉCOMMANDE LECTEUR: la rangée STFR/STEN quitte le lecteur, qui maigrit', () => {
+  const src = read(PLAYER);
+  for (const gone of ['castSubtitleRow', 'TV_SUBTITLE_ERROR', 'subtitleToTv', 'castSubtitle(', 'castStyles', 'subtitles={']) {
+    assert.ok(!src.includes(gone), `VHSPlayer.tsx contient encore ${gone}`);
+  }
+  const lines = (src.match(/\n/g) ?? []).length;
+  assert.ok(lines < 1640, `VHSPlayer.tsx compte ${lines} lignes, il en comptait 1 640 à 6bc4ab7`);
+});
+
+test('TÉLÉCOMMANDE LECTEUR: pendant un Cast, Échap et E referment ; Espace, ←, →, M, T sont les touches de la télécommande', () => {
+  const src = read(PLAYER);
+  // La branche du Cast du lecteur ne garde que la sortie : la télé continue.
+  const keys = src.slice(src.indexOf('if (remoteActive) {', src.indexOf('handleKeyDown')), src.indexOf('if (rewindingToStart)', src.indexOf('handleKeyDown')));
+  // Pendant le film ; à la fin du film, Échap et E sont RETOUR sur la télécommande (tour de correction 1 de la tâche 13e).
+  assert.match(keys, /if \(remoteScreen === 'film' && \(e\.key === 'Escape' \|\| e\.key === 'e' \|\| e\.key === 'E'\)\) closePlayer\(\);\s*return;\s*\}/, 'Échap / E → closePlayer, rien d\'autre');
+  for (const gone of ["' '", 'castToggle', 'cycleSubtitle', 'castVersion', 'ArrowLeft', "'m'", "'t'"]) {
+    assert.ok(!keys.includes(gone), `la branche du Cast du lecteur traite encore ${gone}`);
+  }
+  // Les quatre raccourcis de la spec (§ 5 : Espace, ←, →, M) et T vont à la tranche par la télécommande, comme le doigt :
+  // la touche choisie (remoteShortcut), puis sa commande (keyAction), puis l'action de la tranche (useRemoteKeys).
+  const ctx = { busy: false, scan: null, swapping: false, muted: false, offer: { vf: true, vo: true, fr: true, en: true }, current: { audio: 'vo', subtitle: 'off' }, subtitleSize: 'normal' };
+  const command = (key) => RL.keyAction(RL.remoteShortcut({ key, repeat: false, modified: false, inField: false }, ctx), ctx);
+  assert.deepEqual(command(' '), { kind: 'toggle' });
+  assert.deepEqual(command('ArrowLeft'), { kind: 'scan', direction: -1 });
+  assert.deepEqual(command('ArrowRight'), { kind: 'scan', direction: 1 });
+  assert.deepEqual(command('m'), { kind: 'mute' });
+  assert.deepEqual(command('t'), { kind: 'version', version: { audio: 'vo', subtitle: 'fr' } }, 'T : tout changement de version par castVersion');
+  // Arbitrage du contrôleur (tâche 11) : les raccourcis vivent dans la télécommande (useRemoteKeys), qui les écoute tant
+  // qu'elle est affichée ; le lecteur ne garde qu'Échap et E.
+  const hook = read('src/components/player/remote/useRemoteKeys.ts');
+  assert.ok(/window\.addEventListener\('keydown', \w+\)/.test(hook), 'la télécommande écoute le clavier');
+  const shortcut = hook.slice(hook.indexOf('remoteShortcut('), hook.indexOf('remoteShortcut(') + 400);
+  assert.ok(shortcut.includes('engine.tap(key)'), 'un raccourci est une tape sur la touche');
+  assert.ok(!src.includes('remoteShortcut') && !src.includes('castScan') && !src.includes('castMute'), 'aucun raccourci de la télé dans VHSPlayer.tsx');
+  for (const call of ["case 'toggle': return l.castToggle();", "case 'scan': return l.castScan(action.direction);", "case 'mute': return l.castMute();", 'if (!l.castVersion(l.filmId, action.version, refuseSubtitles)) blinkDiode();']) {
+    assert.ok(hook.includes(call), `la télécommande demande à la tranche : ${call}`);
+  }
 });
 
 // Tâche 8 des versions (spec 2026-11-19-versions-et-erreurs-de-lecture, § 4.1, 4.3 b et 4.4) : le lecteur ne tient plus

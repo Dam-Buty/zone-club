@@ -1,0 +1,279 @@
+{
+ "_source": "Maquette v12 validée par Rusmir le 15/12/2026 (docs/superpowers/specs/2026-12-15-telecommande-retro/maquette-disposition.webp), relevée par tools/telecommande (getBoundingClientRect). Unités : mm, origine en haut à gauche de la face avant, y vers le bas.",
+ "echelle_mm_par_px_maquette": 0.14564,
+ "corps": {
+  "l": 60.0,
+  "h": 125.25,
+  "epaisseur": 16.0,
+  "rayon_angles": 3.0
+ },
+ "touches": {
+  "tv": {
+   "x": 3.19,
+   "y": 25.27,
+   "l": 15.55,
+   "h": 6.03,
+   "couleur": "noire",
+   "inscription": "TV"
+  },
+  "telephone": {
+   "x": 22.22,
+   "y": 25.27,
+   "l": 15.55,
+   "h": 6.03,
+   "couleur": "noire",
+   "inscription": "TÉLÉPHONE"
+  },
+  "retour": {
+   "x": 41.25,
+   "y": 25.27,
+   "l": 15.55,
+   "h": 6.03,
+   "couleur": "rouge",
+   "inscription": "RETOUR"
+  },
+  "vf": {
+   "x": 4.78,
+   "y": 40.07,
+   "l": 14.57,
+   "h": 7.08,
+   "couleur": "noire",
+   "inscription": "VF"
+  },
+  "vo": {
+   "x": 22.71,
+   "y": 40.07,
+   "l": 14.57,
+   "h": 7.08,
+   "couleur": "noire",
+   "inscription": "VO"
+  },
+  "mute": {
+   "x": 40.65,
+   "y": 40.07,
+   "l": 14.57,
+   "h": 7.08,
+   "couleur": "noire",
+   "inscription": "MUTE"
+  },
+  "st-fr": {
+   "x": 4.78,
+   "y": 52.01,
+   "l": 14.57,
+   "h": 7.08,
+   "couleur": "noire",
+   "inscription": "ST FR"
+  },
+  "st-en": {
+   "x": 22.71,
+   "y": 52.01,
+   "l": 14.57,
+   "h": 7.08,
+   "couleur": "noire",
+   "inscription": "ST EN"
+  },
+  "taille-st": {
+   "x": 40.65,
+   "y": 52.01,
+   "l": 14.57,
+   "h": 7.08,
+   "couleur": "noire",
+   "inscription": "TAILLE ST"
+  },
+  "light": {
+   "x": 46.6,
+   "y": 1.5,
+   "l": 8.6,
+   "h": 3.7,
+   "couleur": "noire",
+   "inscription": "LIGHT",
+   "_note": "15/12 : déplacée à gauche du flanc arrondi, à droite de la vitre infrarouge (Rusmir : « le bouton LIGHT est mal intégré »)"
+  },
+  "rew": {
+   "x": 4.59,
+   "y": 74.75,
+   "l": 11.16,
+   "h": 11.53,
+   "couleur": "grise",
+   "inscription": "⏮ REW"
+  },
+  "back": {
+   "x": 18.74,
+   "y": 74.75,
+   "l": 11.16,
+   "h": 11.53,
+   "couleur": "grise",
+   "inscription": "◀◀ BACK"
+  },
+  "ff": {
+   "x": 32.89,
+   "y": 74.75,
+   "l": 11.16,
+   "h": 11.53,
+   "couleur": "grise",
+   "inscription": "▶▶ FF"
+  },
+  "stop": {
+   "x": 4.59,
+   "y": 89.43,
+   "l": 11.16,
+   "h": 13.63,
+   "couleur": "grise",
+   "inscription": "■ STOP"
+  },
+  "play": {
+   "x": 19.45,
+   "y": 89.43,
+   "l": 23.9,
+   "h": 13.63,
+   "couleur": "grise",
+   "inscription": "▶ ❚❚ PLAY / PAUSE"
+  },
+  "vol-plus": {
+   "x": 46.9,
+   "y": 75.59,
+   "l": 8.65,
+   "h": 11.68,
+   "couleur": "noire",
+   "inscription": "▲"
+  },
+  "vol-moins": {
+   "x": 46.9,
+   "y": 90.65,
+   "l": 8.65,
+   "h": 11.68,
+   "couleur": "noire",
+   "inscription": "▼"
+  }
+ },
+ "variantes_telephone": [
+  "TÉLÉPHONE",
+  "ORDINATEUR",
+  "TABLETTE"
+ ],
+ "bascule_volume": {
+  "x": 46.9,
+  "y": 75.59,
+  "l": 8.65,
+  "h": 26.73
+ },
+ "voyants": {
+  "tv": {
+   "x": 16.78,
+   "y": 26.19,
+   "l": 0.92,
+   "h": 0.92
+  },
+  "telephone": {
+   "x": 35.81,
+   "y": 26.19,
+   "l": 0.92,
+   "h": 0.92
+  },
+  "vf": {
+   "x": 17.39,
+   "y": 40.99,
+   "l": 0.92,
+   "h": 0.92
+  },
+  "vo": {
+   "x": 35.32,
+   "y": 40.99,
+   "l": 0.92,
+   "h": 0.92
+  },
+  "mute": {
+   "x": 53.26,
+   "y": 40.99,
+   "l": 0.92,
+   "h": 0.92
+  },
+  "st-fr": {
+   "x": 17.39,
+   "y": 52.93,
+   "l": 0.92,
+   "h": 0.92
+  },
+  "st-en": {
+   "x": 35.32,
+   "y": 52.93,
+   "l": 0.92,
+   "h": 0.92
+  }
+ },
+ "diode": {
+  "x": 29.49,
+  "y": 2.4,
+  "l": 1.02,
+  "h": 1.02
+ },
+ "fenetre_infrarouge": {
+  "x": 0.0,
+  "y": 0.0,
+  "l": 60.0,
+  "h": 6.01
+ },
+ "afficheur": {
+  "x": 2.33,
+  "y": 7.75,
+  "l": 55.34,
+  "h": 15.15
+ },
+ "zones": [
+  {
+   "titre": "RÉGLAGES",
+   "x": 2.33,
+   "y": 37.17,
+   "l": 55.34,
+   "h": 26.28
+  },
+  {
+   "titre": "MAGNÉTOSCOPE",
+   "x": 2.33,
+   "y": 71.6,
+   "l": 55.34,
+   "h": 33.85
+  }
+ ],
+ "impressions": [
+  {
+   "texte": "— DIFFUSION —",
+   "x": 2.33,
+   "y": 32.36,
+   "l": 35.73,
+   "h": 1.6
+  },
+  {
+   "texte": "— SON —",
+   "x": 3.97,
+   "y": 48.27,
+   "l": 52.06,
+   "h": 1.6
+  },
+  {
+   "texte": "— SOUS-TITRES —",
+   "x": 3.97,
+   "y": 60.21,
+   "l": 52.06,
+   "h": 1.6
+  }
+ ],
+ "aluminium": {
+  "x": 0.0,
+  "y": 115.93,
+  "l": 60.0,
+  "h": 9.32
+ },
+ "touche": {
+  "rayon_angles": 0.8,
+  "hauteur_hors_boitier": 0.7,
+  "course": 0.8,
+  "enfoncement_fin_de_course": 0.15,
+  "_course": "15/12 (3e retour de Rusmir : « trop hautes relevées, pas assez enfoncées ») : relevée 0,7 mm hors du boîtier ; enfoncée = course 0,8 + 0,15 mm, le dessus finit 0,25 mm SOUS la face, dans son trou (avant : 1,19 mm et 0,17 mm au-dessus, écart invisible à l'image)"
+ },
+ "zone_utile": {
+  "haut": 0.0,
+  "bas": 105.45
+ },
+ "_retour": "15/12 : légende « AU VIDÉOCLUB » sous RETOUR retirée (choix de Rusmir, spec § 4 : « RETOUR » seul ; venu de la borne, RETOUR ramène à la borne, la destination s'écrit sur l'afficheur)"
+}

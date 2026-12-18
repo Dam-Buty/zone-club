@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as CL from '../../src/cast/cast-labels.ts';
 import {
-  CAST_CHOOSING_TEXT, CAST_UNAVAILABLE_TEXT, NO_VOLUME_GESTURE, castBackLabel, castChipLabel, castChipLook, castDeviceLabel,
-  castNoticeView, castOtherFilmText, castWaitingParts, continueHereLabel, formatCastTime, volumeDragged, volumeSettle,
-  volumeShown,
+  CAST_UNAVAILABLE_TEXT, NO_VOLUME_GESTURE, castBackLabel, castChipLabel, castChipLook, castDeviceLabel,
+  castNoticeView, castOtherFilmText, castScanLabel, continueHereLabel, volumeDragged, volumeSettle,
+  volumeShown, castSubtitleScale, castSubtitleSizeLcd, nextSubtitleSize,
 } from '../../src/cast/cast-labels.ts';
 import { castOwnsFilm, initialCastState } from '../../src/cast/cast-machine.ts';
 import { watchHereLabel } from '../../src/components/kiosk/kiosk-logic.ts';
@@ -11,8 +12,6 @@ import { watchHereLabel } from '../../src/components/kiosk/kiosk-logic.ts';
 // Les décisions des panneaux du Cast qui se prennent sans React (src/cast/cast-labels.ts) : ce que dit chaque
 // libellé, et surtout ce qu'il dit quand le nom de la télé est inconnu (page rechargée : `deviceName` est null).
 // Les textes sont ceux de contraintes.md, apostrophes et points de suspension typographiques compris.
-
-const text = (parts) => `${parts.before}${parts.device}${parts.after}`;
 
 test('CAST LIBELLÉS: le nom de la télé, ou « la télé » quand il est inconnu', () => {
   assert.equal(castDeviceLabel('Téléviseur Pièce à vivre'), 'Téléviseur Pièce à vivre');
@@ -22,22 +21,11 @@ test('CAST LIBELLÉS: le nom de la télé, ou « la télé » quand il est incon
   assert.equal(castDeviceLabel('   '), 'la télé');
 });
 
-test('CAST LIBELLÉS: l\'attente dit où en est la connexion', () => {
-  assert.equal(text(castWaitingParts('connecting', 'Salon')), 'Connexion à Salon…');
-  assert.equal(text(castWaitingParts('loading', 'Salon')), 'Lancement du film sur Salon…');
-  assert.equal(text(castWaitingParts('connecting', null)), 'Connexion à la télé…');
-  assert.equal(text(castWaitingParts('loading', null)), 'Lancement du film sur la télé…');
-  // Le sélecteur ouvert n'a encore aucun nom à donner : la phrase est celle d'avant.
-  assert.equal(CAST_CHOOSING_TEXT, 'Choisis ton appareil dans la fenêtre Google Cast.');
-});
-
-test('CAST LIBELLÉS: le nom n\'est mis en pastille que s\'il est connu', () => {
-  assert.equal(castWaitingParts('connecting', 'Salon').named, true);
-  assert.equal(castWaitingParts('loading', 'Salon').named, true);
-  // « la télé » n'est pas un nom : il reste du texte courant.
-  assert.equal(castWaitingParts('connecting', null).named, false);
-  assert.equal(castWaitingParts('loading', null).named, false);
-  assert.equal(castWaitingParts('loading', '').named, false);
+// Tâche 13f (spec 2026-12-15-telecommande-retro-design.md, § 8 ter) : l'attente se dit sur l'afficheur de la télécommande
+// (screenLcd, remote-screens.test.mjs) ; les mots de l'ancien panneau d'attente sont partis avec lui.
+test('CAST LIBELLÉS: les mots de l\'ancien panneau d\'attente sont partis avec lui', () => {
+  assert.equal('castWaitingParts' in CL, false);
+  assert.equal('CAST_CHOOSING_TEXT' in CL, false);
 });
 
 test('CAST LIBELLÉS: la puce dit ce que fait la télé, seulement quand elle a un film à signaler', () => {
@@ -103,25 +91,6 @@ test('CAST MESSAGES: un autre film sur la TV — bandeau et confirmation avant d
   // Titre inconnu (rayon pas chargé) : « Un film », en minuscule au milieu de la question ; nom inconnu : « la télé ».
   assert.deepEqual(castOtherFilmText(null, null), { banner: 'Un film est en cours sur la télé', confirm: 'Remplacer un film sur la télé ?' });
   assert.equal(castOtherFilmText('   ', 'Salon').banner, 'Un film est en cours sur Salon');
-});
-
-test('CAST LIBELLÉS: le temps, en m:ss puis h:mm:ss', () => {
-  assert.equal(formatCastTime(0), '0:00');
-  assert.equal(formatCastTime(9), '0:09');
-  assert.equal(formatCastTime(59), '0:59');
-  assert.equal(formatCastTime(61), '1:01');
-  assert.equal(formatCastTime(600), '10:00');
-  assert.equal(formatCastTime(3599), '59:59');
-  assert.equal(formatCastTime(3600), '1:00:00');
-  assert.equal(formatCastTime(3725), '1:02:05');
-  // Les secondes se tronquent, elles ne s'arrondissent pas : 59,9 s n'est pas encore une minute.
-  assert.equal(formatCastTime(59.9), '0:59');
-});
-
-test('CAST LIBELLÉS: un temps que la TV n\'a pas donné s\'affiche 0:00, pas NaN', () => {
-  assert.equal(formatCastTime(NaN), '0:00');
-  assert.equal(formatCastTime(Infinity), '0:00');
-  assert.equal(formatCastTime(-5), '0:00');
 });
 
 test('CAST LIBELLÉS: la puce n\'a un point que si elle a quelque chose à dire, et ne respire que télécommande allumée', () => {
@@ -193,4 +162,30 @@ test('CAST VOLUME: relâcher sur le volume de la TV n\'envoie rien et rend le cu
   const none = volumeSettle(NO_VOLUME_GESTURE, { release: true, ...idle });
   assert.equal(none.send, null);
   assert.equal(none.clear, false);
+});
+
+test('CAST LIBELLÉS: une version qui ne se lance pas dit laquelle, et que le film continue dans l\'autre', () => {
+  const view = castNoticeView('version_failed', 'Salon', { failed: 'VO', kept: 'VF' });
+  assert.equal(view.text, 'La VO ne se lance pas sur Salon. Le film continue en VF.');
+  assert.equal(view.retry, false); assert.equal(view.mirroring, false);
+  assert.equal(castNoticeView('version_failed', null, { failed: 'VF', kept: 'VO' }).text, 'La VF ne se lance pas sur la télé. Le film continue en VO.');
+  // Les autres messages ne changent pas, avec ou sans détail.
+  assert.equal(castNoticeView('load_failed', 'Salon').text, "Le film n'a pas pu démarrer sur Salon");
+  assert.equal(castNoticeView('load_failed', 'Salon', { failed: 'VO', kept: 'VF' }).retry, true);
+});
+
+test('CAST LIBELLÉS: le défilement se lit FF ou REW suivi de sa vitesse, rien sans défilement', () => {
+  assert.equal(castScanLabel({ direction: 1, speed: 2 }), 'FF x2');
+  assert.equal(castScanLabel({ direction: 1, speed: 4 }), 'FF x4');
+  assert.equal(castScanLabel({ direction: -1, speed: 2 }), 'REW x2');
+  assert.equal(castScanLabel({ direction: -1, speed: 4 }), 'REW x4');
+  assert.equal(castScanLabel(null), null);
+});
+
+test('CAST LIBELLÉS: la taille des sous-titres — échelle, libellé de l\'écran et cycle', () => {
+  assert.deepEqual(['normal', 'grand', 'tres-grand'].map(castSubtitleScale), [1, 1.5, 2]);
+  assert.deepEqual(['normal', 'grand', 'tres-grand'].map(castSubtitleSizeLcd), ['ST NORMAL', 'ST GRAND', 'ST TRÈS GRAND']);
+  assert.equal(nextSubtitleSize('normal'), 'grand');
+  assert.equal(nextSubtitleSize('grand'), 'tres-grand');
+  assert.equal(nextSubtitleSize('tres-grand'), 'normal', 'la boucle se referme');
 });

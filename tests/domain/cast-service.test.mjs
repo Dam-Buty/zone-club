@@ -4,6 +4,7 @@ import { installFakeCastSdk, MEDIA_NAMESPACE } from '../helpers/fake-cast-sdk.mj
 import {
   castView, CAST_ACK_TIMEOUT_MS, CAST_LOAD_TIMEOUT_MS, CAST_REPORT_EVERY_MS, CAST_STATUS_TIMEOUT_MS,
 } from '../../src/cast/cast-machine.ts';
+import { CAST_SCAN_MIN_INTERVAL_MS } from '../../src/cast/cast-scan.ts';
 
 // Le service Cast (src/cast/cast-service.ts) devant un faux SDK (tests/helpers/fake-cast-sdk.mjs) qui rejoue ce
 // que fait le vrai sur le Pixel 9a (mesuré le 18/11/2026). Chaque cas part d'une page neuve
@@ -282,6 +283,211 @@ test('CAST SERVICE: le volume du récepteur change → la télécommande le suit
   const { fake, state } = await remoteOn(t);
   fake.controller.setVolume(0.4);
   assert.equal(state().volume, 0.4);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Défilement, retour au début, son coupé (tâche 4 de la télécommande rétro)
+// ---------------------------------------------------------------------------------------------------------
+
+const scanKey = (direction = 1, at = Date.now()) => service.sendCast({ type: 'SCAN', direction, at });
+
+test('CAST SERVICE T4: un saut de défilement part en PLAYBACK_PAUSE ; l\'accusé suivant attend 100 ms', async (t) => {
+  const { fake, state } = await remoteOn(t);
+  scanKey(1);
+  assert.deepEqual(fake.calls.seeks, [{ currentTime: 10, resumeState: 'PLAYBACK_PAUSE' }]);
+  assert.equal(state().scan?.id, 1);
+  // l'accusé est immédiat (réponse 'ok') : la machine demande le saut suivant tout de suite, le service le retarde
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS - 1);
+  assert.equal(fake.calls.seeks.length, 1, 'jamais deux sauts à moins de 100 ms');
+  t.mock.timers.tick(1);
+  assert.equal(fake.calls.seeks.length, 2, 'retardé, pas perdu');
+  assert.equal(fake.calls.seeks[1].resumeState, 'PLAYBACK_PAUSE');
+  assert.ok(fake.calls.seeks[1].currentTime > 10, 'le saut avance');
+});
+
+test('CAST SERVICE T4: SCAN_STEP_DONE porte l\'horloge du service (la machine ne lit jamais la sienne)', async (t) => {
+  const { fake } = await remoteOn(t);
+  scanKey(1, Date.now() - 5000);                       // dernier saut parti il y a 5 s
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS);
+  // vitesse 2 × (≈5 s écoulées jusqu'à l'accusé) = ≈10 s de plus que les 10 s de départ
+  assert.ok(Math.abs(fake.calls.seeks[1].currentTime - 20) < 1, `saut vers ${fake.calls.seeks[1].currentTime}`);
+});
+
+test('CAST SERVICE T4: l\'arrêt du défilement relance la lecture (PLAYBACK_START), deux sauts en vol', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);                                          // ×2 : saut 1
+  assert.equal(fake.calls.seeks.length, 1);
+  scanKey(1);                                          // ×4 : id neuf, le saut 1 est encore en vol
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS);
+  assert.equal(fake.calls.seeks.length, 2, 'deux sauts en vol');
+  scanKey(1);                                          // arrêt
+  assert.equal(state().scan, null);
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS);
+  assert.equal(fake.calls.seeks.length, 3);
+  assert.equal(fake.calls.seeks[2].resumeState, 'PLAYBACK_START');
+});
+
+test('CAST SERVICE T4: un saut trop tôt est remplacé par le plus récent, jamais les deux (le dernier ordre gagne)', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);                                          // retardé
+  scanKey(1);                                          // l'arrêt remplace le retardé
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS);
+  assert.deepEqual(fake.calls.seeks.map((s) => s.resumeState), ['PLAYBACK_PAUSE', 'PLAYBACK_START']);
+});
+
+test('CAST SERVICE T4: l\'accusé et l\'échec de l\'ancien saut n\'emportent pas le nouveau', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS);       // les deux sauts sont en vol
+  assert.equal(state().scan?.id, 2);
+  const before = fake.getStatusCount();
+  const [old, fresh] = playing.held;
+  old.ko();                                            // l'ancien échoue
+  assert.equal(state().scan?.id, 2, 'le défilement courant continue');
+  assert.equal(fake.getStatusCount(), before, 'la TV n\'est pas interrogée pour un échec périmé');
+  old.ok();                                            // règle tardive : sans effet
+  fresh.ok();
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS);
+  assert.equal(fake.calls.seeks.length, 3, 'l\'accusé du nouveau relance, lui');
+});
+
+test('CAST SERVICE T4: saut sans accusé → SCAN_STEP_FAILED à l\'échéance, la TV est interrogée', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'silent';
+  const before = fake.getStatusCount();
+  scanKey(1);
+  t.mock.timers.tick(CAST_ACK_TIMEOUT_MS - 1);
+  assert.equal(state().scan?.id, 1);
+  t.mock.timers.tick(1);
+  assert.equal(state().scan, null);
+  assert.equal(fake.getStatusCount(), before + 1);
+});
+
+test('CAST SERVICE T4: saut refusé par la TV → défilement arrêté, la TV est interrogée', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'error';
+  const before = fake.getStatusCount();
+  scanKey(1);
+  assert.equal(state().scan, null);
+  assert.equal(fake.getStatusCount(), before + 1);
+});
+
+test('CAST SERVICE T4: retour au début → saut à 0 en PLAYBACK_PAUSE', async (t) => {
+  const { fake, state } = await remoteOn(t);
+  service.sendCast({ type: 'COMMAND', command: { kind: 'restart' } });
+  assert.deepEqual(fake.calls.seeks, [{ currentTime: 0, resumeState: 'PLAYBACK_PAUSE' }]);
+  assert.equal(state().busy, false, 'accusé');
+});
+
+test('CAST SERVICE T4: retour au début sans réponse → échec à l\'échéance', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'silent';
+  const before = fake.getStatusCount();
+  service.sendCast({ type: 'COMMAND', command: { kind: 'restart' } });
+  assert.equal(state().busy, true);
+  t.mock.timers.tick(CAST_ACK_TIMEOUT_MS);
+  assert.equal(state().busy, false);
+  assert.equal(fake.getStatusCount(), before + 1);
+});
+
+test('CAST SERVICE T4: son coupé → setMute(true), puis le statut dit « muted »', async (t) => {
+  const { fake, state } = await remoteOn(t);
+  assert.equal(state().muted, false);
+  service.sendCast({ type: 'COMMAND', command: { kind: 'mute', on: true } });
+  assert.deepEqual(fake.calls.setMute, [true]);
+  assert.equal(state().busy, true, 'la promesse du SDK n\'est pas encore réglée');
+  await flush();
+  assert.equal(state().busy, false);
+  assert.equal(state().muted, true);
+  service.sendCast({ type: 'COMMAND', command: { kind: 'mute', on: false } });
+  await flush();
+  assert.deepEqual(fake.calls.setMute, [true, false]);
+  assert.equal(state().muted, false);
+});
+
+test('CAST SERVICE T4: son coupé refusé par le récepteur → échec, la TV est interrogée', async (t) => {
+  const { fake, tv, state } = await remoteOn(t);
+  tv.setMuteImpl = () => Promise.reject({ code: 'session_error' });
+  const before = fake.getStatusCount();
+  service.sendCast({ type: 'COMMAND', command: { kind: 'mute', on: true } });
+  await flush();
+  assert.equal(state().busy, false);
+  assert.equal(state().muted, false);
+  assert.equal(fake.getStatusCount(), before + 1);
+});
+
+test('CAST SERVICE T4: statut sans `isMute` lisible → pas coupé', async (t) => {
+  const { fake, tv, state } = await remoteOn(t);
+  tv.isMute = () => null;
+  fake.controller.setVolume(0.5);
+  assert.equal(state().muted, false);
+});
+
+test('CAST SERVICE T4: la trace ne porte aucune adresse de diffusion', async (t) => {
+  globalThis.__castTrace = [];
+  try {
+    const { playing } = await remoteOn(t);
+    playing.media.contentId = 'https://secret.example/location-uuid/vf.mp4';
+    scanKey(1);
+    t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS);
+    service.sendCast({ type: 'COMMAND', command: { kind: 'restart' } });
+    service.sendCast({ type: 'COMMAND', command: { kind: 'mute', on: true } });
+    await flush();
+    assert.ok(globalThis.__castTrace.length > 0, 'la trace est active');
+    assert.ok(!JSON.stringify(globalThis.__castTrace).includes('secret.example'));
+  } finally {
+    delete globalThis.__castTrace;
+  }
+});
+
+test('CAST SERVICE T4 (relecture): retour au début pendant un défilement → le saut en attente est jeté', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);                                          // retardé
+  service.sendCast({ type: 'COMMAND', command: { kind: 'restart' } });
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS * 2);
+  assert.equal(state().scan, null);
+  assert.deepEqual(fake.calls.seeks.map((x) => x.currentTime), [10, 0], 'rien ne repart après le retour au début');
+});
+
+test('CAST SERVICE T4 (relecture): liaison perdue pendant l\'attente → le saut en attente n\'est pas envoyé', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);                                          // retardé
+  service.sendCast({ type: 'STATUS_FAILED' });
+  assert.equal(state().phase, 'lost');
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS * 2);
+  assert.equal(fake.calls.seeks.length, 1);
+});
+
+test('CAST SERVICE T4 (relecture): lecture/pause juste après l\'arrêt du défilement → l\'ordre du visiteur reste le dernier', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);
+  scanKey(1);                                          // arrêt : saut PLAYBACK_START retardé
+  playing.answer = 'ok';
+  service.sendCast({ type: 'COMMAND', command: { kind: 'toggle' } });
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS * 2);
+  assert.ok(!fake.calls.seeks.some((x) => x.resumeState === 'PLAYBACK_START'), 'le saut de reprise n\'est pas parti après la pause');
+});
+
+test('CAST SERVICE T4 (relecture): son coupé, TICK, réponse au statut → `muted` reste vrai', async (t) => {
+  const { fake, tv, playing, state } = await remoteOn(t);
+  service.sendCast({ type: 'COMMAND', command: { kind: 'mute', on: true } });
+  await flush();
+  assert.equal(state().muted, true);
+  service.sendCast({ type: 'TICK' });
+  const sent = fake.calls.sendMessage.at(-1).data;
+  tv.reply({ type: 'MEDIA_STATUS', requestId: sent.requestId, status: [{ mediaSessionId: playing.mediaSessionId, playerState: 'PLAYING', currentTime: 12 }] });
+  assert.equal(state().muted, true);
 });
 
 // Relecture finale, A1 : la séance d'une page rechargée revient APRÈS le délai de reprise (500 ms). SDK_READY est
@@ -673,4 +879,151 @@ test('CAST SERVICE F7: liaison saine, film fini → le film suivant part directe
   assert.equal(fake.calls.requestSession, 0);
   assert.equal(fake.calls.loadMedia.length, 1);
   assert.equal(state().phase, 'loading');
+});
+
+// Tâche 5 (télécommande rétro) : la taille des sous-titres, par le style des pistes texte du récepteur standard
+// (chrome.cast.media.EditTracksInfoRequest(activeTrackIds, textTrackStyle), TextTrackStyle.fontScale ; doc lue le 15/12/2026).
+test('CAST SERVICE T5: la taille part avec les pistes actives COURANTES et le style, sans changer de piste', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.activeTrackIds = [2];
+  assert.equal(await service.setCastSubtitleScale(1.5), true);
+  assert.equal(fake.calls.trackEdits.length, 1);
+  assert.deepEqual(fake.calls.trackEdits[0].activeTrackIds, [2], 'la piste en cours reste');
+  assert.equal(fake.calls.trackEdits[0].textTrackStyle.fontScale, 1.5);
+});
+
+test('CAST SERVICE T5: sans piste connue, les pistes ne sont pas touchées (paramètre absent)', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.activeTrackIds = null;
+  assert.equal(await service.setCastSubtitleScale(2), true);
+  assert.equal(fake.calls.trackEdits[0].activeTrackIds, undefined);
+  assert.equal(fake.calls.trackEdits[0].textTrackStyle.fontScale, 2);
+});
+
+test('CAST SERVICE T5: refus ou silence de la télé → faux et la liaison est revérifiée ; sans média → faux', async (t) => {
+  const { fake, playing } = await remoteOn(t);
+  playing.answer = 'error';
+  const before = fake.getStatusCount();
+  assert.equal(await service.setCastSubtitleScale(1.5), false);
+  assert.equal(fake.getStatusCount(), before + 1, 'échec → demande de statut');
+  playing.answer = 'silent';
+  const pending = service.setCastSubtitleScale(2);
+  t.mock.timers.tick(CAST_ACK_TIMEOUT_MS);
+  assert.equal(await pending, false, 'le silence vaut échec à l\'échéance');
+  playing.update({ playerState: 'IDLE', idleReason: 'FINISHED' }, false);
+  assert.equal(await service.setCastSubtitleScale(1), false, 'média mort : rien n\'est envoyé');
+});
+
+test('CAST SERVICE T5: le chargement porte le style de la taille retenue', async (t) => {
+  const { fake, tv } = await start(t, { session: true });
+  service.sendCast({ type: 'REQUEST_CAST', filmId: 8, tracked: true, media: { ...getOut, subtitleScale: 1.5 } });
+  await flush();
+  assert.equal(fake.calls.loadMedia[0].media.textTrackStyle.fontScale, 1.5);
+});
+
+// Tâche 13b (télécommande rétro) : STOP en arrêt de magnétoscope. L'ordre d'arrêt part sur la séance média
+// (chrome.cast.media.Media.stop(StopRequest, succès, échec), doc lue le 15/12/2026), jamais la fin de la séance Cast.
+test('CAST SERVICE 13b: STOP — la télé arrête le film, la séance reste, la télécommande garde la position', async (t) => {
+  const { fake, tv, ports, state, playing } = await remoteOn(t);
+  service.sendCast({ type: 'USER_HALT' });
+  assert.deepEqual(fake.calls.commands, ['stop'], 'l\'ordre d\'arrêt du média');
+  assert.deepEqual(fake.calls.endCurrentSession, [], 'jamais la fin de la séance Cast');
+  let s = state();
+  assert.equal(s.phase, 'remote'); assert.equal(s.halted, true); assert.equal(s.busy, false, 'accusé reçu');
+  assert.equal(s.position, 10); assert.equal(s.resume, null);
+  await flush();
+  assert.deepEqual(named(ports, 'serverReport').at(-1), [7, 10, 600], 'la position notée');
+  assert.deepEqual(named(ports, 'serverClose'), [[7, 10, false]], 'puis la séance serveur close, la location non vue');
+  assert.deepEqual(named(ports, 'remember').at(-1), [null]);
+  // Le récepteur dit l'arrêt (IDLE, CANCELLED) et l'objet média meurt : c'est l'arrêt demandé, rien ne quitte la télécommande.
+  playing.update({ playerState: 'IDLE', idleReason: 'CANCELLED', currentTime: 0 }, false);
+  await flush();
+  s = state();
+  assert.equal(s.phase, 'remote'); assert.equal(s.halted, true); assert.equal(s.position, 10); assert.equal(s.resume, null);
+  // La surveillance redemande la télé, sans rapport au serveur ; la liste vide (la télé à l'accueil) ne relit pas la location.
+  const reports = named(ports, 'serverReport').length;
+  t.mock.timers.tick(CAST_REPORT_EVERY_MS);
+  const sent = fake.calls.sendMessage.at(-1).data;
+  assert.equal(sent.type, 'GET_STATUS');
+  tv.reply({ type: 'MEDIA_STATUS', requestId: sent.requestId, status: [] });
+  await flush();
+  assert.equal(state().phase, 'remote'); assert.equal(state().halted, true);
+  assert.equal(named(ports, 'serverReport').length, reports, 'aucun rapport à l\'arrêt');
+  assert.deepEqual(named(ports, 'readRental'), []);
+  t.mock.timers.tick(CAST_STATUS_TIMEOUT_MS);
+  assert.equal(state().phase, 'remote', 'la réponse a levé l\'échéance du statut');
+});
+
+test('CAST SERVICE 13b: STOP refusé par la télé → la télécommande la suit de nouveau, son statut est redemandé', async (t) => {
+  const { fake, ports, state, playing } = await remoteOn(t);
+  playing.answer = 'error';
+  const before = fake.getStatusCount();
+  service.sendCast({ type: 'USER_HALT' });
+  assert.equal(state().halted, false); assert.equal(state().busy, false);
+  assert.equal(fake.getStatusCount(), before + 1);
+  assert.deepEqual(named(ports, 'remember').at(-1), [7], 'le film est de nouveau mémorisé');
+  // Sans réponse du tout : l'échéance des accusés tranche de même.
+  playing.answer = 'silent';
+  service.sendCast({ type: 'USER_HALT' });
+  assert.equal(state().busy, true);
+  t.mock.timers.tick(CAST_ACK_TIMEOUT_MS);
+  assert.equal(state().halted, false);
+});
+
+test('CAST SERVICE 13b: PLAY après STOP recharge le film sur la séance ouverte, à la position gardée', async (t) => {
+  const { fake, state } = await remoteOn(t);
+  service.sendCast({ type: 'USER_HALT' });
+  service.sendCast({ type: 'REQUEST_RELOAD', filmId: 7, media: { ...getOut, startAt: 10 }, label: 'VF' });
+  await flush();
+  assert.equal(fake.calls.loadMedia.length, 1);
+  assert.equal(fake.calls.loadMedia[0].currentTime, 10);
+  assert.equal(fake.calls.requestSession, 0, 'ni sélecteur');
+  assert.deepEqual(fake.calls.endCurrentSession, [], 'ni fin de séance');
+  assert.equal(state().phase, 'loading'); assert.notEqual(state().swap, null);
+});
+
+test('CAST SERVICE 13b: STOP pendant un défilement → le saut en attente est jeté', async (t) => {
+  const { fake, playing, state } = await remoteOn(t);
+  playing.answer = 'hold';
+  scanKey(1);
+  scanKey(1);                                          // retardé
+  service.sendCast({ type: 'USER_HALT' });
+  t.mock.timers.tick(CAST_SCAN_MIN_INTERVAL_MS * 2);
+  assert.equal(state().scan, null); assert.equal(state().halted, true);
+  assert.deepEqual(fake.calls.seeks.map((x) => x.currentTime), [10], 'rien ne repart après l\'arrêt');
+});
+
+// Correction, tour 1 : le récepteur standard ferme de lui-même la séance restée à l'arrêt. Sortie calme, pas « liaison perdue ».
+test('CAST SERVICE 13b: la télé ferme la séance pendant l\'arrêt → repos, reprise en pause ici, sans message ni seconde clôture', async (t) => {
+  const { fake, tv, ports, state, playing } = await remoteOn(t);
+  service.sendCast({ type: 'USER_HALT' });
+  playing.update({ playerState: 'IDLE', idleReason: 'CANCELLED', currentTime: 0 }, false);
+  await flush();
+  assert.equal(state().halted, true);
+  fake.context.emitSession('SESSION_ENDED', tv);
+  await flush();
+  const s = state();
+  assert.equal(s.phase, 'idle'); assert.equal(s.connected, false); assert.equal(s.notice, null);
+  assert.deepEqual(s.resume, { filmId: 7, position: 10, play: false });
+  assert.deepEqual(named(ports, 'serverClose'), [[7, 10, false]], 'la seule clôture : celle de l\'arrêt');
+  // Le film n'est plus mémorisé : une page rechargée n'a ni film à relire, ni message à dire.
+  assert.equal(ports.rememberedId, null);
+  assert.deepEqual(fake.calls.endCurrentSession, []);
+});
+
+// Banc du 16/12 : le récepteur ferme la séance sans IDLE FINISHED, le film à 97 % (vraie télé, 15/12) : fin de film.
+test('CAST SERVICE: la télé ferme la séance à 97 % du film → fin, séance serveur close « vue », sans « liaison perdue »', async (t) => {
+  const { fake, tv, ports, state } = await remoteOn(t, 7, { currentTime: 582 });
+  assert.equal(state().position, 582, 'préalable : la machine connaît la position');
+  fake.context.emitSession('SESSION_ENDED', tv);
+  await flush();
+  const s = state();
+  assert.equal(s.phase, 'ended'); assert.equal(s.notice, null); assert.equal(s.resume, null);
+  assert.deepEqual(named(ports, 'serverClose'), [[7, null, true]], 'close « vue »');
+});
+test('CAST SERVICE: la télé ferme la séance à 50 % du film → « liaison perdue » inchangé', async (t) => {
+  const { fake, tv, state } = await remoteOn(t, 7, { currentTime: 300 });
+  fake.context.emitSession('SESSION_ENDED', tv);
+  await flush();
+  assert.equal(state().phase, 'idle'); assert.equal(state().notice?.code, 'link_lost');
 });

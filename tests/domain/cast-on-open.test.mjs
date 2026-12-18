@@ -61,6 +61,11 @@ test('REMBOBINAGE: le lecteur décide sur la réponse fraîche et retire la prop
   // La TV joue ce film (la machine du Cast le dit, plus l'ancienne auto-détection du lecteur) : la télécommande l'emporte.
   assert.match(player, /if \(remoteActive && rewindPhase === 'prompt' && !pendingEject\) setRewindPhase\('none'\)/, 'la télécommande l\'emporte');
   assert.match(player, /tv: view === 'ended' \? 'ended' : remoteActive \? 'busy' : 'free'/, 'la décision attend tant que la TV a ce film, et connaît sa fin');
+  // Tâche 13e : la reprise d'un film revenu de la télé tient la proposition de l'ouverture pour faite.
+  const at = player.indexOf('const taken = takeCastResume(currentPlayingFilm);');
+  assert.ok(at > 0, 'la reprise est prise');
+  assert.match(player.slice(at, at + 400), /if \(!taken\) return;[\s\S]*rewindOfferedForRef\.current = currentPlayingFilm;/, 'un retour de la télé n\'est pas une ouverture');
+  assert.ok(player.indexOf('const rewindOfferedForRef = useRef') < at, 'la marque est déclarée avant l\'effet de la reprise');
 });
 
 // Relecture de la tâche 6 : fin vue par la TV, lecteur ouvert, location déjà à 100 % par les rapports de position. Deux
@@ -69,14 +74,18 @@ test('REMBOBINAGE: le lecteur décide sur la réponse fraîche et retire la prop
 test('REMBOBINAGE: une seule décision — fin vue par la TV, film fini à l\'ouverture, rembobinage déjà réclamé', async () => {
   const { rewindPromptFor } = await import('../../src/utils/cast-on-open.ts');
   const base = { tv: 'free', offered: false, fresh: true, watchProgress: 0, rewindClaimed: false };
-  // Fin vue par la TV, lecteur ouvert : ÉJECTER, même location à 100 %, même données fraîches, même proposition de
-  // l'ouverture déjà tranchée — jamais NON MERCI.
-  for (const patch of [{}, { watchProgress: 100 }, { offered: true }, { fresh: false }, { watchProgress: 100, offered: true }]) {
-    assert.equal(rewindPromptFor({ ...base, tv: 'ended', ...patch }), 'eject', JSON.stringify(patch));
+  // Tâche 13e (décision de Rusmir du 16/12, § 8 ter) : la fin vue par la TV ne passe plus par « BE KIND REWIND » — la
+  // télécommande reste à l'écran et son afficheur la dit. Le lecteur n'a rien à décider : `wait`, quoi qu'il arrive.
+  for (const patch of [{}, { watchProgress: 100 }, { offered: true }, { fresh: false }, { watchProgress: 100, offered: true }, { rewindClaimed: true, watchProgress: 100 }]) {
+    assert.equal(rewindPromptFor({ ...base, tv: 'ended', ...patch }), 'wait', JSON.stringify(patch));
   }
-  // Rembobinage déjà réclamé : la fin vue par la TV ferme le lecteur ; à l'ouverture, rien à proposer.
-  assert.equal(rewindPromptFor({ ...base, tv: 'ended', rewindClaimed: true, watchProgress: 100 }), 'close');
+  // Rembobinage déjà réclamé : à l'ouverture, rien à proposer.
   assert.equal(rewindPromptFor({ ...base, rewindClaimed: true, watchProgress: 100 }), 'skip');
+  // Le film revenu de la télé sur ce téléphone (TÉLÉPHONE, reprise consommée) : la proposition de l'ouverture est tenue
+  // pour faite (`offered`) — jamais « BE KIND REWIND » sur un retour de la télé, même vu à 100 %.
+  for (const patch of [{ watchProgress: 100 }, { watchProgress: 100, fresh: false }, { watchProgress: 80 }, {}]) {
+    assert.notEqual(rewindPromptFor({ ...base, offered: true, ...patch }), 'offer', JSON.stringify(patch));
+  }
   // Lecteur rouvert sur un film fini (TV au repos) : NON MERCI, une fois par ouverture ; pas avant la réponse fraîche.
   assert.equal(rewindPromptFor({ ...base, watchProgress: 100 }), 'offer');
   assert.equal(rewindPromptFor({ ...base, watchProgress: 100, offered: true }), 'skip');
@@ -145,14 +154,18 @@ test('LECTEUR: la question des sous-titres retient la vidéo d\'ici tant qu\'ell
 // ici est arrêtée aussitôt, sous la même règle que sous le panneau d'échec.
 test('LECTEUR: une lecture qui part sous la question des sous-titres, sous le panneau d\'échec ou TV aux commandes est arrêtée', async () => {
   const { playHeldHere } = await import('../../src/utils/cast-on-open.ts');
-  const free = { tvOwnsFilm: false, failure: false, question: false };
+  const free = { remote: false, failure: false, question: false };
   assert.equal(playHeldHere(free), false, 'rien ne la retient : elle joue');
-  for (const held of ['tvOwnsFilm', 'failure', 'question']) {
+  for (const held of ['remote', 'failure', 'question']) {
     assert.equal(playHeldHere({ ...free, [held]: true }), true, held);
   }
   const player = readText(path.join(process.cwd(), 'src/components/player/VHSPlayer.tsx'));
   const onPlay = player.slice(player.indexOf('onPlay={() => {'), player.indexOf('onPause={() => {'));
-  assert.match(onPlay, /if \(playHeldHere\(\{ tvOwnsFilm, failure: failureHoldsPlayback\(failure\), question: asking \}\)\) \{\s*videoRef\.current\?\.pause\(\);\s*return;/, 'onPlay arrête la lecture sous la question');
+  // Tour de correction 1 de la tâche 13f : la télécommande qui couvre le lecteur (écran d'échec compris) est lue dans le
+  // magasin au moment de l'événement, pas dans le rendu : une touche média ne lance rien sous l'échec, et TÉLÉPHONE
+  // (castDismiss, synchrone, avant la lecture) n'est pas retenu.
+  assert.match(onPlay, /if \(playHeldHere\(\{ remote: remoteScreenOf\(useStore\.getState\(\)\) !== null, failure: failureHoldsPlayback\(failure\), question: asking \}\)\) \{\s*videoRef\.current\?\.pause\(\);\s*return;/, 'onPlay arrête la lecture sous la question');
+  assert.ok(!/playHeldHere\(\{ tvOwnsFilm/.test(player), 'plus la valeur du rendu');
 });
 
 // Relecture d'ensemble de la partie A (I3) : l'éjection ignorait le clic fantôme du toucher qui ouvre le lecteur (menu
@@ -178,4 +191,31 @@ test('LECTEUR: l\'éjection, les deux réponses de la question et son « Retour 
   assert.match(quit, /if \(!ghostClick\(mountedAtRef\.current, performance\.now\(\)\)\) closePlayer\(\);/, '« Retour » : la garde, puis la fermeture');
   assert.ok(player.includes('onQuit={quitQuestion}') && player.includes('onAnswer={answerQuestion}'), 'le panneau reçoit les deux gestionnaires gardés');
   assert.ok(!/performance\.now\(\) - mountedAtRef\.current < 500/.test(player), 'plus de délai écrit à la main');
+});
+
+// Tour de correction 1 de la tâche 13f (décision du contrôleur, spec 2026-12-15, § 8 ter) : TÉLÉPHONE sur un écran d'échec
+// du Cast rend le film à cet appareil — ce n'est pas une ouverture : jamais « BE KIND REWIND », même vu jusqu'au bout.
+test('REMBOBINAGE: TÉLÉPHONE sur un écran d\'échec tient la proposition de l\'ouverture pour faite', async () => {
+  const { rewindPromptFor } = await import('../../src/utils/cast-on-open.ts');
+  const RLx = await import('../../src/components/player/remote/remote-logic.ts');
+  const film = { fresh: true, watchProgress: 100, rewindClaimed: false };
+  const failure = { code: 'connect_failed', filmId: 42, deviceName: 'Salon' };
+  // L'écran d'échec couvre le lecteur : la décision attend.
+  const covered = RLx.remoteScreenFor({ view: 'local', swapping: false, notice: failure, filmId: 42 }) !== null;
+  assert.equal(covered, true);
+  assert.equal(rewindPromptFor({ tv: covered ? 'busy' : 'free', offered: false, ...film }), 'wait');
+  // TÉLÉPHONE : l'avis est effacé, la télécommande part ; marqué comme un retour de la télé, rien n'est proposé.
+  const after = RLx.remoteScreenFor({ view: 'local', swapping: false, notice: null, filmId: 42 }) !== null;
+  assert.equal(after, false);
+  assert.equal(rewindPromptFor({ tv: 'free', offered: true, ...film }), 'skip');
+  // Sans la marque, « BE KIND REWIND » couvrirait la lecture qui vient de repartir ici : le défaut corrigé.
+  assert.equal(rewindPromptFor({ tv: 'free', offered: false, ...film }), 'offer');
+  // Le branchement : la télécommande appelle le lecteur en disant qu'il vient de la télé, et le lecteur pose la marque
+  // avant de lancer la lecture ; « Continuer sur ce téléphone » de l'invite d'ouverture, non.
+  const player = readText(path.join(process.cwd(), 'src/components/player/VHSPlayer.tsx'));
+  assert.ok(player.includes('onWatchHere={() => handleWatchHere(true)}'), 'TÉLÉPHONE sur un échec : un retour de la télé');
+  const watch = player.slice(player.indexOf('const handleWatchHere = useCallback('), player.indexOf('}, [currentPlayingFilm]);', player.indexOf('const handleWatchHere = useCallback(')));
+  assert.match(watch, /useCallback\(\(fromTv = false\) => \{\s*if \(fromTv\) rewindOfferedForRef\.current = currentPlayingFilm;/, 'la marque avant la lecture');
+  assert.ok(watch.indexOf('rewindOfferedForRef.current') < watch.indexOf('.play()'));
+  assert.ok(player.includes('onClick={() => handleWatchHere()}'), 'l\'invite d\'ouverture n\'est pas un retour (et l\'événement du clic n\'est pas pris pour un « vrai »)');
 });

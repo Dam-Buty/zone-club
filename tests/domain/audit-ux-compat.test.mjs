@@ -264,7 +264,8 @@ test('SUB-01: VHSPlayer must CORS-enable the video for remote subtitle tracks', 
 test('SUB-02: cast must side-load the WebVTT tracks on the receiver', () => {
   // Depuis la refonte du Cast (tâche 6), le chargement vit dans le service et la tranche du magasin construit les
   // pistes ; le lecteur ne fait que passer son choix de sous-titres.
-  const service = readText(path.join(ROOT, 'src/cast/cast-service.ts'));
+  // Les ordres à la télé (chargement, pistes) vivent dans cast-tv.ts, extrait du service.
+  const service = readText(path.join(ROOT, 'src/cast/cast-service.ts')) + readText(path.join(ROOT, 'src/cast/cast-tv.ts'));
   const slice = readText(path.join(ROOT, 'src/store/slices/cast.ts'));
   const player = readText(path.join(ROOT, 'src/components/player/VHSPlayer.tsx'));
 
@@ -276,7 +277,11 @@ test('SUB-02: cast must side-load the WebVTT tracks on the receiver', () => {
   assert.ok(slice.includes('buildCastSubtitleTracks'), 'the cast slice must build the cast subtitle tracks');
   // Depuis la tâche 8 des versions, le lecteur passe sa version (piste audio ET sous-titres), celle de la décision unique.
   assert.ok(player.includes('version: version ?? undefined'), 'VHSPlayer must pass its version (audio + subtitles) to castFilm');
-  assert.ok(player.includes('buildCastSubtitleTracks') && player.includes('castSubtitle('), 'VHSPlayer switches the TV subtitles during cast');
+  // Depuis la télécommande rétro (tâche 11), la langue des sous-titres change sur la télé par castVersion (touches ST FR,
+  // ST EN, touche T) : la tranche bascule la piste sans recharger le film (planVersionChange → setCastSubtitle →
+  // editTracksInfo). Le lecteur ne bascule plus rien lui-même.
+  assert.ok(slice.includes('planVersionChange(') && slice.includes('setCastSubtitle('), 'the cast slice switches the TV subtitles during cast');
+  assert.ok(!player.includes('castSubtitle('), 'VHSPlayer leaves the TV subtitles to the remote (castVersion)');
 });
 
 // ===== Cross-cutting: No localhost/hardcoded URLs anywhere in frontend =====

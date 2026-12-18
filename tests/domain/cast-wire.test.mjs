@@ -14,7 +14,7 @@ import { swapResumeTime } from '../../src/utils/video-swap.ts';
 
 const getOut = (o = {}) => ({
   url: 'u', title: 'Get Out', startAt: 42,
-  subtitles: [{ id: 1, url: 's', language: 'fr', label: 'Français' }], activeSubtitleId: 1, ...o,
+  subtitles: [{ id: 1, url: 's', language: 'fr', label: 'Français' }], activeSubtitleId: 1, subtitleScale: 1, ...o,
 });
 
 // Relecture d'ensemble de la partie A (m1) : la source retombait sur l'autre piste, puis sur l'adresse générique de la
@@ -68,14 +68,14 @@ test('CAST FIL: statut de la TV → événement', () => {
   assert.equal(mediaStatusEvent({ playerState: 'PLAYING', media: { customData: { filmId: 'x' } } }, 1).filmId, null);
   assert.deepEqual(e, {
     type: 'MEDIA_STATUS', filmId: 7, playerState: 'IDLE', idleReason: 'FINISHED',
-    position: 0, duration: 596.5, volume: 0.3, preview: false,
+    position: 0, duration: 596.5, volume: 0.3, muted: false, preview: false,
   });
 });
 test('CAST FIL: lecture en cours — position estimée, volume du récepteur, prévisualisation reconnue', () => {
   const e = mediaStatusEvent({ playerState: 'PAUSED', idleReason: null, media: { duration: 600, customData: { filmId: 3, preview: true } }, getEstimatedTime: () => 125.4 }, 0.28);
   assert.deepEqual(e, {
     type: 'MEDIA_STATUS', filmId: 3, playerState: 'PAUSED', idleReason: null,
-    position: 125.4, duration: 600, volume: 0.28, preview: true,
+    position: 125.4, duration: 600, volume: 0.28, muted: false, preview: true,
   });
 });
 test('CAST FIL: une entrée brute de la réponse à GET_STATUS donne le même événement que l\'objet du SDK', () => {
@@ -84,7 +84,7 @@ test('CAST FIL: une entrée brute de la réponse à GET_STATUS donne le même é
   const raw = { mediaSessionId: 3, playerState: 'PLAYING', currentTime: 1234.5, media: { duration: 5400, customData: { filmId: 7 } } };
   assert.deepEqual(mediaStatusEvent(raw, 0.28), {
     type: 'MEDIA_STATUS', filmId: 7, playerState: 'PLAYING', idleReason: null,
-    position: 1234.5, duration: 5400, volume: 0.28, preview: false,
+    position: 1234.5, duration: 5400, volume: 0.28, muted: false, preview: false,
   });
   // L'horloge du SDK, quand elle existe, prime sur la dernière position reçue.
   assert.equal(mediaStatusEvent({ ...raw, getEstimatedTime: () => 1240 }, 1).position, 1240);
@@ -165,8 +165,8 @@ test('CAST FIL: la règle de la progression a quitté le fil ; il délègue à l
 });
 
 test('CAST FIL: la demande de Cast d\'un film = source, titre, départ, sous-titres', () => {
-  const media = castMediaRequest({ rental: rental(), audio: 'vo', title: 'Get Out', subtitles: subs, subtitle: 'fr' });
-  assert.deepEqual(media, { url: 'https://s/vo.mp4', title: 'Get Out', startAt: 1234, subtitles: subs, activeSubtitleId: 1 });
+  const media = castMediaRequest({ rental: rental(), audio: 'vo', title: 'Get Out', subtitles: subs, subtitle: 'fr', subtitleScale: 1.5 });
+  assert.deepEqual(media, { url: 'https://s/vo.mp4', title: 'Get Out', startAt: 1234, subtitles: subs, activeSubtitleId: 1, subtitleScale: 1.5 });
   assert.equal(castMediaRequest({ rental: rental(), audio: 'vf', title: 'Get Out', startAt: 5, subtitles: [], subtitle: 'off' }).startAt, 5);
   // Une location vue à 100 % puis revue jusqu'à 201 s : « Sur ma télé » de la borne la reprend à 201 s.
   assert.equal(castMediaRequest({ rental: rental({ watchProgress: 100, watchPosition: 201 }), audio: 'vf', title: 'x', subtitles: [], subtitle: 'off' }).startAt, 201);
@@ -277,4 +277,18 @@ test('CAST FIL: une réponse à temps lève l\'échéance', async (t) => {
   assert.equal(await result, 'à temps');
   t.mock.timers.tick(10);                                  // l'échéance ne part plus
   assert.equal(await result, 'à temps');
+});
+
+test('CAST FIL: mediaStatusEvent porte muted (faux par défaut)', () => {
+  const media = { playerState: 'PLAYING', currentTime: 5, media: { duration: 100, customData: { filmId: 7 } } };
+  assert.equal(mediaStatusEvent(media, 0.5).muted, false);
+  assert.equal(mediaStatusEvent(media, 0.5, true).muted, true);
+  assert.equal(mediaStatusEvent(media, 0.5, false).muted, false);
+});
+
+test('CAST FIL: chaque chargement porte l\'échelle des sous-titres retenue', () => {
+  assert.deepEqual(loadRequestData(7, getOut({ subtitleScale: 2 }), true).textTrackStyle, { fontScale: 2 });
+  assert.deepEqual(loadRequestData(7, getOut(), true).textTrackStyle, { fontScale: 1 });
+  const wire = readFileSync(path.join(process.cwd(), 'src/cast/cast-wire.ts'), 'utf8');
+  assert.match(wire, /\n {2}subtitleScale: number;\n/, 'castMediaRequest : subtitleScale obligatoire');
 });

@@ -50,12 +50,3 @@ export function buildCastSubtitleTracks(
         return [{ id, url, language, label }];
     });
 }
-
-/** ID à activer au chargement (ou à basculer pendant le cast). */
-export function activeSubtitleId(
-    tracks: CastSubtitleTrack[],
-    subtitleTrack: 'off' | CastSubtitleLanguage,
-): number | null {
-    if (subtitleTrack === 'off') return null;
-    return tracks.find(track => track.language === subtitleTrack)?.id ?? null;
-}

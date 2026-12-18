@@ -273,8 +273,8 @@ test('CAST MACHINE TABLE: délais exportés, aucun pendant le choix', () => {
 test('CAST MACHINE TABLE: état initial', () => {
   assert.deepEqual(initialCastState, {
     phase: 'idle', available: null, connected: false, deviceName: null, filmId: null, tracked: true,
-    position: 0, duration: 0, paused: false, volume: 1, positionKnown: false, busy: false, stopping: false, rentalAsked: false,
-    notice: null, resume: null, media: null,
+    position: 0, duration: 0, paused: false, volume: 1, muted: false, positionKnown: false, busy: false, stopping: false, rentalAsked: false,
+    notice: null, resume: null, media: null, swap: null, halted: false, scan: null, scanSeq: 0,
   });
 });
 test('CAST MACHINE TABLE: SDK indisponible → repos depuis toutes les phases', () => {
@@ -503,7 +503,7 @@ test('CAST MACHINE TABLE: location relue en liaison perdue', () => {
 });
 test('CAST MACHINE TABLE: une commande à la fois, avec accusé', () => {
   const remote = reach('remote');
-  const seek = { kind: 'seekBy', seconds: 15 };
+  const seek = { kind: 'restart' };
   const sent = step(remote, { type: 'COMMAND', command: seek });
   assert.equal(sent.state.busy, true);
   assert.deepEqual(sent.effects, [{ type: 'SEND_COMMAND', command: seek, position: 10, paused: false }]);
@@ -1062,4 +1062,421 @@ test('CAST MACHINE B6: le lecteur se ferme — son message et sa reprise en atte
   const ended = reach('ended');
   const closed = step(ended, { type: 'PLAYER_CLOSED', filmId: 7 });
   assert.equal(closed.state.phase, 'ended'); assert.equal(castOwnsFilm(closed.state), 7); assert.deepEqual(closed.effects, []);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Changer de version sur la télé (spec du 19/11, § 4.3 c ; spec du 15/12, § 6.5)
+// ---------------------------------------------------------------------------------------------------------
+
+const mediaVo = { ...media, url: 'https://s/vo.mp4', startAt: 123 };
+const toVo = { type: 'REQUEST_VERSION', filmId: 7, media: mediaVo, fallback: media, labels: { asked: 'VO', kept: 'VF' } };
+const swapping = () => step(reach('remote'), toVo).state;
+const swapDetail = { failed: 'VO', kept: 'VF' };
+
+test('CAST MACHINE: changer de version en télécommande recharge l\'autre fichier, sans sélecteur ni fermeture de séance', () => {
+  const { state, effects } = step(reach('remote'), toVo);
+  assert.equal(state.phase, 'loading'); assert.equal(state.filmId, 7); assert.equal(state.media, mediaVo);
+  assert.deepEqual(state.swap, { fallback: media, labels: { asked: 'VO', kept: 'VF' } });
+  assert.deepEqual(effects, [{ type: 'LOAD_MEDIA', filmId: 7, media: mediaVo }, { type: 'START_TIMER', timer: 'load', ms: CAST_LOAD_TIMEOUT_MS }]);
+  assert.ok(!effects.some(e => e.type === 'OPEN_PICKER' || e.type === 'SERVER_CLOSE'));
+});
+test('CAST MACHINE: changer de version est ignoré hors télécommande, pour un autre film, commande en vol, ou changement en cours', () => {
+  for (const phase of PHASES.filter(p => p !== 'remote')) {
+    const before = reach(phase);
+    const out = step(before, toVo);
+    assert.equal(out.state, before, `${phase} : état inchangé`); assert.deepEqual(out.effects, []);
+  }
+  const remote = reach('remote');
+  assert.equal(step(remote, { ...toVo, filmId: 8 }).state, remote);
+  const busy = step(remote, { type: 'COMMAND', command: { kind: 'toggle' } }).state;
+  assert.equal(step(busy, toVo).state, busy, 'commande en vol');
+  assert.deepEqual(step(busy, toVo).effects, []);
+});
+test('CAST MACHINE: demande de version répétée pendant le changement = un seul chargement', () => {
+  const { effects } = runFrom(reach('remote'), [toVo, toVo, { ...toVo, media: media8 }]);
+  assert.equal(ofType(effects, 'LOAD_MEDIA').length, 1);
+});
+test('CAST MACHINE: la nouvelle version qui joue → télécommande, même séance serveur (SERVER_REPORT, pas SERVER_OPEN)', () => {
+  const { state, effects } = step(swapping(), playing({ position: 124 }));
+  assert.equal(state.phase, 'remote'); assert.equal(state.swap, null); assert.equal(state.notice, null);
+  assert.equal(state.position, 124); assert.equal(state.tracked, true); assert.equal(state.media, null);
+  assert.deepEqual(effects, [
+    { type: 'CLEAR_TIMER', timer: 'load' },
+    { type: 'SERVER_REPORT', filmId: 7, position: 124, duration: 600 },
+    { type: 'REMEMBER_FILM', filmId: 7 },
+  ]);
+  assert.ok(!effects.some(e => e.type === 'SERVER_OPEN'));
+});
+test('CAST MACHINE: pendant le changement, l\'ancien média qui parle (IDLE, autre film) ne conclut rien', () => {
+  const before = swapping();
+  assert.equal(step(before, tvIdle('INTERRUPTED')).state, before);
+  assert.equal(step(before, playing({ filmId: 8 })).state, before);
+});
+test('CAST MACHINE: la nouvelle version ne charge pas → un repli sur l\'ancienne, avec son message, sans quitter loading', () => {
+  for (const fail of [{ type: 'LOAD_FAILED' }, { type: 'TIMEOUT', timer: 'load' }]) {
+    const { state, effects } = step(swapping(), fail);
+    assert.equal(state.phase, 'loading'); assert.equal(state.media, media);
+    assert.deepEqual(state.swap, { fallback: null, labels: { asked: 'VO', kept: 'VF' } });
+    assert.deepEqual(state.notice, { code: 'version_failed', filmId: 7, deviceName: 'Salon', detail: swapDetail });
+    assert.deepEqual(effects, [{ type: 'LOAD_MEDIA', filmId: 7, media }, { type: 'START_TIMER', timer: 'load', ms: CAST_LOAD_TIMEOUT_MS }]);
+  }
+});
+test('CAST MACHINE: l\'ancienne version qui rejoue → télécommande qui garde le message du repli', () => {
+  const failedOnce = step(swapping(), { type: 'LOAD_FAILED' }).state;
+  const { state, effects } = step(failedOnce, playing({ position: 125 }));
+  assert.equal(state.phase, 'remote'); assert.equal(state.swap, null);
+  assert.deepEqual(state.notice, { code: 'version_failed', filmId: 7, deviceName: 'Salon', detail: swapDetail });
+  assert.ok(ofType(effects, 'SERVER_REPORT').length === 1 && !ofType(effects, 'SERVER_OPEN').length);
+});
+test('CAST MACHINE: le repli échoue aussi → repos, load_failed, séance serveur close, reprise locale en pause, jamais de boucle', () => {
+  for (const fail of [{ type: 'LOAD_FAILED' }, { type: 'TIMEOUT', timer: 'load' }]) {
+    const failedOnce = step(swapping(), { type: 'LOAD_FAILED' }).state;
+    const { state, effects } = step(failedOnce, fail);
+    assert.equal(state.phase, 'idle'); assert.equal(state.filmId, null); assert.equal(state.swap, null); assert.equal(state.media, null);
+    assert.deepEqual(state.notice, { code: 'load_failed', filmId: 7, deviceName: 'Salon' });
+    assert.deepEqual(state.resume, { filmId: 7, position: 10, play: false });
+    assert.deepEqual(ofType(effects, 'SERVER_CLOSE'), [{ type: 'SERVER_CLOSE', filmId: 7, position: 10, finished: false }]);
+    assert.ok(!effects.some(e => e.type === 'LOAD_MEDIA'));
+  }
+  // Le refus de la TV laisse le délai en route : il est levé ; son propre délai dépassé n'a plus rien à lever.
+  const failedOnce = step(swapping(), { type: 'LOAD_FAILED' }).state;
+  assert.deepEqual(ofType(step(failedOnce, { type: 'LOAD_FAILED' }).effects, 'CLEAR_TIMER'), [{ type: 'CLEAR_TIMER', timer: 'load' }]);
+  assert.deepEqual(ofType(step(failedOnce, { type: 'TIMEOUT', timer: 'load' }).effects, 'CLEAR_TIMER'), []);
+});
+test('CAST MACHINE: un échec de chargement sans changement de version reste un load_failed sans reprise ni clôture', () => {
+  const { state, effects } = step(reach('loading'), { type: 'LOAD_FAILED' });
+  assert.equal(state.phase, 'idle'); assert.equal(state.notice.code, 'load_failed'); assert.equal(state.resume, null);
+  assert.ok(!effects.some(e => e.type === 'SERVER_CLOSE'));
+});
+test('CAST MACHINE: Arrêter ou « Sur ce téléphone » pendant un changement = comme en télécommande, délai levé', () => {
+  for (const [type, play] of [['USER_STOP', false], ['USER_TO_PHONE', true]]) {
+    for (const before of [swapping(), step(swapping(), { type: 'LOAD_FAILED' }).state]) {
+      const { state, effects } = step(before, { type });
+      assert.equal(state.phase, 'idle'); assert.equal(state.swap, null); assert.equal(state.notice, null);
+      assert.deepEqual(state.resume, { filmId: 7, position: 10, play });
+      assert.deepEqual(effects, [
+        { type: 'CLEAR_TIMER', timer: 'load' },
+        { type: 'STOP_AND_END_SESSION' },
+        { type: 'SERVER_CLOSE', filmId: 7, position: 10, finished: false },
+        { type: 'REMEMBER_FILM', filmId: null },
+      ]);
+    }
+  }
+  // Hors changement, un chargement ordinaire n'est pas concerné par ces gestes.
+  const loading = reach('loading');
+  assert.equal(step(loading, { type: 'USER_STOP' }).state, loading);
+});
+test('CAST MACHINE: swap est null hors de loading, sur tous les chemins existants', () => {
+  for (const phase of PHASES) assert.equal(reach(phase).swap, null, phase);
+  const paths = [
+    [...toRemote, toVo, playing()],
+    [...toRemote, toVo, { type: 'LOAD_FAILED' }, { type: 'LOAD_FAILED' }],
+    [...toRemote, toVo, { type: 'USER_CANCEL' }],
+    [...toRemote, toVo, { type: 'RENTAL_GONE', filmId: 7 }],
+    [...toRemote, toVo, { type: 'USER_STOP' }],
+    [...toRemote, toVo, { type: 'LOAD_FAILED' }, playing(), tvIdle('FINISHED')],
+  ];
+  for (const events of paths) {
+    let state = freeze(initialCastState);
+    for (const event of events) {
+      state = freeze(castReduce(state, freeze(event)).state);
+      if (state.phase !== 'loading') assert.equal(state.swap, null, `${event.type} → ${state.phase}`);
+    }
+  }
+});
+test('CAST MACHINE: un second changement réussi après un repli efface le message du premier', () => {
+  const afterFallback = runFrom(reach('remote'), [toVo, { type: 'LOAD_FAILED' }, playing()]).state;
+  assert.equal(afterFallback.phase, 'remote'); assert.equal(afterFallback.notice.code, 'version_failed');
+  const again = step(afterFallback, toVo);
+  assert.equal(again.state.notice, null, 'le message part dès que le nouveau changement commence');
+  const done = step(again.state, playing({ position: 130 })).state;
+  assert.equal(done.phase, 'remote'); assert.equal(done.notice, null);
+  // Un message d'un autre film n'est pas celui-ci : il reste.
+  const other = { ...afterFallback, notice: { code: 'tv_error', filmId: 8, deviceName: 'Salon' } };
+  assert.equal(step(other, toVo).state.notice.filmId, 8);
+});
+
+// Tâche 11, correction avant relecture : « Le film continue en VF » n'est plus vrai quand le film est fini — sinon le
+// lecteur, en vue « ended », le remontrait dans son en-tête sous « BE KIND REWIND ».
+test('CAST MACHINE: un film fini sur la télé efface le message du repli de sa version', () => {
+  const afterFallback = runFrom(reach('remote'), [toVo, { type: 'LOAD_FAILED' }, playing({ position: 590 })]).state;
+  assert.equal(afterFallback.phase, 'remote'); assert.equal(afterFallback.notice.code, 'version_failed');
+  // Fin dite par la télé.
+  const finished = step(afterFallback, tvIdle('FINISHED')).state;
+  assert.equal(finished.phase, 'ended'); assert.equal(finished.notice, null, 'IDLE FINISHED');
+  // Plus de média, près de la fin : la machine juge sur la dernière position (D4).
+  const gone = step(afterFallback, { type: 'NO_MEDIA' }).state;
+  assert.equal(gone.phase, 'ended'); assert.equal(gone.notice, null, 'plus de média près de la fin');
+  // Plus de média en route : la location relue dit le film vu jusqu'au bout.
+  const asked = step({ ...afterFallback, position: 100 }, { type: 'NO_MEDIA' }).state;
+  assert.equal(asked.rentalAsked, true);
+  const read = step(asked, { type: 'RENTAL_STATE', filmId: 7, exists: true, watchProgress: 100, watchPosition: 0 }).state;
+  assert.equal(read.phase, 'ended'); assert.equal(read.notice, null, 'fin lue sur la location');
+  // Le message d'un AUTRE film n'est pas le sien : il reste.
+  const other = { ...afterFallback, notice: { code: 'tv_error', filmId: 8, deviceName: 'Salon' } };
+  assert.equal(step(other, tvIdle('FINISHED')).state.notice.filmId, 8);
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Défilement par sauts (spec 2026-11-19, § 7.2 ; mesures du 21/11), retour au début, son coupé
+// ---------------------------------------------------------------------------------------------------------
+
+const SCAN_EFFECTS = (effects) => ofType(effects, 'SCAN_SEEK');
+const scanFwd = (at = 1000) => ({ type: 'SCAN', direction: 1, at });
+const scanBack = (at = 1000) => ({ type: 'SCAN', direction: -1, at });
+const done = (id, at) => ({ type: 'SCAN_STEP_DONE', id, at });
+/** La télécommande, position et durée choisies, puis un défilement lancé à t = 1000. */
+function scanning(direction, o = {}) {
+  const remote = runFrom(initialCastState, [ready, ask, started, playing({ position: 10, duration: 600, ...o })]).state;
+  return step(remote, { type: 'SCAN', direction, at: 1000 });
+}
+
+test('CAST MACHINE SCAN: la première touche lance ×2 par un saut en pause à la position courante', () => {
+  const { state, effects } = scanning(1);
+  assert.equal(state.scan.direction, 1); assert.equal(state.scan.speed, 2); assert.equal(state.scan.lastAt, 1000);
+  assert.deepEqual(effects, [{ type: 'SCAN_SEEK', id: state.scan.id, position: 10, resume: 'pause' }]);
+  assert.equal(state.busy, false, 'un saut ne pose jamais busy'); assert.equal(state.paused, true);
+});
+test('CAST MACHINE SCAN: ×2 → ×4 → arrêt, chaque nouveau défilement prend un id neuf', () => {
+  const first = scanning(1);
+  const second = step(first.state, scanFwd(1500));
+  assert.equal(second.state.scan.speed, 4); assert.notEqual(second.state.scan.id, first.state.scan.id);
+  assert.deepEqual(SCAN_EFFECTS(second.effects), [{ type: 'SCAN_SEEK', id: second.state.scan.id, position: 10, resume: 'pause' }]);
+  const stopped = step(second.state, scanFwd(2000));
+  assert.equal(stopped.state.scan, null); assert.equal(stopped.state.paused, false);
+  assert.deepEqual(SCAN_EFFECTS(stopped.effects), [{ type: 'SCAN_SEEK', id: second.state.scan.id, position: 10, resume: 'play' }]);
+  assert.deepEqual(ofType(stopped.effects, 'SERVER_REPORT'), [{ type: 'SERVER_REPORT', filmId: 7, position: 10, duration: 600 }]);
+  // Même id neuf après un arrêt : jamais celui d'avant (un accusé périmé ne doit pas être pris pour le bon).
+  const again = step(stopped.state, scanFwd(3000));
+  assert.ok(again.state.scan.id > second.state.scan.id);
+});
+test('CAST MACHINE SCAN: la touche de l\'autre sens repart à ×2 dans ce sens', () => {
+  const back = step(step(scanning(1).state, scanFwd(1200)).state, scanBack(1400));
+  assert.equal(back.state.scan.direction, -1); assert.equal(back.state.scan.speed, 2);
+});
+test('CAST MACHINE SCAN: un accusé fait le saut suivant, vitesse × temps écoulé, et la position avance', () => {
+  const { state } = scanning(1);
+  const r = step(state, done(state.scan.id, 1500));               // 0,5 s écoulée à ×2 = 1 s
+  assert.equal(r.state.position, 11); assert.equal(r.state.scan.lastAt, 1500);
+  assert.deepEqual(r.effects, [{ type: 'SCAN_SEEK', id: state.scan.id, position: 11, resume: 'pause' }]);
+  const fast = step(step(state, scanFwd(1000)).state, done(step(state, scanFwd(1000)).state.scan.id, 1500));
+  assert.equal(fast.state.position, 12, '0,5 s à ×4 = 2 s');
+});
+test('CAST MACHINE SCAN: le plancher fait un saut de 0,4 s à ×4 pour un accusé instantané', () => {
+  const { state } = step(scanning(1).state, scanFwd(1000));
+  const r = step(state, done(state.scan.id, 1000));
+  assert.ok(Math.abs(r.state.position - 10.4) < 1e-9);
+});
+test('CAST MACHINE SCAN: en arrière, le saut recule', () => {
+  const { state } = scanning(-1);
+  const r = step(state, done(state.scan.id, 1500));
+  assert.equal(r.state.position, 9);
+});
+test('CAST MACHINE SCAN: butée au début — dernier saut à 0 en pause, défilement fini', () => {
+  const { state } = scanning(-1, { position: 0.5 });
+  const r = step(state, done(state.scan.id, 1500));
+  assert.equal(r.state.scan, null); assert.equal(r.state.position, 0); assert.equal(r.state.paused, true);
+  assert.deepEqual(SCAN_EFFECTS(r.effects), [{ type: 'SCAN_SEEK', id: state.scan.id, position: 0, resume: 'pause' }]);
+  assert.equal(ofType(r.effects, 'SERVER_REPORT').length, 1);
+});
+test('CAST MACHINE SCAN: butée à 10 s de la fin — saut à cette position, lecture reprise', () => {
+  const { state } = scanning(1, { position: 588.5, duration: 600 });
+  const r = step(state, done(state.scan.id, 1500));              // 588,5 + 1 = 589,5 ≥ 590 ? non
+  assert.equal(r.state.scan.id, state.scan.id);
+  const edge = step(r.state, done(state.scan.id, 2500));          // 589,5 + 2 s = 591,5 ≥ 590
+  assert.equal(edge.state.scan, null); assert.equal(edge.state.position, 590); assert.equal(edge.state.paused, false);
+  assert.deepEqual(SCAN_EFFECTS(edge.effects), [{ type: 'SCAN_SEEK', id: state.scan.id, position: 590, resume: 'play' }]);
+  assert.equal(ofType(edge.effects, 'SERVER_REPORT').length, 1);
+});
+test('CAST MACHINE SCAN: durée inconnue — pas de butée en avant', () => {
+  const remote = runFrom(initialCastState, [ready, ask, started, playing({ position: 700, duration: 0 })]).state;
+  const { state } = step(remote, scanFwd(1000));
+  assert.equal(state.duration, 0);
+  const r = step(state, done(state.scan.id, 3000));
+  assert.equal(r.state.scan.id, state.scan.id); assert.equal(r.state.position, 704);
+});
+test('CAST MACHINE SCAN: un accusé périmé est ignoré, sans effet', () => {
+  const first = scanning(1).state;
+  const second = step(first, scanFwd(1500)).state;                // ×4, id neuf
+  const stale = step(second, done(first.scan.id, 1600));
+  assert.equal(stale.state, second); assert.deepEqual(stale.effects, []);
+  const none = step(freezeRemote(), done(1, 1600));
+  assert.deepEqual(none.effects, []);
+  function freezeRemote() { return reach('remote'); }
+});
+test('CAST MACHINE SCAN: pendant le défilement, aucun rapport au serveur ; un seul à la fin', () => {
+  const { state } = scanning(1);
+  const tick = step(state, { type: 'TICK' });
+  assert.deepEqual(tick.effects, [{ type: 'REQUEST_STATUS' }]);
+  const moved = step(state, done(state.scan.id, 1500));
+  assert.equal(ofType(moved.effects, 'SERVER_REPORT').length, 0);
+  const stopped = step(moved.state, { type: 'COMMAND', command: { kind: 'toggle' } });
+  assert.equal(ofType(stopped.effects, 'SERVER_REPORT').length, 1);
+});
+test('CAST MACHINE SCAN: POSITION est ignoré pendant le défilement', () => {
+  const { state } = scanning(1);
+  const r = step(state, { type: 'POSITION', position: 300 });
+  assert.equal(r.state.position, 10); assert.equal(r.state.scan, state.scan);
+  assert.equal(step(reach('remote'), { type: 'POSITION', position: 300 }).state.position, 300);
+});
+test('CAST MACHINE SCAN: un statut de la télé ne ramène pas la position pendant le défilement', () => {
+  const { state } = scanning(1);
+  const moved = step(state, done(state.scan.id, 1500)).state;     // position 11
+  const r = step(moved, playing({ position: 10, playerState: 'PAUSED', volume: 0.5 }));
+  assert.equal(r.state.position, 11); assert.equal(r.state.volume, 0.5); assert.equal(r.state.scan.id, state.scan.id);
+});
+test('CAST MACHINE SCAN: toggle pendant le défilement le coupe et reprend la lecture, même si busy', () => {
+  const { state } = scanning(1);
+  for (const s of [state, { ...state, busy: true }]) {
+    const r = step(s, { type: 'COMMAND', command: { kind: 'toggle' } });
+    assert.equal(r.state.scan, null); assert.equal(r.state.paused, false);
+    assert.deepEqual(SCAN_EFFECTS(r.effects), [{ type: 'SCAN_SEEK', id: state.scan.id, position: 10, resume: 'play' }]);
+    assert.equal(ofType(r.effects, 'SEND_COMMAND').length, 0);
+  }
+});
+test('CAST MACHINE SCAN: SCAN agit même si une commande est en vol', () => {
+  const remote = reach('remote');
+  const busy = step(remote, { type: 'COMMAND', command: { kind: 'volume', level: 0.5 } }).state;
+  assert.equal(busy.busy, true);
+  assert.equal(step(busy, scanFwd()).state.scan.speed, 2);
+});
+test('CAST MACHINE SCAN: PAGE_HIDDEN coupe le défilement, reprend la lecture et rapporte', () => {
+  const { state } = scanning(1);
+  const r = step(state, { type: 'PAGE_HIDDEN' });
+  assert.equal(r.state.scan, null); assert.equal(r.state.paused, false);
+  assert.deepEqual(r.effects, [
+    { type: 'SCAN_SEEK', id: state.scan.id, position: 10, resume: 'play' },
+    { type: 'SERVER_REPORT', filmId: 7, position: 10, duration: 600 },
+  ]);
+});
+test('CAST MACHINE SCAN: l\'échec d\'un saut arrête le défilement et redemande la télé', () => {
+  const { state } = scanning(1);
+  const r = step(state, { type: 'SCAN_STEP_FAILED', id: state.scan.id });
+  assert.equal(r.state.scan, null); assert.deepEqual(r.effects, [{ type: 'REQUEST_STATUS' }]);
+  const older = step(step(state, scanFwd(1200)).state, { type: 'SCAN_STEP_FAILED', id: state.scan.id - 1 });
+  assert.deepEqual(older.effects, [], 'un id plus ancien que le dernier est périmé');
+  const old = step(step(state, scanFwd(1200)).state, { type: 'SCAN_STEP_FAILED', id: state.scan.id });
+  assert.notEqual(old.state.scan, null, 'l\'échec d\'un ancien saut ne coupe pas le défilement courant');
+});
+test('CAST MACHINE SCAN: le volume reste accepté pendant le défilement', () => {
+  const { state } = scanning(1);
+  const level = { kind: 'volume', level: 0.2 };
+  const r = step(state, { type: 'COMMAND', command: level });
+  assert.deepEqual(r.effects, [{ type: 'SEND_COMMAND', command: level, position: 10, paused: true }]);
+  assert.equal(r.state.scan, state.scan);
+});
+test('CAST MACHINE SCAN: SCAN hors de la télécommande ne fait rien', () => {
+  for (const phase of PHASES.filter((p) => p !== 'remote')) {
+    const s = reach(phase);
+    const r = step(s, scanFwd());
+    assert.equal(r.state, s, phase); assert.deepEqual(r.effects, [], phase);
+  }
+});
+test('CAST MACHINE SCAN: une prévisualisation /admin ne rapporte rien à la fin', () => {
+  const remote = runFrom(initialCastState, [ready, preview, started, playing({ preview: true })]).state;
+  const { state } = step(remote, scanFwd());
+  const r = step(state, { type: 'PAGE_HIDDEN' });
+  assert.equal(ofType(r.effects, 'SERVER_REPORT').length, 0);
+  assert.equal(SCAN_EFFECTS(r.effects).length, 1);
+});
+test('CAST MACHINE SCAN: restart pendant un défilement le coupe avant de repartir au début', () => {
+  const { state } = scanning(1);
+  const r = step(state, { type: 'COMMAND', command: { kind: 'restart' } });
+  assert.equal(r.state.scan, null); assert.equal(r.state.busy, true);
+  assert.deepEqual(r.effects.map((e) => e.type), ['SEND_COMMAND']);
+});
+test('CAST MACHINE: restart et mute suivent la règle d\'une commande à la fois', () => {
+  const remote = reach('remote');
+  for (const command of [{ kind: 'restart' }, { kind: 'mute', on: true }]) {
+    const sent = step(remote, { type: 'COMMAND', command });
+    assert.equal(sent.state.busy, true);
+    assert.deepEqual(sent.effects, [{ type: 'SEND_COMMAND', command, position: 10, paused: false }]);
+    assert.equal(step(sent.state, { type: 'COMMAND', command }).state, sent.state);
+  }
+});
+test('CAST MACHINE: muted est recopié du statut de la télé, faux quand il manque', () => {
+  assert.equal(initialCastState.muted, false); assert.equal(initialCastState.scan, null);
+  const remote = reach('remote');
+  assert.equal(remote.muted, false);
+  const muted = step(remote, playing({ muted: true })).state;
+  assert.equal(muted.muted, true);
+  assert.equal(step(muted, playing({ muted: false })).state.muted, false);
+  assert.equal(step(muted, playing()).state.muted, false, 'un statut sans muted dit non coupé');
+  assert.equal(runFrom(initialCastState, [ready, ask, started, playing({ muted: true })]).state.muted, true);
+});
+test('CAST MACHINE: scan est null hors de la télécommande, sur tous les chemins', () => {
+  for (const phase of PHASES) assert.equal(reach(phase).scan, null, phase);
+  const toVersion = { type: 'REQUEST_VERSION', filmId: 7, media: { ...media, url: 'https://s/vo.mp4' }, fallback: media, labels: { asked: 'VO', kept: 'VF' } };
+  const paths = [
+    [{ type: 'SESSION_ENDED' }],                                   // liaison perdue
+    [{ type: 'STATUS_FAILED' }],
+    [tvIdle('FINISHED')],                                          // fin
+    [tvIdle('CANCELLED')],
+    [{ type: 'USER_STOP' }],                                       // arrêt
+    [{ type: 'USER_TO_PHONE' }],                                   // « Sur ce téléphone »
+    [{ type: 'RENTAL_GONE', filmId: 7 }],                          // location disparue
+    [{ type: 'LOGGED_OUT', filmId: 7 }],
+    [toVersion],                                                   // changement de version
+    [toVersion, { type: 'LOAD_FAILED' }, { type: 'LOAD_FAILED' }],
+    [{ type: 'REQUEST_CAST', filmId: 8, tracked: true, media: media8 }],
+    [{ type: 'NO_MEDIA' }, { type: 'RENTAL_STATE', filmId: 7, exists: true, watchProgress: 100, watchPosition: 0 }],
+    [playing({ filmId: 8 })],                                      // un autre film prend la télé
+  ];
+  for (const events of paths) {
+    let state = freeze(scanning(1).state);
+    assert.notEqual(state.scan, null);
+    for (const event of events) {
+      state = freeze(castReduce(state, freeze(event)).state);
+      if (state.phase !== 'remote') assert.equal(state.scan, null, `${event.type} → ${state.phase}`);
+    }
+    assert.equal(state.scan, null, events.map((e) => e.type).join(' > '));
+  }
+});
+test('CAST MACHINE SCAN: ▶▶ à moins de 10 s de la fin ne recule pas', () => {
+  const remote = runFrom(initialCastState, [ready, ask, started, playing({ position: 593, duration: 600 })]).state;
+  const r = step(remote, scanFwd());
+  assert.equal(r.state, remote); assert.deepEqual(r.effects, []);
+  const short = runFrom(initialCastState, [ready, ask, started, playing({ position: 3, duration: 8 })]).state;
+  assert.deepEqual(step(short, scanFwd()).effects, []);
+  // Un défilement en arrière parti d'au-delà de la butée, puis ▶▶ : la fin ne ramène jamais avant la position.
+  const back = step(step(remote, scanBack()).state, scanFwd(1100)).state;
+  const end = step(back, done(back.scan.id, 3000));
+  assert.deepEqual(SCAN_EFFECTS(end.effects), [{ type: 'SCAN_SEEK', id: back.scan.id, position: 593, resume: 'play' }]);
+});
+test('CAST MACHINE SCAN: l\'échec du dernier saut redemande la télé', () => {
+  const { state } = scanning(1);
+  const hidden = step(state, { type: 'PAGE_HIDDEN' });
+  const r = step(hidden.state, { type: 'SCAN_STEP_FAILED', id: state.scan.id });
+  assert.deepEqual(r.effects, [{ type: 'REQUEST_STATUS' }]); assert.equal(r.state.scan, null);
+});
+
+// Banc du 16/12 : le récepteur ferme la séance sans IDLE FINISHED, le film étant à 97 % (fin d'essai sur la vraie télé, 15/12).
+test('CAST MACHINE: séance fermée près de la fin (95 %) = fin de film, pas liaison perdue', () => {
+  for (const phase of ['remote', 'lost']) {
+    const near = phase === 'remote' ? run([...toRemote, playing({ position: 582, duration: 600 })]).state : run([...toRemote, playing({ position: 582, duration: 600 }), { type: 'STATUS_FAILED' }]).state;
+    assert.equal(near.phase, phase);
+    const { state, effects } = step(near, { type: 'SESSION_ENDED' });
+    assert.equal(state.phase, 'ended', phase);
+    assert.equal(state.notice, null, `${phase} : aucun avis link_lost`);
+    assert.equal(state.connected, false, phase);
+    assert.equal(state.resume, null, phase);
+    assert.deepEqual(effects, [{ type: 'SERVER_CLOSE', filmId: 7, position: null, finished: true }], phase);
+    // Le même chemin que la fin signalée par la télé (finish).
+    const viaTv = step(near, tvIdle('FINISHED'));
+    assert.equal(viaTv.state.phase, state.phase);
+    assert.deepEqual(viaTv.effects, effects);
+  }
+});
+test('CAST MACHINE: séance fermée sous les 95 % ou à l\'arrêt : inchangé', () => {
+  const half = run([...toRemote, playing({ position: 300, duration: 600 })]).state;
+  const lost = step(half, { type: 'SESSION_ENDED' });
+  assert.equal(lost.state.phase, 'idle'); assert.equal(lost.state.notice.code, 'link_lost');
+  const justUnder = run([...toRemote, playing({ position: 569, duration: 600 })]).state;
+  assert.equal(step(justUnder, { type: 'SESSION_ENDED' }).state.notice.code, 'link_lost', '569/600 < 95 %');
+  // À l'arrêt, même près de la fin : sortie calme, reprise en pause, pas de fin.
+  const halted = { ...run([...toRemote, playing({ position: 590, duration: 600 })]).state, halted: true };
+  const calm = step(halted, { type: 'SESSION_ENDED' });
+  assert.equal(calm.state.phase, 'idle'); assert.equal(calm.state.notice, null);
+  assert.deepEqual(calm.state.resume, { filmId: 7, position: 590, play: false });
+  assert.deepEqual(ofType(calm.effects, 'SERVER_CLOSE'), []);
 });

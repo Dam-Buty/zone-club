@@ -1,13 +1,15 @@
-// Les mots des panneaux du Cast (src/components/player/CastPanels.tsx, ActiveCastIndicator.tsx) et les décisions de
-// libellé qui se prennent sans React. Testé tel quel dans tests/domain/cast-labels.test.mjs.
+// Les mots du Cast hors de l'afficheur de la télécommande (la puce ActiveCastIndicator.tsx, les lignes du lecteur
+// CastNotices.tsx, la borne) et les décisions de libellé qui se prennent sans React. Testé tel quel dans
+// tests/domain/cast-labels.test.mjs.
 //
 // Imports de type uniquement : Node charge ce module sans transformation dans les tests.
 import type { CastNotice, CastPhase } from './cast-machine';
+import type { CastScan } from './cast-scan';
 
 /**
  * Ce que dit un texte qui nomme la télé quand son nom est inconnu : juste après un rechargement de page, `deviceName`
- * est null tant que la séance n'a pas redonné son appareil. Un seul endroit, pour que « Connexion à … », « Lancement
- * du film sur … » et « La diffusion sur … s'est arrêtée » disent tous la même chose.
+ * est null tant que la séance n'a pas redonné son appareil. Un seul endroit, pour que l'afficheur (« CONNEXION… »,
+ * « APPEL DE … ») et les lignes du lecteur (« La diffusion sur … s'est arrêtée ») disent tous la même chose.
  */
 export function castDeviceLabel(deviceName: string | null): string {
   return isNamed(deviceName) ? deviceName : 'la télé';
@@ -15,25 +17,6 @@ export function castDeviceLabel(deviceName: string | null): string {
 
 function isNamed(deviceName: string | null): deviceName is string {
   return deviceName !== null && deviceName.trim() !== '';
-}
-
-/** Phrase du sélecteur d'appareils ouvert : aucun appareil n'est encore choisi, il n'y a pas de nom à dire. */
-export const CAST_CHOOSING_TEXT = 'Choisis ton appareil dans la fenêtre Google Cast.';
-
-/**
- * « Connexion à {nom}… » ou « Lancement du film sur {nom}… », en trois morceaux : `device` se met en pastille quand le
- * nom est connu (`named`), la phrase entière est `before + device + after`.
- */
-export function castWaitingParts(
-  phase: 'connecting' | 'loading',
-  deviceName: string | null,
-): { before: string; device: string; after: string; named: boolean } {
-  return {
-    before: phase === 'connecting' ? 'Connexion à ' : 'Lancement du film sur ',
-    device: castDeviceLabel(deviceName),
-    after: '…',
-    named: isNamed(deviceName),
-  };
 }
 
 /**
@@ -70,7 +53,7 @@ export const CAST_UNAVAILABLE_TEXT = "Le Cast n'est pas disponible sur ce naviga
  * un nouvel essai a un sens (`retry`) ; ou, Cast absent du navigateur (`mirroring`), le panneau « recopie d'écran » avec
  * ce texte pour sous-titre. Un échec de connexion n'est pas une absence de Cast : il garde sa ligne (D7).
  */
-export function castNoticeView(code: CastNotice, deviceName: string | null): { text: string; retry: boolean; mirroring: boolean } {
+export function castNoticeView(code: CastNotice, deviceName: string | null, detail?: { failed: string; kept: string }): { text: string; retry: boolean; mirroring: boolean } {
   const tv = castDeviceLabel(deviceName);
   switch (code) {
     case 'stopped_elsewhere': return { text: `La diffusion sur ${tv} s'est arrêtée`, retry: false, mirroring: false };
@@ -80,6 +63,9 @@ export function castNoticeView(code: CastNotice, deviceName: string | null): { t
     case 'logged_out': return { text: 'Vous êtes déconnecté : le film sur la télé est arrêté. Votre location continue.', retry: false, mirroring: false };
     case 'connect_failed': return { text: `Impossible de joindre ${tv}`, retry: true, mirroring: false };
     case 'load_failed': return { text: `Le film n'a pas pu démarrer sur ${tv}`, retry: true, mirroring: false };
+    case 'version_failed':
+      // Le changement de version a échoué et l'ancienne version a repris : rien à réessayer, le film joue.
+      return { text: `La ${detail?.failed ?? 'nouvelle version'} ne se lance pas sur ${tv}. Le film continue en ${detail?.kept ?? "l'ancienne version"}.`, retry: false, mirroring: false };
     case 'no_source': return { text: "Ce film n'a pas de source vidéo à envoyer sur la télé", retry: false, mirroring: false };
     case 'unavailable': return { text: CAST_UNAVAILABLE_TEXT, retry: false, mirroring: true };
   }
@@ -96,16 +82,6 @@ export function castOtherFilmText(title: string | null, deviceName: string | nul
     banner: `${named ?? 'Un film'} est en cours sur ${tv}`,
     confirm: `Remplacer ${named ?? 'un film'} sur ${tv} ?`,
   };
-}
-
-/** « 4:07 », « 1:02:05 ». Un temps que la TV n'a pas donné (NaN, négatif) s'affiche 0:00. */
-export function formatCastTime(seconds: number): string {
-  const whole = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-  const h = Math.floor(whole / 3600);
-  const m = Math.floor((whole % 3600) / 60);
-  const s = Math.floor(whole % 60);
-  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
 /**
@@ -167,4 +143,49 @@ export function volumeSettle(
   if (!held.released || now.busy) return { gesture: held, send: null, clear: false };
   if (Math.abs(level - now.tvVolume) < SAME_VOLUME) return { gesture: NO_VOLUME_GESTURE, send: null, clear: true };
   return { gesture: NO_VOLUME_GESTURE, send: level, clear: false };
+}
+
+/** Ce qu'affiche l'écran de la télécommande pendant un défilement (« FF x2 », « REW x4 »), ou rien quand il n'y en a pas. */
+export function castScanLabel(scan: Pick<CastScan, 'direction' | 'speed'> | null): string | null {
+  if (scan === null) return null;
+  return `${scan.direction === 1 ? 'FF' : 'REW'} x${scan.speed}`;
+}
+
+/** La taille des sous-titres sur la télé : normale, grande, très grande (la touche TAILLE ST de la télécommande les fait défiler). */
+export type CastSubtitleSize = 'normal' | 'grand' | 'tres-grand';
+
+/** Le facteur d'échelle du texte envoyé à la télé (`TextTrackStyle.fontScale`, 1.0 par défaut). */
+export function castSubtitleScale(size: CastSubtitleSize): number {
+  switch (size) {
+    case 'normal': return 1;
+    case 'grand': return 1.5;
+    case 'tres-grand': return 2;
+    // Une valeur persistée inconnue (stockage abîmé, ancienne version) : jamais `undefined` dans la demande de chargement.
+    default: return 1;
+  }
+}
+
+/** La taille lue sur l'appareil : une valeur connue telle quelle, sinon `normal`. */
+export function readableSubtitleSize(stored: unknown): CastSubtitleSize {
+  return stored === 'grand' || stored === 'tres-grand' ? stored : 'normal';
+}
+
+/** Ce que dit l'écran de la télécommande. */
+export function castSubtitleSizeLcd(size: CastSubtitleSize): string {
+  switch (size) {
+    case 'normal': return 'ST NORMAL';
+    case 'grand': return 'ST GRAND';
+    case 'tres-grand': return 'ST TRÈS GRAND';
+    default: return 'ST NORMAL';
+  }
+}
+
+/** La taille suivante : normale → grande → très grande → normale. */
+export function nextSubtitleSize(size: CastSubtitleSize): CastSubtitleSize {
+  switch (size) {
+    case 'normal': return 'grand';
+    case 'grand': return 'tres-grand';
+    case 'tres-grand': return 'normal';
+    default: return 'grand';
+  }
 }
