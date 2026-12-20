@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../../store';
 import { HAND_TONES, handToneImage, handToneLabel, type HandTone } from '../../utils/hand-tones';
 import styles from './KioskPanels.module.css';
@@ -15,6 +15,15 @@ export function KioskHandsChoice({ onChosen }: { onChosen: () => void }) {
   const [failed, setFailed] = useState(false);
   // Le verrou vit hors du rendu : deux appuis dans le même instant ne laissent passer qu'un envoi.
   const sending = useRef(false);
+  // Le message a pu être refermé (geste retour, Échap, borne quittée) pendant l'envoi : le oui du serveur reste acquis
+  // dans le magasin, mais plus rien ne se lance. Posé dans l'effet et défait dans son nettoyage : sûr en StrictMode.
+  const alive = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const choose = async (tone: HandTone) => {
     if (sending.current) return;
@@ -26,8 +35,9 @@ export function KioskHandsChoice({ onChosen }: { onChosen: () => void }) {
       ok = await setHandTone(tone);
     } finally {
       sending.current = false;
-      setBusy(null);
+      if (alive.current) setBusy(null);
     }
+    if (!alive.current) return;
     if (ok) onChosen();
     else setFailed(true);
   };

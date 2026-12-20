@@ -80,3 +80,10 @@ test('MAINS: le « Rendre » lance le retour du rendu qui connaît la teinte, pa
   assert.ok(hooks.includes('void startRef.current(filmId)'));
   assert.ok(hooks.includes('void latest.current.startReturn(candidate.filmId)'));
 });
+
+test('MAINS: un message refermé pendant l\'envoi ne lance rien après le oui du serveur', () => {
+  assert.match(choice, /useEffect\(\(\) => \{\s*alive\.current = true;\s*return \(\) => \{\s*alive\.current = false;/);
+  const i = choice.indexOf('await setHandTone(');
+  assert.ok(choice.indexOf('if (!alive.current) return;', i) > i, 'la garde suit l\'envoi');
+  assert.ok(choice.indexOf('if (!alive.current) return;', i) < choice.indexOf('onChosen();', i), 'et précède onChosen');
+});
