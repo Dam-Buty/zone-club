@@ -1,0 +1,84 @@
+{
+  "film_actuel": 5,
+  "note": "Cibles L*a*b* (D65) de la couleur de base, par teinte et par zone. La teinte 5 est la texture d'origine (dos : L* 44,2 a* 16,0 b* 20,7, ITA −15,7° ; paume : L* 53,9 a* 13,8 b* 18,4 — mesurés le 20/12/2026). Classes ITA° de Kinyanjui et al. 2019, table 1 (lue à la source) : > 55° très claire, 41-55° claire, 28-41° intermédiaire, 10-28° hâlée, ≤ 10° foncée ; la coupure à −30° entre les deux plus foncées vient de sources secondaires (Del Bino), non lue à la source. Le dos se fixe par son ITA et un b* choisi (L* = 50 + b* × tan ITA) ; la paume d'après Phan et al. 2022 (table 1, lue à la source) : presque aussi claire que l'avant-bras sur peau claire, bien plus claire sur peau foncée (+15,8 L* chez le sujet le plus foncé). Les a* et b* sont des choix, à juger sur l'image. Voir textures/teintes/SOURCES.md.",
+  "zones": {
+    "lissage_iterations": 25,
+    "ongle_px": [
+      16,
+      26
+    ],
+    "flou_fin_px": 4
+  },
+  "teintes": {
+    "1": {
+      "ita_dos": 60,
+      "dos": [
+        74.2,
+        11.0,
+        14.0
+      ],
+      "paume": [
+        72.0,
+        12.0,
+        14.0
+      ],
+      "variation": 0.55
+    },
+    "2": {
+      "ita_dos": 47,
+      "dos": [
+        67.2,
+        12.0,
+        16.0
+      ],
+      "paume": [
+        67.0,
+        12.5,
+        15.0
+      ],
+      "variation": 0.65
+    },
+    "3": {
+      "ita_dos": 34,
+      "dos": [
+        62.1,
+        13.0,
+        18.0
+      ],
+      "paume": [
+        63.0,
+        13.0,
+        16.5
+      ],
+      "variation": 0.75
+    },
+    "4": {
+      "ita_dos": 19,
+      "dos": [
+        56.9,
+        14.0,
+        20.0
+      ],
+      "paume": [
+        60.0,
+        13.5,
+        17.5
+      ],
+      "variation": 0.85
+    },
+    "6": {
+      "ita_dos": -59,
+      "dos": [
+        30.0,
+        11.0,
+        12.0
+      ],
+      "paume": [
+        50.0,
+        13.0,
+        16.5
+      ],
+      "variation": 1.1
+    }
+  }
+}
