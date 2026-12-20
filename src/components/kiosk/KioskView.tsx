@@ -20,8 +20,9 @@ import { useDistributionFilm } from './useDistributionFilm';
 import distributionData from '../../data/kiosk-distribution.json';
 import { KioskAccount } from './KioskAccount';
 import { useKioskReturn, useReturnPrompt } from './useKioskReturn';
+import { useHandsGate } from './useHandsGate';
 import { useReturnFilm } from './useReturnFilm';
-import { returnVariantFor } from './kiosk-hands-logic';
+import { deviceHasReturnFilm, returnVariantFor } from './kiosk-hands-logic';
 import retourData from '../../data/kiosk-retour.json';
 import { useKioskRewind } from './useKioskRewind';
 import { KioskReview } from './KioskReview';
@@ -355,6 +356,7 @@ export function KioskView() {
   const [accountOpen, setAccountOpen] = useState(false);
   // La liste « Version préférée », ouverte depuis « Mon compte » à la place de son contenu.
   const [prefOpen, setPrefOpen] = useState(false);
+  const [handsOpen, setHandsOpen] = useState(false);
   // La page « Administration », ouverte depuis « Mon compte » à la place de son contenu (comptes administrateurs).
   const [adminOpen, setAdminOpen] = useState(false);
   // Film dont la critique s'écrit (formulaire de la tâche 6 du plan « Mon compte »).
@@ -741,9 +743,10 @@ export function KioskView() {
 
   const closeNotice = useCallback(() => setNotice(null), []);
   const rewind = useKioskRewind({ onNotice: setNotice });
+  const gate = useHandsGate({ deviceHasFilm: deviceHasReturnFilm(retourData, isPc), onNotice: setNotice });
   const { returningId, askReturn, startReturn } = useKioskReturn({
     films: catalogue, onNotice: setNotice, onReview: setReviewFilmId, beforeReturn: rewind.cancel, rewindingId: rewind.rewindingId,
-    onAsk: returnFilm.want, playFilm: returnFilm.play,
+    onAsk: returnFilm.want, playFilm: returnFilm.play, gate,
   });
   // Un film à l'écran, ou la phase de distribution ouverte : l'écran de la borne ne répond plus (un appui passe le film).
   const busy = distribution !== null || returnFilm.playing;
@@ -797,6 +800,8 @@ export function KioskView() {
   }, [accountOpen, isAuthenticated, requestAuth]);
   // Un autre visiteur sur la borne partagée (ou une déconnexion) : le panneau, donc le quiz en cours, est démonté.
   useEffect(() => { setCreditHelp(null); }, [authUser?.id]);
+  // Compte fermé : la liste « Mes mains » se ferme avec lui.
+  useEffect(() => { if (!accountOpen) setHandsOpen(false); }, [accountOpen]);
   // Compte fermé, déconnexion ou droits perdus (relecture du compte) : la page « Administration » se ferme.
   useEffect(() => {
     if (!accountOpen || !authUser?.is_admin) setAdminOpen(false);
@@ -836,6 +841,7 @@ export function KioskView() {
     onAsk: returnFilm.want,
     onNotice: setNotice,
     films: catalogue,
+    gate,
   });
   // Les avis de l'arrivée (commande arrivée, film réservé revenu) : après la proposition, quand aucun message n'est ouvert.
   useArrivalNotices({
@@ -876,6 +882,7 @@ export function KioskView() {
       reviewOpen: reviewFilmId !== null,
       creditHelpOpen: creditHelp !== null,
       prefOpen: accountOpen && prefOpen,
+      handsOpen: accountOpen && handsOpen,
       adminOpen: accountOpen && adminOpen && !!authUser?.is_admin,
       noticeClosable: catalog !== 'unavailable',
       authOpen,
@@ -898,6 +905,7 @@ export function KioskView() {
     else if (action === 'close-review') setReviewFilmId(null);
     else if (action === 'close-credit-help') setCreditHelp(null);
     else if (action === 'close-pref') setPrefOpen(false);
+    else if (action === 'close-hands') setHandsOpen(false);
     else if (action === 'close-admin') setAdminOpen(false);
     else if (action === 'close-account') setAccountOpen(false);
     else if (action === 'cancel-auth') cancelAuth();
@@ -1104,6 +1112,8 @@ export function KioskView() {
                     <KioskAccount
                       films={catalogue}
                       prefOpen={prefOpen}
+                      handsOpen={handsOpen}
+                      onHandsOpen={setHandsOpen}
                       onPrefOpen={setPrefOpen}
                       adminOpen={adminOpen}
                       onAdminOpen={setAdminOpen}

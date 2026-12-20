@@ -25,6 +25,8 @@ interface KioskReturnOptions {
   onAsk?: (filmId: number) => void;
   /** Le serveur a pris la K7 : le film du retour, dont la fin ouvre le message (useReturnFilm.play). */
   playFilm?: (filmId: number) => Promise<void>;
+  /** La porte devant la question : « Vos mains » à la première fois (`useHandsGate`) ; sans elle, la question vient tout de suite. */
+  gate?: (next: () => void) => void;
 }
 
 /** Le titre à afficher : le catalogue, puis l'historique, puis le texte que `rentalRows` emploie déjà. */
@@ -50,7 +52,7 @@ async function copiesAfterReturn(tmdbId: number | undefined): Promise<string[] |
   }
 }
 
-export function useKioskReturn({ films, onNotice, onReview, beforeReturn, rewindingId, onAsk, playFilm }: KioskReturnOptions) {
+export function useKioskReturn({ films, onNotice, onReview, beforeReturn, rewindingId, onAsk, playFilm, gate }: KioskReturnOptions) {
   const returnFilm = useStore((state) => state.returnFilm);
   const fetchMe = useStore((state) => state.fetchMe);
   const castDismiss = useStore((state) => state.castDismiss);
@@ -103,6 +105,11 @@ export function useKioskReturn({ films, onNotice, onReview, beforeReturn, rewind
     [films, onNotice, onReview, beforeReturn, returnFilm, fetchMe, castDismiss, playFilm],
   );
 
+  // Le message de la question peut s'ouvrir APRÈS le choix des mains : le film du retour n'existe que depuis cette teinte, et
+  // le « Rendre » doit lancer le retour de CE rendu-là (`playFilm` à jour), pas celui où la teinte manquait encore.
+  const startRef = useRef(startReturn);
+  startRef.current = startReturn;
+
   const askReturn = useCallback(
     (filmId: number) => {
       if (returningId !== null) return;
@@ -110,14 +117,17 @@ export function useKioskReturn({ films, onNotice, onReview, beforeReturn, rewind
       const onTv = castOwnsFilm(state.cast) === filmId;
       const rentedAt = state.rentals.find((r) => r.filmId === filmId)?.rentedAt ?? null;
       const title = titleOf(films, filmId);
-      onAsk?.(filmId);
-      onNotice({
-        ...returnConfirmText({ title, rentedAt, nowMs: Date.now(), onTv, rewinding: rewindingId === filmId }),
-        primary: { label: 'Rendre', onPress: () => void startReturn(filmId) },
-        secondary: { label: 'Annuler', onPress: () => onNotice(null) },
+      // Les mains d'abord, à la première fois : le message pose le choix, puis la question vient.
+      (gate ?? ((next: () => void) => next()))(() => {
+        onAsk?.(filmId);
+        onNotice({
+          ...returnConfirmText({ title, rentedAt, nowMs: Date.now(), onTv, rewinding: rewindingId === filmId }),
+          primary: { label: 'Rendre', onPress: () => void startRef.current(filmId) },
+          secondary: { label: 'Annuler', onPress: () => onNotice(null) },
+        });
       });
     },
-    [returningId, films, onNotice, startReturn, rewindingId, onAsk],
+    [returningId, films, onNotice, rewindingId, onAsk, gate],
   );
 
   return { returningId, askReturn, startReturn };
@@ -131,20 +141,22 @@ interface ReturnPromptOptions {
   startReturn: (filmId: number) => void | Promise<void>;
   onNotice: (notice: KioskNoticeSpec | null) => void;
   films: Film[];
+  /** La porte devant la proposition (voir `useKioskReturn`) : refermée par le geste retour, elle ne note rien comme proposé. */
+  gate?: (next: () => void) => void;
 }
 
 /**
  * La proposition faite à l'arrivée : à la première fois que la borne est au repos, on relit le compte puis on pose la
  * question une seule fois pour cette ouverture, sur la location vue à 80 % et jamais proposée.
  */
-export function useReturnPrompt({ active, startReturn, onNotice, films, onAsk }: ReturnPromptOptions): { settled: boolean } {
+export function useReturnPrompt({ active, startReturn, onNotice, films, onAsk, gate }: ReturnPromptOptions): { settled: boolean } {
   const [settled, setSettled] = useState(false);
   const fetchMe = useStore((state) => state.fetchMe);
   const evaluated = useRef(false);
   const activeRef = useRef(active);
   activeRef.current = active;
-  const latest = useRef({ startReturn, onNotice, films, onAsk });
-  latest.current = { startReturn, onNotice, films, onAsk };
+  const latest = useRef({ startReturn, onNotice, films, onAsk, gate });
+  latest.current = { startReturn, onNotice, films, onAsk, gate };
 
   useEffect(() => {
     if (!active || evaluated.current) return;
@@ -175,14 +187,20 @@ export function useReturnPrompt({ active, startReturn, onNotice, films, onAsk }:
       }
       const candidate = returnPromptCandidate(state.rentals, readAsked(storage), userId, castOwnsFilm(state.cast));
       if (!candidate) return;
-      rememberAsked(storage, returnPromptKey(userId, candidate.filmId, candidate.rentedAt));
-      const { startReturn: start, onNotice: notify, films: catalogue, onAsk: ask } = latest.current;
-      ask?.(candidate.filmId);
+      const door = latest.current.gate;
       const review = reviewStateFor(candidate.filmId, new Set(state.userReviews.map((r) => r.film_id)), state.reviewEligibility);
-      notify({
-        ...returnPromptText({ title: titleOf(catalogue, candidate.filmId), rentedAt: candidate.rentedAt, nowMs: Date.now(), rewound: candidate.rewindClaimed, review }),
-        primary: { label: 'Rendre la K7', onPress: () => void start(candidate.filmId) },
-        secondary: { label: 'Plus tard', onPress: () => notify(null) },
+      // « Vos mains » d'abord, à la première fois. Refermé par le geste retour, il ne note rien : la proposition
+      // revient à la prochaine ouverture de la borne, avec le message.
+      (door ?? ((next: () => void) => next()))(() => {
+        const { onNotice: notify, films: catalogue, onAsk: ask } = latest.current;
+        rememberAsked(storage, returnPromptKey(userId, candidate.filmId, candidate.rentedAt));
+        ask?.(candidate.filmId);
+        notify({
+          ...returnPromptText({ title: titleOf(catalogue, candidate.filmId), rentedAt: candidate.rentedAt, nowMs: Date.now(), rewound: candidate.rewindClaimed, review }),
+          // Relu à l'appui : après le choix des mains, `startReturn` d'un rendu plus récent a le film de la teinte.
+          primary: { label: 'Rendre la K7', onPress: () => void latest.current.startReturn(candidate.filmId) },
+          secondary: { label: 'Plus tard', onPress: () => notify(null) },
+        });
       });
     }
   }, [active, fetchMe]);

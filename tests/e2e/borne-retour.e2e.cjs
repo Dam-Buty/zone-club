@@ -4,13 +4,18 @@
 // Ce que ces tests prouvent : « Rendre » de « Mon compte » joue le film du retour après la réponse du serveur ; la
 // tranche du film rendu est sur la K7 tant qu'elle est visible, à sa place, puis retirée une fois la K7 avalée ; le
 // vrai écran de la borne est dans l'écran filmé, et revient à sa place à la fin ; le message « K7 rendue » vient après.
+// Les mains (spec mains-teinte, § 4) : un compte sans teinte voit « Vos mains » AVANT la question du retour, et le film
+// joué est celui de sa teinte ; le geste retour sur ce message ne lance rien et ne note aucune teinte ; un second retour
+// du même compte n'en parle plus.
 // Et les cas sans film : appui, geste retour, animations réduites. Captures dans tests/e2e/captures/ (hors dépôt).
-const { lance, visiteur, RACINE, fs, path } = require('./outils.cjs');
+const { lance, visiteur, entre, sql, RACINE, fs, path } = require('./outils.cjs');
 
 const CAP = path.join(__dirname, 'captures');
 fs.mkdirSync(CAP, { recursive: true });
 const SUIVI = JSON.parse(fs.readFileSync(path.join(RACINE, 'public/kiosk-retour-suivi.json'), 'utf8'));
 const FILMS = ['Get Out', 'Shutter Island', 'Imitation Game', 'Her'];
+// La seule teinte qui a son film pour l'instant (src/data/kiosk-retour.json).
+const TEINTE = 5;
 let ok = 0, ko = 0;
 const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon ? 'OK   ' : 'ÉCHEC'} ${texte}`); };
 const arr = (v) => Math.round(v * 100) / 100;
@@ -49,7 +54,7 @@ const loue = async (page, titre) => {
   await page.waitForTimeout(500);
 };
 // « Compte », puis « Rendre » sur la ligne du film, puis la confirmation. Rend le bouton de confirmation (pas encore appuyé).
-const demandeRetour = async (page, titre) => {
+const demandeRetour = async (page, titre, { choisir = true } = {}) => {
   if (!(await page.locator('button', { hasText: /^(Rendre|Retour…)$/ }).count())) {
     await page.locator('button[class*="kNavBtn"]', { hasText: 'Compte' }).first().tap();
     await page.waitForTimeout(800);
@@ -57,7 +62,17 @@ const demandeRetour = async (page, titre) => {
   const ligne = page.locator('[class*="kAccountRow"]', { hasText: titre }).locator('button', { hasText: /^Rendre$/ }).first();
   await ligne.tap();
   const bouton = page.locator('[class*="kNotice"] button', { hasText: /^Rendre$/ }).first();
-  await bouton.waitFor();
+  // « Vos mains » vient avant la question à la première fois ; `choisir: false` le laisse ouvert (cas du geste retour).
+  const mains = page.locator('[class*="kNotice"] h2', { hasText: 'Vos mains' });
+  await mains.or(bouton).first().waitFor();
+  page.mains = await mains.count() > 0;
+  page.questionAvantMains = page.mains && (await bouton.count()) > 0;
+  if (page.mains && choisir) {
+    page.six = await page.locator('[class*="kNotice"] button[aria-label^="Teinte "]').count();
+    await page.locator(`[class*="kNotice"] button[aria-label="Teinte ${TEINTE} sur 6"]`).tap();
+  }
+  if (!page.mains || choisir) await bouton.waitFor();
+  else return null;
   // La question ouverte, la vidéo du retour se télécharge.
   await page.waitForFunction(() => { const v = document.querySelectorAll('[class*="KioskDistributionFilm_film__"] video')[1]; return v && v.src.startsWith('blob:') && v.readyState >= 3; }, null, { timeout: 10000 }).catch(() => {});
   return bouton;
@@ -91,12 +106,20 @@ const ferme = async (page) => { await page.locator('[class*="kNotice"] button', 
   const b = await lance();
   const { page, compte } = await visiteur(b);
   console.log('compte de test :', compte);
+  // Le compte n'a pas encore choisi ses mains : la page relit le compte, puis écoute les films demandés.
+  sql(`update users set hand_tone = null where username = '${compte}'`);
+  await entre(page);
+  const films = [];
+  page.on('request', (r) => { if (r.url().includes('kiosk-retour')) films.push(r.url()); });
   for (const titre of FILMS) await loue(page, titre);
   const tmdb = await page.evaluate(async (t) => { const r = await fetch('/api/films'); const j = await r.json(); const l = Array.isArray(j) ? j : Object.values(j).flat(); return (l.find((f) => f.title === t) || {}).tmdb_id; }, FILMS[0]);
 
   // 1-3. Le film joue, la tranche du film rendu suit la K7, l'écran revient à sa place, puis « K7 rendue ».
   const avant = (await etat(page)).ecran;
   const bouton = await demandeRetour(page, FILMS[0]);
+  dit(page.mains && !page.questionAvantMains, '(a) compte neuf : « Vos mains » s\'ouvre avant la question, qui n\'est pas encore là');
+  dit(page.six === 6, `(a) six mains au choix (${page.six})`);
+  dit(sql(`select hand_tone from users where username = '${compte}'`).trim() === String(TEINTE), `(a) la teinte ${TEINTE} est enregistrée sur le compte`);
   const avantCompte = (await etat(page)).ecran;
   await bouton.tap();
   await page.waitForFunction(() => { const c = document.querySelectorAll('[class*="KioskDistributionFilm_film__"]')[1]; return c && c.className.includes('filmShown'); }, null, { timeout: 6000 }).catch(() => {});
@@ -119,6 +142,7 @@ const ferme = async (page) => { await page.locator('[class*="kNotice"] button', 
   await page.evaluate(() => { const v = document.querySelectorAll('[class*="KioskDistributionFilm_film__"] video')[1]; v.currentTime = 5.0; return v.play(); });
   const vu1 = await suis(page);
   dit(vu1.rendue > 0, '1  le film va au bout, puis « K7 rendue »');
+  dit(films.some((u) => u.includes(`/kiosk-retour-t${TEINTE}`)) && !films.some((u) => u.includes('/kiosk-retour-pc')), `(a) le film joué est celui de la teinte ${TEINTE} (${films.join(' ')})`);
   const fin = await etat(page);
   dit(fin.transformation === '' && distance(fin.ecran, avant) <= 0.5, `3  après le film l'écran est revenu à sa place (transformation « ${fin.transformation} »)`);
   await page.screenshot({ path: path.join(CAP, 'retour-fin.png') });
@@ -126,6 +150,7 @@ const ferme = async (page) => { await page.locator('[class*="kNotice"] button', 
 
   // 4. Un appui pendant le film : le message vient aussitôt.
   await (await demandeRetour(page, FILMS[1])).tap();
+  dit(page.mains === false, '(c) second retour du même compte : pas de message des mains');
   const vu4 = await suis(page, { agir: { a: 1.5, fais: (p) => p.touchscreen.tap(206, 300) } });
   dit(vu4.montre && vu4.agi && vu4.rendue > 0 && vu4.apresAgi < 800 && vu4.fin.transformation === '', `4  appui à 1,5 s : « K7 rendue » ${vu4.apresAgi} ms après, écran remis en place`);
   await ferme(page);
@@ -135,6 +160,18 @@ const ferme = async (page) => { await page.locator('[class*="kNotice"] button', 
   const vu5 = await suis(page, { agir: { a: 1.5, fais: (p) => p.goBack().catch(() => {}) } });
   dit(vu5.montre && vu5.agi && vu5.rendue > 0 && vu5.fin.borne && vu5.fin.transformation === '', `5  geste retour à 1,5 s : « K7 rendue » ${vu5.apresAgi} ms après, toujours dans la borne`);
   await ferme(page);
+
+  // (b) Le geste retour sur « Vos mains » : ni question ni film, et aucune teinte n'est notée.
+  sql(`update users set hand_tone = null where username = '${compte}'`);
+  await entre(page);
+  const montres = () => page.locator('[class*="kNotice"] h2', { hasText: 'Vos mains' }).count();
+  await demandeRetour(page, FILMS[3], { choisir: false });
+  dit(page.mains === true && (await montres()) === 1, '(b) « Vos mains » est ouvert, sans question');
+  await page.goBack().catch(() => {});
+  await page.waitForTimeout(900);
+  const apres = await etat(page);
+  dit((await montres()) === 0 && (await page.locator('[class*="kNotice"] button', { hasText: /^Rendre$/ }).count()) === 0 && !apres.montre && apres.borne, '(b) le geste retour ferme le message : ni question ni film, toujours dans la borne');
+  dit(sql(`select hand_tone from users where username = '${compte}'`).trim() === '', '(b) aucune teinte n\'est notée');
 
   // 6. Moins de mouvement demandé : pas de film, le message tout de suite.
   await page.emulateMedia({ reducedMotion: 'reduce' });

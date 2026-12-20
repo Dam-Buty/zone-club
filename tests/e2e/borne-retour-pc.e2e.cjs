@@ -5,6 +5,8 @@
 // après, et comparée zone par zone hors de l'écran (Rusmir, 27/11/2026 : « on cherche l'harmonie ») ; la tranche du
 // film rendu est sur la K7, à sa place ; le vrai écran suit l'écran filmé, puis revient. Captures dans
 // tests/e2e/captures/ (hors dépôt).
+// Les mains (spec mains-teinte, § 4) : « Vos mains » vient avant la question à la première fois, Échap le ferme sans
+// rien lancer ni noter, le film joué est celui de la teinte choisie, et un second retour n'en parle plus.
 const { lance, sql, ecart, RACINE, URL0, fs, path } = require('./outils.cjs');
 
 const CAP = path.join(__dirname, 'captures');
@@ -12,6 +14,10 @@ fs.mkdirSync(CAP, { recursive: true });
 const DONNEES = JSON.parse(fs.readFileSync(path.join(RACINE, 'src/data/kiosk-retour.json'), 'utf8')).pc;
 const SUIVI = JSON.parse(fs.readFileSync(path.join(RACINE, 'public', DONNEES.suivi), 'utf8'));
 const TITRE = process.env.E2E_FILM || 'Get Out';
+const TITRE2 = process.env.E2E_FILM2 || 'Shutter Island';
+// La seule teinte qui a son film pour l'instant (src/data/kiosk-retour.json).
+const TEINTE = 5;
+const FILM = DONNEES.films[String(TEINTE)];
 const FENETRE = { width: 1440, height: 900 };
 // Zones de la fenêtre hors de l'écran de la borne (fractions) : la vitrine et le montant de gauche, le montant de
 // droite et le mur, et les bandes du haut — où le décor se fond dans le noir de la page, et la vidéo doit en faire autant.
@@ -68,7 +74,9 @@ const raccord = (film, decor, quoi) => {
   await page.goto(URL0, { waitUntil: 'load' });
   const compte = await page.evaluate(async () => { const r = await fetch('/api/me', { credentials: 'include' }); return r.ok ? ((await r.json()).user || {}).username || null : null; });
   if (!compte) throw new Error('pas de session : lancer d\'abord tests/e2e/borne-retour.e2e.cjs, qui crée le compte de test');
-  sql(`update users set credits = 90 where username = '${compte}'`);
+  sql(`update users set credits = 90, hand_tone = null where username = '${compte}'`);
+  const films = [];
+  page.on('request', (r) => { if (r.url().includes('kiosk-retour')) films.push(r.url()); });
   // Dans la borne : par la devanture (film d'approche), ou tout droit si le site s'en souvient.
   await page.waitForSelector('button[aria-label="Ouvrir la borne de location"], [class*="KioskView_ks__"]', { state: 'attached' });
   await page.waitForTimeout(1500);
@@ -80,26 +88,44 @@ const raccord = (film, decor, quoi) => {
   dit(await page.evaluate(() => document.querySelector('[class*="KioskView_root__"]').hasAttribute('data-decor')), '0  PC : la borne est montrée dans son décor');
 
   // Louer, passer le film de location, fermer le panneau.
-  await page.locator(`button[class*="kRailItem"][aria-label="${TITRE}"]`).first().evaluate((e) => e.click());
-  await page.waitForTimeout(700);
-  await page.locator('button[class*="kLouer"]').first().click();
-  const louer = page.locator('[class*="kNotice"] button', { hasText: /^Louer$/ }).first();
-  await louer.waitFor();
-  await louer.click();
-  await page.waitForTimeout(1500);
-  await page.keyboard.press('Escape').catch(() => {});
-  await page.locator('button', { hasText: 'Plus tard' }).first().waitFor({ timeout: 20000 });
-  await page.locator('button', { hasText: 'Plus tard' }).first().click();
-  await page.waitForTimeout(600);
+  for (const titre of [TITRE, TITRE2]) {
+    await page.locator(`button[class*="kRailItem"][aria-label="${titre}"]`).first().evaluate((e) => e.click());
+    await page.waitForTimeout(700);
+    await page.locator('button[class*="kLouer"]').first().click();
+    const louer = page.locator('[class*="kNotice"] button', { hasText: /^Louer$/ }).first();
+    await louer.waitFor();
+    await louer.click();
+    await page.waitForTimeout(1500);
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.locator('button', { hasText: 'Plus tard' }).first().waitFor({ timeout: 20000 });
+    await page.locator('button', { hasText: 'Plus tard' }).first().click();
+    await page.waitForTimeout(600);
+  }
   const tmdb = await page.evaluate(async (t) => { const r = await fetch('/api/films'); const j = await r.json(); const l = Array.isArray(j) ? j : Object.values(j).flat(); return (l.find((f) => f.title === t) || {}).tmdb_id; }, TITRE);
 
   // « Compte », « Rendre », la question : la vidéo du PC se télécharge.
   const avant = (await etat(page)).ecran;
   await page.locator('button[class*="kNavBtn"]', { hasText: 'Compte' }).first().click();
   await page.waitForTimeout(900);
-  await page.locator('[class*="kAccountRow"]', { hasText: TITRE }).locator('button', { hasText: /^Rendre$/ }).first().click();
   const rendre = page.locator('[class*="kNotice"] button', { hasText: /^Rendre$/ }).first();
+  const mains = page.locator('[class*="kNotice"] h2', { hasText: 'Vos mains' });
+  const teinteDuCompte = () => sql(`select hand_tone from users where username = '${compte}'`).trim();
+  const demande = async (titre) => { await page.locator('[class*="kAccountRow"]', { hasText: titre }).locator('button', { hasText: /^Rendre$/ }).first().click(); await mains.or(rendre).first().waitFor(); };
+
+  // (b) Échap sur « Vos mains » : ni question ni film, aucune teinte notée.
+  await demande(TITRE2);
+  dit((await mains.count()) === 1 && (await rendre.count()) === 0, '(b) « Vos mains » s\'ouvre sans la question');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(700);
+  dit((await mains.count()) === 0 && (await rendre.count()) === 0 && !(await etat(page)).montre && teinteDuCompte() === '', '(b) Échap ferme le message : ni question ni film, la teinte reste nulle');
+
+  // (a) Compte sans teinte : « Vos mains » AVANT la question ; après le choix, la question.
+  await demande(TITRE);
+  dit((await mains.count()) === 1 && (await rendre.count()) === 0, '(a) compte sans teinte : « Vos mains » s\'ouvre avant la question');
+  dit((await page.locator('[class*="kNotice"] button[aria-label^="Teinte "]').count()) === 6, '(a) six mains au choix');
+  await page.locator(`[class*="kNotice"] button[aria-label="Teinte ${TEINTE} sur 6"]`).click();
   await rendre.waitFor();
+  dit(teinteDuCompte() === String(TEINTE), `(a) la teinte ${TEINTE} est enregistrée sur le compte`);
   await page.waitForFunction(() => { const v = document.querySelectorAll('[class*="KioskDistributionFilm_film__"] video')[1]; return v && v.src.startsWith('blob:') && v.readyState >= 3; }, null, { timeout: 20000 });
   await page.waitForTimeout(500);
   const decorAvant = await capture(page, 'A-decor-avant');
@@ -110,7 +136,8 @@ const raccord = (film, decor, quoi) => {
   const depart = Date.now();
   await va(page, 0, 450);          // le fondu d'apparition de la vidéo (280 ms) est fini
   const e0 = await etat(page);
-  dit(e0.largeur === DONNEES.film.largeur && e0.bords, `1  le film joué est celui du PC (${e0.largeur} points de large), avec les bords fondus du décor`);
+  dit(e0.largeur === FILM.largeur && e0.bords, `1  le film joué est celui du PC (${e0.largeur} points de large), avec les bords fondus du décor`);
+  dit(films.some((u) => u.includes(`/kiosk-retour-pc-t${TEINTE}`)), `(a) le film joué est celui de la teinte ${TEINTE} (${films.join(' ')})`);
   dit(distance(e0.ecran, avant) <= 0.5, `1  à la première image le vrai écran n'a pas bougé (${arr(distance(e0.ecran, avant))} pt)`);
   raccord(await capture(page, 'B-film-0000'), decorAvant, 'départ du film contre le décor');
 
@@ -146,6 +173,12 @@ const raccord = (film, decor, quoi) => {
   const eFin = await etat(page);
   dit(!eFin.montre && eFin.transformation === '' && distance(eFin.ecran, avant) <= 0.5, `3  après le film, « K7 rendue » et l'écran revenu à sa place (transformation « ${eFin.transformation} »)`);
   raccord(fin, await capture(page, 'D-decor-apres'), 'fin du film contre le décor');
+
+  // (c) Second retour du même compte : pas de message des mains, la question tout de suite.
+  await page.locator('[class*="kNotice"] button', { hasText: /^Fermer$/ }).first().click().catch(() => {});
+  await page.waitForTimeout(400);
+  await demande(TITRE2);
+  dit((await mains.count()) === 0 && (await rendre.count()) === 1, '(c) second retour du même compte : pas de message des mains, la question tout de suite');
 
   dit(erreurs.length === 0, `aucune erreur dans la page (${erreurs.join(' | ')})`);
   console.log(`\n${ok} OK, ${ko} ÉCHEC`);
