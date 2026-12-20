@@ -10,6 +10,8 @@ import { COPIES_AUTRE } from '../utils/rental-rules';
 import { keepsVersionPref, parseVersionChoice } from '../utils/version-choice';
 import { createCastSlice, type CastSlice } from './slices/cast';
 import { createVersionSlice, filmVersionsAfterRead, type VersionSlice } from './slices/version';
+import { createHandsSlice, type HandsSlice } from './slices/hands';
+import { parseHandTone } from '../utils/hand-tones';
 import { createManagerSlice } from './slices/manager';
 import { createTutorialSlice, TUTORIAL_WAYPOINTS } from './slices/tutorial';
 
@@ -101,7 +103,7 @@ export interface RentalHistoryEntry {
 /** Ce qu'un film loué et pas encore critiqué permet, par identifiant de film. */
 export type ReviewEligibilityMap = Record<number, { allowed: boolean; reason: string | null; availableAtMs: number | null }>;
 
-export interface VideoClubState extends CastSlice, VersionSlice {
+export interface VideoClubState extends CastSlice, VersionSlice, HandsSlice {
   // Auth
   isAuthenticated: boolean;
   authUser: AuthUser | null;
@@ -445,6 +447,7 @@ export const useStore = create<VideoClubState>()(
             isLoading: false,
             // Compte neuf, sans fetchMe : ni préférence ni choix par film, et la table de l'appareil devient la sienne.
             versionPref: null, filmVersions: {}, filmVersionsUser: user.id,
+            handTone: null,
           });
           // Le compte existe ; la session tient-elle ? Si le navigateur a refusé le cookie, la borne doit le savoir —
           // la phrase reste affichée (elle seule permet de retrouver le compte), et la connexion est redemandée après.
@@ -495,6 +498,7 @@ export const useStore = create<VideoClubState>()(
           // Ni la préférence ni les choix par film de ce compte ne passent au visiteur suivant.
           versionPref: null,
           filmVersions: {}, filmVersionsUser: null,
+          handTone: null,
         });
         return true;
       },
@@ -543,6 +547,7 @@ export const useStore = create<VideoClubState>()(
             ),
             weeklyBonusStatus: data.weeklyBonus ?? null,
             versionPref: parseVersionChoice(data.user.version_pref?.audio, data.user.version_pref?.subtitle),
+            handTone: parseHandTone(data.user.hand_tone),
             // Les choix par film de ce seul compte, pour ses films encore loués ; jamais ceux d'un visiteur précédent.
             ...filmVersionsAfterRead(get(), data.user.id, data.activeRentals.map((r) => r.film_id)),
           });
@@ -556,6 +561,7 @@ export const useStore = create<VideoClubState>()(
           if (status !== 401) return;
           set({
             isAuthenticated: false, authUser: null, rentals: [], rentalHistory: [], userReviews: [], reviewEligibility: {}, weeklyBonusStatus: null,
+            handTone: null,
             ...(keepsVersionPref(status) ? {} : { versionPref: null }),
           });
         }
@@ -859,6 +865,8 @@ export const useStore = create<VideoClubState>()(
 
       // Versions (préférence du compte, choix par film) — voir src/store/slices/version.ts
       ...createVersionSlice(set, get, store),
+      // Mains (teinte de peau du visiteur) — voir src/store/slices/hands.ts
+      ...createHandsSlice(set, get, store),
 
       // Player
       isPlayerOpen: false,
