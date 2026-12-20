@@ -30,11 +30,24 @@ tout ; en cas de désaccord, la spec l'emporte.
   `Claude-Session: https://claude.ai/code/session_01MRKuaMk34gPbPXnFZmX91f`. Rien n'est poussé sans la demande de Rusmir.
 - **Shell** : ni `grep`, ni `rg`, ni `sed`/`awk` par motif (un garde les refuse) : lire les fichiers en entier ou par
   plages.
-- **Blender** : seul l'agent principal s'en sert, par le MCP, dans le Blender ouvert ; **aucun sous-agent n'appelle un
-  outil `mcp__blender__*`**. Le travail se fait dans une scène neuve ; la scène « Scene » du Blender ouvert, non
-  enregistrée, n'est jamais touchée (copie : `.superpowers/sous-sol/sauvegarde-scene-telecommande-2026-12-19.blend`
-  de la copie principale). Les rendus longs passent par `blender -b` (binaire
-  `/Applications/Blender 5.3.app/Contents/MacOS/Blender`).
+- **Blender, deux machines** (décision de Rusmir du 20/12/2026 : décharger le MacBook Pro sur le Mac mini M6).
+  - **Le Blender ouvert du MacBook**, piloté par le MCP, sert aux réglages à vue : peinture des zones, pose, lumière,
+    images de contrôle rapides (aperçu de la fenêtre, rendu de quelques secondes). Seul l'agent principal s'en sert ;
+    **aucun sous-agent n'appelle un outil `mcp__blender__*`**. Le travail se fait dans une scène neuve ; la scène
+    « Scene » du Blender ouvert, non enregistrée, n'est jamais touchée (copie :
+    `.superpowers/sous-sol/sauvegarde-scene-telecommande-2026-12-19.blend` de la copie principale).
+  - **Le Mac mini M6 fait tout rendu Cycles qui dure et toute la fabrique du film de retour** : images soumises à
+    Rusmir, images clés, films, compositions Python, encodages. Accès `ssh pablohassan@192.168.1.180`, dossier
+    `~/zone-club-rendus/`, `/Applications/Blender 5.3.app` en **5.3.0** (build du 10/11/2026, celle qui a rendu le film
+    de novembre ; le MacBook est passé en 5.3.1), `PATH=/opt/homebrew/bin:$PATH` pour ffmpeg et uv.
+  - **Règles du Mac mini pour un lot ponctuel** (`infra-homelab/mac-mini-m6/README.md`, § « Lot ponctuel ») : avant
+    chaque lot, aucun job de CI (`ls /usr/local/var/macmini/ci-jobs` vide), aucune transcription en cours
+    (`curl -s 127.0.0.1:18330/health` : `en_cours` à 0), `memory_pressure` normal, `sysctl vm.swapusage` noté ;
+    pendant, `/usr/bin/time -l` ; après, swap inchangé et Monica en bonne santé (`curl -s 127.0.0.1:18320/health`).
+    Un seul Blender à la fois sur le Mac mini. Mesuré le 20/12 : même un cube rendu y occupe 8,4 Go au plus fort,
+    au-dessus des 8 Go que vise la règle ; le pic de chaque lot est noté au registre.
+  - **On n'édite rien sur le Mac mini.** Les scripts sont modifiés et commités dans la copie du MacBook, puis recopiés
+    par `rsync` ; les sorties (films, images, données) reviennent par `rsync` et sont commitées sur le MacBook.
 - **Images clés à Rusmir avant tout rendu de plus de quelques minutes** ; une image provisoire est dite provisoire.
 - **La teinte** : un entier de **1 (la plus claire) à 6 (la plus foncée)**, de l'échelle de Fitzpatrick (types I à VI).
   `NULL` en base et `null` dans le site tant que le visiteur n'a rien choisi. Jamais déduite, jamais remise à nul par
@@ -90,6 +103,14 @@ Cinq cas que la spec implique et qu'un visiteur rencontrera ; chacun a son test 
 - [ ] Relever la ligne de base : `node --test "tests/**/*.test.mjs"` sur cette copie ; noter dans le registre la liste
   exacte des échecs (le budget de taille des fichiers en fait partie : `KioskView.tsx` et `store/index.ts` dépassent
   déjà 1 000 lignes). Une tâche est verte quand elle n'ajoute aucun échec à cette liste.
+- [ ] **Le Mac mini.** Dans `~/zone-club-rendus/` : un venv aux versions du MacBook,
+  `uv venv -p 3.11 venv && uv pip install --python venv pillow==9.5.0 numpy==1.26.4 scipy==1.16.2`. Une copie de la
+  copie de travail, sans `node_modules`, `.next`, `.git` ni les dossiers `tools/devanture-borne/travail*`
+  (`rsync -a --delete` vers `~/zone-club-rendus/video-club-webgpu-mains/`, environ 200 Mo). L'installation est
+  versionnée dans `infra-homelab/mac-mini-m6/rendus-blender/` (`installer.sh` et `README.md`, règle du Mac mini),
+  commitée par chemins nommés, sans pousser.
+- [ ] Essai fait le 20/12/2026 : Cycles y voit « Apple M6 (GPU - 12 cores) » en Metal par SSH, sans session ouverte ;
+  le premier rendu compile les noyaux (170 s), le suivant prend 2,8 s.
 
 ---
 
@@ -131,7 +152,8 @@ Spec § 7 et § 8 A.1 : les six mains sur une seule image, accord de Rusmir avan
   fichiers.
 - [ ] **Étape 6 : l'image des six.** Dans la scène `Teintes`, les six mains côte à côte, même pose (le dos et un peu
   de paume visibles, doigts détendus), même lumière (une lumière principale blanc chaud et un contre-jour doux), même
-  manche ; rendu Cycles. Montrer aussi chaque main seule au plan le plus proche (la distance du film de retour).
+  manche ; la scène se règle à vue dans le Blender du MacBook, s'enregistre seule dans
+  `tools/devanture-borne/main/teintes.blend` (chemins relatifs), et se rend en Cycles **sur le Mac mini**. Montrer aussi chaque main seule au plan le plus proche (la distance du film de retour).
   Examiner les images à la loupe avant de les montrer : aucune peau grise ou cireuse, aucune couture de texture.
 - [ ] **Étape 7 : les images du choix.** Six rendus 360 × 360 sur fond transparent (une main par image, même pose,
   même lumière), convertis en WebP → `public/kiosk/mains/teinte-N.webp`. Mesurer leurs poids.
@@ -141,7 +163,7 @@ Spec § 7 et § 8 A.1 : les six mains sur une seule image, accord de Rusmir avan
 - [ ] **Étape 9 : commit** (après l'accord) :
 
 ```bash
-git add tools/devanture-borne/main/teintes.py tools/devanture-borne/main/teintes.json \
+git add tools/devanture-borne/main/teintes.py tools/devanture-borne/main/teintes.json tools/devanture-borne/main/teintes.blend \
   tools/devanture-borne/main/textures/masques-peau.png tools/devanture-borne/main/textures/teintes \
   public/kiosk/mains tools/devanture-borne/README.md
 git commit -m "Mains : six teintes de peau, d'après des photos réelles"
@@ -469,6 +491,11 @@ git commit -m "Borne : choisir ses mains avant le premier retour, et dans Mon co
 
 Spec § 7 (film de retour en six teintes) et § 8 A.3. **Après l'accord de Rusmir sur la tâche 1.**
 
+**Toute cette tâche tourne sur le Mac mini** (Global Constraints), dans
+`~/zone-club-rendus/video-club-webgpu-mains/`, avec le venv du dossier et `PATH=/opt/homebrew/bin:$PATH`. Les scripts
+s'y recopient avant chaque lot ; seuls les fichiers à commiter reviennent sur le MacBook (`public/kiosk-retour*-t?.*`,
+`src/data/kiosk-retour.json`), et les intermédiaires restent sur le Mac mini.
+
 Constat du 20/12/2026 : les intermédiaires de la fabrique (`tools/devanture-borne/travail/`, `travail-bureau/`) n'existent
 plus sur cette machine. `main/retour-anim.blend` et `main/retour-anim-pc.blend` y cherchent 18 et 23 images (textures
 de la borne, tranches, afficheur) ; seules les textures de la main (`main/textures/`) et `sources/` sont là. Les images
@@ -518,8 +545,9 @@ rendues du film et sa bande-son ont disparu aussi.
 - [ ] **Étape 6 : le rendu long**, en tâche de fond : `sh tools/devanture-borne/retour_teintes.sh` (pour chaque N ≠ K :
   les images avec peau du téléphone ; la passe borne et main du PC, puis l'assemblage de toutes ses images ; la passe du
   mur une seule fois). Durée à annoncer à Rusmir avant de lancer, d'après le nombre d'images de l'étape 3
-  (~65 s par image au téléphone, ~30 s au PC, mesurés en novembre). Il partage la carte graphique avec le Blender
-  ouvert du chantier B.
+  (~65 s par image au téléphone, ~30 s au PC, mesurés en novembre sur le MacBook ; à remesurer sur le Mac mini aux
+  images clés de l'étape 5). Le Mac mini sert aussi la CI : vérifier ses règles avant de lancer, puis relever dans
+  le journal des jobs si un job de CI a attendu pendant le rendu, et le dire à Rusmir.
 - [ ] **Étape 7 : les sorties.** Pour chaque N ≠ K : `TEINTE=N python3 retour_sorties.py` et
   `TEINTE=N DEVANTURE=bureau python3 retour_pc_sorties.py` (contrôle du raccord avec le décor compris), puis
   `python3 retour_donnees.py`.
