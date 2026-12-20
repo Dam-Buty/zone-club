@@ -20,7 +20,9 @@ import { useDistributionFilm } from './useDistributionFilm';
 import distributionData from '../../data/kiosk-distribution.json';
 import { KioskAccount } from './KioskAccount';
 import { useKioskReturn, useReturnPrompt } from './useKioskReturn';
-import { MOBILE_RETURN, PC_RETURN, useReturnFilm } from './useReturnFilm';
+import { useReturnFilm } from './useReturnFilm';
+import { returnVariantFor } from './kiosk-hands-logic';
+import retourData from '../../data/kiosk-retour.json';
 import { useKioskRewind } from './useKioskRewind';
 import { KioskReview } from './KioskReview';
 import { KioskCreditHelp } from './KioskCreditHelp';
@@ -419,7 +421,10 @@ export function KioskView() {
   const onFilmFrame = useCallback((index: number, suivi: Suivi) => placeFrame(filmLayerRef.current, index, suivi), [placeFrame]);
   // Le film du retour de la K7 (spec 2026-11-26, § 5) : la variante de l'appareil, comme la distribution — mêmes
   // proportions que son film de location (le cadre des deux se cale par filmRatioRef).
-  const returnFilm = useReturnFilm({ variant: isPc ? PC_RETURN : MOBILE_RETURN, placeFrame, releaseScreen });
+  // Le film est celui de la teinte de la main du visiteur ; sans teinte ou sans film pour elle, la K7 se rend sans film.
+  const handTone = useStore((state) => state.handTone);
+  const returnVariant = useMemo(() => returnVariantFor(retourData, handTone, isPc), [handTone, isPc]);
+  const returnFilm = useReturnFilm({ variant: returnVariant, placeFrame, releaseScreen });
   const onFilmDone = useCallback(() => {
     // L'écran retrouve exactement sa place dans le même passage que le changement de phase.
     releaseScreen();
