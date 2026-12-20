@@ -225,7 +225,7 @@ Colonnes clés de `films` :
 | `subtitle_fr_vtt` / `_srt`, `subtitle_en_vtt` / `_srt` | Sous-titres extraits |
 | `transcode_status` / `_progress` / `_error` | `pending` · `done` · `error` · `qc_failed` · `rejected_release` |
 | `qc_attempts` / `qc_force` | Compteur de rejets QC / laissez-passer manuel |
-| `duration_sec` | Cache ffprobe — **utilisé par la chaîne 24/7** |
+| `duration_sec` | Cache ffprobe de la durée du fichier — **relu sur chaque fichier au boot de `cinema-stream`** (jamais cru sur parole : 133 valeurs fausses le 20/12/2026, jusqu'à 3 h d'écart sur un tour de playlist), utilisé par la chaîne 24/7, le bot Discord et le calcul de critiques |
 | `actors` / `directors` / `synopsis` | Lourds — `actors` seul pèse 232 Ko sur l'ensemble du catalogue. Servis par le **détail** uniquement, jamais par les listes |
 | `stock` | Nombre de copies (défaut 2) |
 
@@ -311,11 +311,17 @@ lighttpd. L'URL est le secret ; elle disparaît au retour.
 
 Playlist **sans état** : la position courante est une fonction pure de l'horloge.
 `(maintenant − PLAYLIST_START) mod durée totale`, films triés par `id`, durées lues depuis
-`duration_sec`. N'importe quel processus retombe sur le même résultat sans coordination.
+`duration_sec`. N'importe quel processus retombe sur le même résultat sans coordination — à une
+condition : que `duration_sec` soit **la durée réelle des fichiers**. C'est un cache ffprobe, et il
+avait dérivé (133 durées fausses sur 372, 3 h d'écart sur un tour : The Revenant 2259 s en base pour
+9393 s) : l'image jouait le film suivant celui qu'annonçaient le bot et l'incrustation.
 
 `PLAYLIST_START` (`YYYY-MM-DD`) est converti en minuit **Europe/Paris**, gestion DST incluse.
 
-Au boot, ffprobe + `UPDATE duration_sec` pour tout film sans cache. Puis : liste concat ffmpeg
+Au boot, ffprobe de **tous** les films (pool de 4, jamais du seul cache) + `UPDATE duration_sec`
+quand la durée diffère de plus de `DURATION_REWRITE_EPSILON_SEC` (0,05 s). Un film dont le fichier
+est illisible au ffprobe est écarté de la playlist (le concat demuxer s'arrêterait dessus).
+Puis : liste concat ffmpeg
 (`inpoint` sur le premier film pour démarrer à la bonne seconde), **dupliquée 50 fois** pour
 simuler une boucle infinie sans logique de bouclage, et un ffmpeg `-re` long-running qui écrit du
 HLS dans `HLS_OUT_DIR` (volume `media_public`, servi par lighttpd) : segments 4 s, fenêtre de 6,
@@ -337,7 +343,11 @@ d'uptime continu — le fichier est de toute façon régénéré à chaque respa
 
 ⚠️ `cinema-stream` ouvre la DB **en écriture** (il écrit `duration_sec`). Le bot Discord l'ouvre en
 lecture seule et **dépend de ce cache** — sans `cinema-stream` démarré au moins une fois, le bot ne
-voit aucun film.
+voit aucun film. Le bot **relit la playlist à chaque rafraîchissement** (son état n'est pas figé au
+boot) : une durée recalée ou un film sondé par un redémarrage de `cinema-stream` est annoncé sans
+redémarrer le bot. Un film ajouté n'entre dans la chaîne qu'au prochain boot de `cinema-stream`
+(c'est lui qui sonde), et une durée qui change en cours de route (retranscodage) n'est prise en
+compte qu'à ce même boot : d'ici là, le ffmpeg en cours et le bot gardent l'ancienne liste.
 
 ## Bot Discord (`zone-discord-bot/`)
 
@@ -348,7 +358,8 @@ responsabilité est donc scindée :
 - Le **bot officiel** recalcule la même position dans la playlist (code dupliqué depuis
   `cinema-stream`, synchronisé par la DB partagée et `PLAYLIST_START`) et met à jour toutes les
   60 s le statut du salon vocal (`PUT /channels/{id}/voice-status`) et son activité. Il rejoint le
-  vocal en `selfDeaf`/`selfMute` et n'y émet rien.
+  vocal en `selfDeaf`/`selfMute` et n'y émet rien. Il relit la playlist à chaque tour
+  (`loadPlaylist({ silent: true })`) au lieu de la garder figée du boot.
 - L'**image et le son** passent par une machine opérateur : `scripts/cinema-cam.sh` ingère le HLS
   dans une caméra virtuelle `v4l2loopback` + un null-sink PulseAudio dont le monitor sert de micro.
   OBS sur macOS. L'humain partage sa « webcam » — cas d'usage standard.
@@ -1554,6 +1565,16 @@ alias de compatibilité.
 
 **TAAU 0.75× sur mobile : rejeté** — le temporal upscaling casse les jaquettes de K7 sous le seuil de
 lisibilité. Ne pas réessayer sous 0,85× tant que les K7 sont le contenu principal.
+
+**Un cache de durée ne se croit pas** — la chaîne 24/7, le bot Discord et l'incrustation calculent
+le film courant depuis l'horloge et `films.duration_sec` ; ffmpeg joue les vrais fichiers. Le cache
+n'était sondé que pour les `NULL` : 133 des 372 durées avaient dérivé (The Revenant 2259 s pour
+9393 s, 2001 4111 s pour 8932 s), soit 3 h d'écart par tour. Le 20/12/2026, la chaîne a incrusté
+« Le Silence des agneaux » sur Casablanca, et le bot l'annonçait aussi. La durée d'un fichier n'est
+connue qu'en la relisant sur le fichier : `loadPlaylist()` sonde tout à chaque boot (pool de 4).
+Et le bot relit la playlist à chaque tour : figée au boot, sa liste divergeait du concat dès que
+`cinema-stream` redémarrait. Un film ajouté ou retranscodé pendant que `cinema-stream` tourne
+n'entre dans la chaîne qu'à son prochain boot.
 
 **Contention disque** — trois curseurs de lecture concurrents sur un disque mécanique saturé
 plafonnent à 19 Mo/s. D'où la passe ffmpeg unique pour audio + sous-titres.

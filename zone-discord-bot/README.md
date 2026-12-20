@@ -63,11 +63,13 @@ npm run bot:down      # arrêter
 ```
 
 À l'allumage le bot :
-1. Lit le cache `films.duration_sec` en DB (pas de probing — c'est `cinema-stream` qui s'en charge)
+1. Lit le cache `films.duration_sec` en DB (pas de probing — c'est `cinema-stream` qui s'en charge, et il re-sonde tous les fichiers à son boot)
 2. Calcule la position courante dans la playlist
 3. Se connecte au voice channel
 4. Met à jour le voice channel status (`🎬 Robocop (1987) — 23:12 / 1:43:00`) toutes les 60s
 5. Met à jour son activity (`Watching Robocop (1987)`) toutes les 60s
+
+La playlist est **relue en DB à chaque rafraîchissement** (avant chaque statut) : un film dont la durée vient d'être recalée par un redémarrage de `cinema-stream`, ou un film sondé puis ajouté à la liste, est annoncé sans redémarrer le bot. Figée au boot, la liste divergeait de la chaîne : le bot annonçait un film, l'image en jouait un autre.
 
 > Le bot dépend de `cinema-stream` pour avoir des durations en DB. Lance `cinema-stream` au moins une fois avant le bot, sinon les films sans `duration_sec` sont ignorés.
 

@@ -16,7 +16,7 @@ npm run cinema:logs     # suivre les logs
 ```
 
 Le service va :
-1. Pour chaque film VF sans `duration_sec` en DB : ffprobe + UPDATE (~quelques minutes au premier boot ; instantané ensuite)
+1. Sonder **tous** les films VF (`ffprobe`, 4 en parallèle) et mettre à jour `duration_sec` quand elle diffère : ~30 s à chaque boot. Le cache n'est jamais cru sur parole — un cache rempli d'une ancienne version du fichier faisait dériver l'image du titre incrusté et du statut Discord
 2. Calculer la position courante depuis `PLAYLIST_START`
 3. Lancer un ffmpeg long-running qui écrit le HLS dans `/media/public/symlinks/cinema-live/`
 4. lighttpd existant le sert automatiquement
