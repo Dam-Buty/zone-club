@@ -13,14 +13,17 @@ import {
   STATUS_REFRESH_MS,
   startEpochSec,
 } from "./config.ts";
-import { loadPlaylist } from "./playlist.ts";
+import { formatDuration, loadPlaylist, type PlaylistState } from "./playlist.ts";
 import { updateStatus } from "./status.ts";
 
 async function main() {
   console.log(
     `[bot] PLAYLIST_START=${PLAYLIST_START} (epoch ${startEpochSec})`,
   );
-  const state = loadPlaylist();
+  // Garder l'état précédent si la relecture échoue : mieux vaut un statut
+  // d'une minute de retard qu'un bot qui s'arrête sur une DB momentanément
+  // verrouillée.
+  let state: PlaylistState = loadPlaylist();
   if (state.films.length === 0) {
     console.error("[bot] No films with VF found, exiting.");
     process.exit(1);
@@ -90,6 +93,26 @@ async function main() {
 
     await updateStatus(client, state);
     setInterval(() => {
+      // La playlist est relue à chaque tour : `cinema-stream` la sonde à son
+      // boot (c'est lui qui écrit `duration_sec`), et un film ajouté ou une
+      // durée recalée doit être annoncé sans redémarrer le bot. Figée au boot,
+      // sa liste divergeait de celle de la chaîne dès que celle-ci redémarrait
+      // ou qu'une durée était recalée — le bot annonçait un film, l'image en
+      // jouait un autre.
+      try {
+        const next = loadPlaylist({ silent: true });
+        if (
+          next.films.length !== state.films.length ||
+          next.totalSec !== state.totalSec
+        ) {
+          console.log(
+            `[bot] playlist rechargée : ${next.films.length} films, total ${formatDuration(next.totalSec)}`,
+          );
+        }
+        state = next;
+      } catch (err) {
+        console.error("[bot] playlist reload failed, keeping the previous one:", err);
+      }
       updateStatus(client, state).catch((err) =>
         console.error("[bot] status update error:", err),
       );

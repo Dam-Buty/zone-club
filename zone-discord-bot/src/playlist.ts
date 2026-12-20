@@ -33,7 +33,11 @@ export interface CurrentPosition {
   offsetSec: number;
 }
 
-export function loadPlaylist(): PlaylistState {
+/**
+ * @param silent ne rien écrire dans les logs (relecture périodique du bot,
+ *   qui ne journalise que les changements).
+ */
+export function loadPlaylist({ silent = false } = {}): PlaylistState {
   const db = new Database(DATABASE_PATH, { readonly: true });
   const rows = db
     .prepare(
@@ -62,12 +66,14 @@ export function loadPlaylist(): PlaylistState {
   }));
 
   const totalSec = films.reduce((acc, f) => acc + f.durationSec, 0);
-  console.log(
-    `[playlist] ${films.length} films cached, total ${formatDuration(totalSec)}` +
-      (missingCount > 0
-        ? ` (${missingCount} sans duration_sec — démarre cinema-stream pour les probe)`
-        : ""),
-  );
+  if (!silent) {
+    console.log(
+      `[playlist] ${films.length} films cached, total ${formatDuration(totalSec)}` +
+        (missingCount > 0
+          ? ` (${missingCount} sans duration_sec — démarre cinema-stream pour les probe)`
+          : ""),
+    );
+  }
   return { films, totalSec };
 }
 
