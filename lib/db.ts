@@ -159,6 +159,17 @@ for (const sql of versionPrefMigrations) {
   } catch { /* idempotent: column/index already exists */ }
 }
 
+// Migrate: teinte des mains du visiteur (spec des mains, § 6.4, lib/hand-tone.ts). Nulle pour les comptes existants.
+const handToneMigrations = [
+  "ALTER TABLE users ADD COLUMN hand_tone INTEGER DEFAULT NULL",
+];
+
+for (const sql of handToneMigrations) {
+  try {
+    db.exec(sql);
+  } catch { /* idempotent: column/index already exists */ }
+}
+
 // Migrate: versions marquées illisibles par le contrôle des fichiers (spec 2026-11-19-versions-et-erreurs-de-lecture,
 // § 6, scripts/media-check.ts --mark). 0 pour les films existants = jouable si le fichier transcodé existe.
 const unplayableMigrations = [

@@ -10,7 +10,9 @@ CREATE TABLE IF NOT EXISTS users (
     -- Version préférée, réglée par le visiteur dans « Mon compte » (lib/version-pref.ts) : vf | vo, off | fr | en.
     -- Toutes deux nulles = « Automatique ».
     pref_audio TEXT DEFAULT NULL,
-    pref_subtitle TEXT DEFAULT NULL
+    pref_subtitle TEXT DEFAULT NULL,
+    -- Teinte des mains du visiteur, choisie à la borne (lib/hand-tone.ts) : 1 à 6. Nulle = pas encore choisie.
+    hand_tone INTEGER DEFAULT NULL
 );
 
 -- Films table

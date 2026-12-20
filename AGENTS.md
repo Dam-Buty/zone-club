@@ -168,6 +168,7 @@ Notes d'infra qui ont coûté cher :
 | `GET` | `/api/me` | session | Profil — complète d'abord les séances de Cast échues |
 | `GET` | `/api/me/notifications` | session | Notifications retour |
 | `GET / POST` | `/api/me/weekly-bonus` | session | Statut + claim bonus hebdo |
+| `PATCH` | `/api/me/hands` | session | Teinte des mains du visiteur, corps `{ tone }` de 1 à 6 → `{ hand_tone }` ; 400 « Teinte inconnue » sinon (`GET /api/me` la rend dans `user.hand_tone`) |
 | `GET` | `/api/films` | publique | Liste films |
 | `GET` | `/api/films/[tmdbId]` | mixte | Détail + statut de location + `has_vf`/`has_vo` |
 | `GET` | `/api/films/[tmdbId]/extras` | publique | Fiche détaillée de la borne : accroche, public, sortie, pays, équipe, note (TMDB, cache 30 j) |
@@ -1139,7 +1140,8 @@ Règles à ne pas casser — chacune a son test dans `tests/domain/kiosk-*.test.
   critique). Une ligne **« Version préférée »** et sa valeur (« Automatique » quand rien n'est réglé) ouvre la même
   liste, précédée d'« Automatique » (« VF quand elle existe, sinon VOSTFR ») : c'est le **seul** chemin qui écrit la
   préférence du compte (`setVersionPref` → `PATCH /api/me/version`, colonnes `users.pref_audio` / `pref_subtitle`, nulles
-  = « Automatique ») — l'application ne la déduit jamais de ce qui a été regardé, et ni un choix fait sur un film, ni
+  = « Automatique » ; la teinte des mains, elle, est `users.hand_tone`, 1 à 6, nulle tant qu'elle n'est pas choisie,
+  écrite par `PATCH /api/me/hands`) — l'application ne la déduit jamais de ce qui a été regardé, et ni un choix fait sur un film, ni
   « Essayer en … », ni une réponse à la question des sous-titres ne la changent. Le magasin ne l'écrit qu'après le oui
   du serveur : la ligne dit alors « Enregistré », un refus laisse la liste ouverte avec « L'enregistrement n'a pas
   abouti. Réessayez. ». La règle des critiques est **au serveur** (`lib/review-eligibility.ts`, renvoyée par `/api/me` →
