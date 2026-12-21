@@ -239,6 +239,12 @@ test('COMMANDE BORNE: le geste retour ferme l\'écran de commande et ramène à 
   assert.equal(K.kioskBackAction({ ...base, orderOpen: true, playerOpen: true }), 'close-player');
   assert.equal(K.kioskBackAction({ ...base, orderOpen: false }), 'none');
 });
+test('BORNE: le geste retour ferme la liste « Mes mains » avant le compte', () => {
+  const base = { playerOpen: false, noticeOpen: false, noticeClosable: true, authOpen: false, phrasePending: false, searchOpen: false };
+  assert.equal(K.kioskBackAction({ ...base, accountOpen: true, handsOpen: true }), 'close-hands');
+  assert.equal(K.kioskBackAction({ ...base, accountOpen: true }), 'close-account');
+  assert.equal(K.kioskBackAction({ ...base, noticeOpen: true, noticeClosable: true, accountOpen: true, handsOpen: true }), 'close-notice');
+});
 test('BORNE: sur un téléphone en paysage, la borne ne s\'affiche pas', () => {
   const phone = { coarsePointer: true, landscape: true, shortSide: 390 };
   assert.equal(K.hidesKioskInLandscape(phone), true);

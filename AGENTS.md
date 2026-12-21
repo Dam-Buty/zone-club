@@ -168,6 +168,7 @@ Notes d'infra qui ont coûté cher :
 | `GET` | `/api/me` | session | Profil — complète d'abord les séances de Cast échues |
 | `GET` | `/api/me/notifications` | session | Notifications retour |
 | `GET / POST` | `/api/me/weekly-bonus` | session | Statut + claim bonus hebdo |
+| `PATCH` | `/api/me/hands` | session | Teinte des mains du visiteur, corps `{ tone }` de 1 à 6 → `{ hand_tone }` ; 400 « Teinte inconnue » sinon (`GET /api/me` la rend dans `user.hand_tone`) |
 | `GET` | `/api/films` | publique | Liste films |
 | `GET` | `/api/films/[tmdbId]` | mixte | Détail + statut de location + `has_vf`/`has_vo` |
 | `GET` | `/api/films/[tmdbId]/extras` | publique | Fiche détaillée de la borne : accroche, public, sortie, pays, équipe, note (TMDB, cache 30 j) |
@@ -1116,6 +1117,21 @@ Règles à ne pas casser — chacune a son test dans `tests/domain/kiosk-*.test.
   troisième ligne plus discrète, **« Retour »** (le retour de la liste, `.kAuthBack` + `.kVersionBack`, 44 px au moins ;
   décision de Rusmir du 20/11/2026), ramène au panneau sans lancer le film ni rien retenir — comme le geste retour, qui
   referme la question ou la liste avant le panneau (`kioskBackAction`).
+- **« Mes mains » : la teinte de la main du film de retour** (spec `docs/superpowers/specs/2026-12-20-mains-design.md`, § 4 et
+  § 6.4 ; **visuel provisoire, Rusmir ne l'a pas encore vu**). Le visiteur a une teinte de 1 (la plus claire) à 6, sur son
+  compte (`handTone`, `null` tant qu'il n'a rien choisi ; seul `PATCH /api/me/hands` l'écrit). **À la première fois**, un
+  message « Vos mains » (texte : « Choisissez la teinte de vos mains. Vous pourrez la changer dans Mon compte. », aucun bouton,
+  aucun « Plus tard ») passe **devant la question du retour** : `useHandsGate` rend une porte, `gate(next)`, passée aux deux
+  crochets (`useKioskReturn.askReturn` et `useReturnPrompt`, la proposition de l'arrivée) ; elle lance `next` tout de suite si la
+  teinte est connue, si le visiteur demande moins de mouvement ou si l'appareil n'a aucun film de retour (`needsHandsChoice`), sinon
+  seulement après un choix accepté par le serveur. Le geste retour (Échap sur PC) ferme ce message comme tout message : rien n'est
+  lancé, aucune teinte n'est notée, et la proposition de l'arrivée n'est pas comptée comme faite (elle revient à la prochaine
+  ouverture). `KioskHandsChoice` (`KioskHands.tsx`) : six boutons en grille de 3 × 2, nommés `handToneLabel`, image `handToneImage` ;
+  **un envoi à la fois** (le verrou vit dans une `ref`, le bouton appuyé porte `aria-busy`), un refus garde le choix ouvert avec
+  « L'enregistrement n'a pas abouti. Réessayez. » et un nouvel appui réessaie. `KioskNoticeSpec` gagne `content` et son `primary`
+  devient facultatif (sans bouton, le focus va au dialogue). **Dans « Mon compte »**, sous « Version préférée », la ligne « Mes mains »
+  (valeur « Teinte N » ou « À choisir », « Enregistré » 2 s après un choix) ouvre la liste (titre « Mes mains », « Retour »), tenue par
+  `KioskView` comme `prefOpen` (`handsOpen`, `kioskBackAction` → `'close-hands'`). Seule la teinte 5 a son film pour l'instant.
 - **La barre du Cast** (`KioskCastBar`) remplace la puce flottante dans la borne, qui recouvrait la rangée de K7.
   Lecteur fermé, quand la TV a un film à signaler (`castOwnsFilm` : elle le joue, ne répond plus, ou vient de le
   finir), un bouton dessiné dans le langage de la borne — l'aplat et le filet de « Recherche », sa police et sa casse
@@ -1139,7 +1155,8 @@ Règles à ne pas casser — chacune a son test dans `tests/domain/kiosk-*.test.
   critique). Une ligne **« Version préférée »** et sa valeur (« Automatique » quand rien n'est réglé) ouvre la même
   liste, précédée d'« Automatique » (« VF quand elle existe, sinon VOSTFR ») : c'est le **seul** chemin qui écrit la
   préférence du compte (`setVersionPref` → `PATCH /api/me/version`, colonnes `users.pref_audio` / `pref_subtitle`, nulles
-  = « Automatique ») — l'application ne la déduit jamais de ce qui a été regardé, et ni un choix fait sur un film, ni
+  = « Automatique » ; la teinte des mains, elle, est `users.hand_tone`, 1 à 6, nulle tant qu'elle n'est pas choisie,
+  écrite par `PATCH /api/me/hands`) — l'application ne la déduit jamais de ce qui a été regardé, et ni un choix fait sur un film, ni
   « Essayer en … », ni une réponse à la question des sous-titres ne la changent. Le magasin ne l'écrit qu'après le oui
   du serveur : la ligne dit alors « Enregistré », un refus laisse la liste ouverte avec « L'enregistrement n'a pas
   abouti. Réessayez. ». La règle des critiques est **au serveur** (`lib/review-eligibility.ts`, renvoyée par `/api/me` →

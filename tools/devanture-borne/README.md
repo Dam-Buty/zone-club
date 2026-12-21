@@ -163,6 +163,39 @@ attention à la transition entre vidéo et l'éclairage de la scène […] on ch
   avec `tests/e2e/borne-retour-pc.e2e.cjs` : la page est capturée avant le film, à sa première image, à sa dernière et
   après, et comparée hors de l'écran (au plus 1,6 niveau d'écart le 27/11/2026).
 
+### Les teintes de la main (`main/teintes*.py`)
+
+Spec `docs/superpowers/specs/2026-12-20-mains-design.md`, § 7 : six teintes de peau, de 1 (la plus claire) à 6 (la plus
+foncée) ; la teinte 5 est la texture d'origine. Les six films ont été refaits le 21/12/2026 (pouce à plat), la teinte 5
+comprise.
+
+```sh
+blender -b main/retour-anim.blend --python-exit-code 1 -P main/teintes_maillage.py -- travail/teintes/maillage.npz
+python3 main/teintes.py                                   # → main/textures/teintes/hand_Co_tN.jpeg, masques-peau.png
+blender -b main/teintes.blend --python-exit-code 1 -P main/teintes_rendu.py -- travail/teintes/rendus 128
+python3 main/teintes_images.py travail/teintes/rendus     # → planches, public/kiosk/mains/teinte-N.webp
+```
+
+- Les cibles (`main/teintes.json`) viennent de mesures publiées, citées dans `main/textures/teintes/SOURCES.md` : l'angle
+  typologique ITA° pour le dos, la paume bien plus claire que le dos sur les peaux foncées. Le détail de l'original est
+  gardé ; la limite du dos et de la paume se calcule sur le maillage, donc sans marche aux coutures de la texture.
+- `main/teintes.blend` : la scène « Teintes » (la main de l'atelier, une manche, une caméra, deux lumières), enregistrée
+  seule avec des chemins relatifs. Lumière étalonnée sur une carte grise à 18 % (118 sur 255), rendu des couleurs du
+  film de retour (AgX, contraste élevé, exposition +0,15).
+- Le 20/12/2026, les 24 rendus (six teintes, quatre vues, 128 échantillons) ont pris 64 s sur le Mac mini M6.
+- Diffusion sous la peau : `peau.diffusion_echelle_m` de `main/teintes.json` (5 mm), posée par `retour_rendu.py` et
+  `teintes_rendu.py` ; les `.blend` gardent l'ancienne valeur (20 mm, qui faisait rougeoyer l'ombre).
+- Le pouce est posé à plat sur la K7, ongle vers le haut (`main/pouce_a_plat.py`, clés aux images 0, 90 et 96, dans
+  les deux scènes du film) ; `main/controle_retour.py` vérifie qu'aucun doigt n'entre dans la K7.
+
+**Les films des six teintes** : `sh retour_teintes.sh` (sur le Mac mini, reprenable) refait d'abord les caches de la
+K7 (relevé, passes, planches ; `CACHES=0` pour les sauter), puis rend chaque teinte (`TEINTE=N`) — téléphone images
+36 à 111 seulement (hors de là, la main n'est pas dans le champ : les images de novembre sont reprises par lien dur),
+PC les 143 images (la main se reflète sur la borne) — et écrit `public/kiosk-retour[-pc]-tN[.av1].mp4` et
+`src/data/kiosk-retour.json`. MetalRT seulement pour le PC (`retour_rendu.py`) : c'est ainsi qu'ont été rendus les
+films de novembre, sur lesquels les caches et le décor sont calés. Le 20-21/12/2026 : 12 h 02 pour les six teintes des
+deux variantes, 17 Go de mémoire au plus.
+
 **Crédit — la main** : « Rigged hand » par **Elena FF**, licence **CC BY-SA 4.0**,
 https://sketchfab.com/3d-models/eae97cc2a742413cb5338ab942b12c1e — `main/atelier-main.blend` et
 `main/textures/` (textures d'origine : couleur, rugosité, normales). La pose et la manche sont ajoutées ici ; ces

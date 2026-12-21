@@ -389,6 +389,48 @@ span.kSearchPoster {
   font-size: 5.1cqw;
 }
 
+/* ----- « Vos mains » / « Mes mains » : les six teintes en grille de 3 × 2, de la plus claire à la plus foncée -----
+   Chaque main est un bouton : 44 px au moins en hauteur comme en largeur, et plus grand dès que la place le permet. */
+.kHandsBlock {
+  margin-top: 3.2cqw;
+}
+
+.kHands {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2cqw;
+}
+
+.kHand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: max(44px, 22cqw);
+  padding: 1cqw;
+  border: 0.4cqw solid var(--k-frame);
+  border-color: var(--k-frame-hi) var(--k-frame) var(--k-frame-lo) var(--k-frame);
+  border-radius: var(--k-radius);
+  background: linear-gradient(180deg, rgba(6, 24, 76, 0.8) 0%, rgba(2, 12, 50, 0.8) 100%);
+}
+
+.kHand[aria-pressed='true'] {
+  border-color: #ffb347;
+  background: linear-gradient(180deg, rgba(40, 60, 120, 0.9) 0%, rgba(14, 30, 86, 0.9) 100%);
+}
+
+.kHand[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.kHandImg {
+  display: block;
+  width: 100%;
+  max-height: 20cqw;
+  object-fit: contain;
+  pointer-events: none;
+}
+
 /* ----- distribution de la K7 : attente, puis « Votre K7 est prête » ----- */
 
 /* Barre de progression d'époque : des pavés qui avancent par crans, à la cadence de la borne. */

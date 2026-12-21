@@ -8,6 +8,8 @@ import { completeDueCastSessionsFor } from '@/lib/cast-sessions';
 import { db } from '@/lib/db';
 import { readVersionPref } from '@/lib/version-pref';
 import type { VersionChoice } from '@/src/utils/version-choice';
+import { readHandTone } from '@/lib/hand-tone';
+import type { HandTone } from '@/src/utils/hand-tones';
 
 export async function GET() {
     const cookieStore = await cookies();
@@ -41,6 +43,14 @@ export async function GET() {
         console.error('me: lecture de la version préférée impossible', err);
     }
 
+    // La teinte des mains, choisie à la borne ; illisible en base, elle vaut null (même garde que la version préférée).
+    let handTone: HandTone | null = null;
+    try {
+        handTone = readHandTone(db, user.id);
+    } catch (err) {
+        console.error('me: lecture de la teinte des mains impossible', err);
+    }
+
     const response = NextResponse.json({
         user: {
             id: user.id,
@@ -48,7 +58,8 @@ export async function GET() {
             credits: user.credits,
             is_admin: user.is_admin,
             created_at: user.created_at,
-            version_pref: versionPref
+            version_pref: versionPref,
+            hand_tone: handTone
         },
         activeRentals,
         rentalHistory,

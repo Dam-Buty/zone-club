@@ -5,6 +5,7 @@ import type { Film } from '../../types';
 import { FULL_OFFER, versionName, versionRows, type VersionChoice } from '../../utils/version-choice';
 import { VersionList } from '../version/VersionList';
 import { KioskPoster } from './KioskBrowse';
+import { KioskHandsChoice } from './KioskHands';
 import { bonusButtonLabel, bonusLine, bonusLineText, canRewind, rewindBusyText } from './kiosk-account-logic';
 import { MY_ORDERS_TEXTS, myOrderLine } from './kiosk-orders-logic';
 import { accountHistoryRows, creditsLabel, dayLabel, rentalRows, reviewStateFor, type KioskReviewState } from './kiosk-logic';
@@ -33,6 +34,9 @@ interface KioskAccountProps {
    */
   prefOpen: boolean;
   onPrefOpen: (open: boolean) => void;
+  /** La liste « Mes mains » remplace elle aussi le contenu ; la borne tient cet état (`kioskBackAction`, « close-hands »). */
+  handsOpen: boolean;
+  onHandsOpen: (open: boolean) => void;
   /**
    * La page « Administration » remplace elle aussi le contenu de l'écran, pour un compte administrateur seulement. La
    * borne tient cet état (`kioskBackAction`, « close-admin ») et le referme quand le compte perd ses droits.
@@ -63,6 +67,9 @@ interface KioskAccountProps {
 
 /** Durée pendant laquelle la ligne « Version préférée » dit « Enregistré » après un choix accepté par le serveur. */
 const PREF_SAVED_MS = 2000;
+
+/** Durée du « Enregistré » de la ligne « Mes mains » après un choix accepté. */
+const HANDS_SAVED_MS = 2000;
 
 /** Coche ou croix dessinées (aucun glyphe tiré d'une police de secours). */
 function Mark({ ok }: { ok: boolean }) {
@@ -97,7 +104,7 @@ function ReviewLine({ state, onWrite }: { state: KioskReviewState; onWrite: () =
   return <span className={styles.kAccountReason}>{state.reason}</span>;
 }
 
-export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOpen, onWatch, watchlist, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onCreditHelp, creditHelpOpen, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
+export function KioskAccount({ films, prefOpen, onPrefOpen, handsOpen, onHandsOpen, adminOpen, onAdminOpen, onWatch, watchlist, onReview, returningId, onAskReturn, rewindingId, onRewind, onNotice, onCreditHelp, creditHelpOpen, onOpenFilm, onLogout, onBack }: KioskAccountProps) {
   const authUser = useStore((state) => state.authUser);
   const rentals = useStore((state) => state.rentals);
   const history = useStore((state) => state.rentalHistory);
@@ -153,6 +160,15 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
       onPrefOpen(false);
     } else setFailed(true);
   };
+
+  // ----- « Mes mains » : la teinte du film de retour, réglée par le visiteur seul (spec mains-teinte, § 6.4) -----
+  const handTone = useStore((state) => state.handTone);
+  const [handsSavedTick, setHandsSavedTick] = useState(0);
+  useEffect(() => {
+    if (handsSavedTick === 0) return;
+    const id = window.setTimeout(() => setHandsSavedTick(0), HANDS_SAVED_MS);
+    return () => window.clearTimeout(id);
+  }, [handsSavedTick]);
 
   // Les données du compte sont relues à l'ouverture : un retour, un rembobinage ou une critique faits
   // ailleurs (vidéoclub, autre appareil, serveur à la fin d'un Cast) doivent s'y voir.
@@ -230,6 +246,23 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
     );
   }
 
+  if (handsOpen) {
+    return (
+      <div className={styles.kSearchPane}>
+        <h2 className={styles.kRentalsTitle}>Mes mains</h2>
+        <KioskHandsChoice
+          onChosen={() => {
+            setHandsSavedTick((tick) => tick + 1);
+            onHandsOpen(false);
+          }}
+        />
+        <button type="button" className={`${styles.kAuthBack} ${styles.kVersionBack}`} onClick={() => onHandsOpen(false)}>
+          Retour
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.kSearchPane}>
       <button type="button" className={styles.kAuthBack} onClick={onBack}>
@@ -262,6 +295,16 @@ export function KioskAccount({ films, prefOpen, onPrefOpen, adminOpen, onAdminOp
               <Mark ok /> Enregistré
             </>
           ) : versionPref === null ? 'Automatique' : versionName(versionPref)}
+        </span>
+      </button>
+      <button type="button" className={styles.kPrefLine} onClick={() => onHandsOpen(true)}>
+        <span>Mes mains</span>
+        <span className={styles.kPrefValue}>
+          {handsSavedTick > 0 ? (
+            <>
+              <Mark ok /> Enregistré
+            </>
+          ) : handTone === null ? 'À choisir' : `Teinte ${handTone}`}
         </span>
       </button>
       {!!authUser?.is_admin && (

@@ -5,6 +5,7 @@
 import type { Film } from '../types';
 import type { PlaybackFailure } from '../../lib/playback-failure-parse';
 import type { VersionChoice } from '../utils/version-choice';
+import type { HandTone } from '../utils/hand-tones';
 import { COPIES_AUTRE } from '../utils/rental-rules.ts';
 
 const API_BASE = '';
@@ -18,6 +19,8 @@ export interface ApiUser {
   created_at: string;
   /** La version préférée du compte (« Mon compte ») ; null = « Automatique ». Rendue par /api/me seulement. */
   version_pref?: VersionChoice | null;
+  /** La teinte des mains du compte (1 à 6) ; null = pas encore choisie. Rendue par /api/me seulement. */
+  hand_tone?: number | null;
 }
 
 // Les routes de liste (/api/films, /api/films/aisle, /api/films/genre,
@@ -713,6 +716,14 @@ export const me = {
     return request('/api/me/version', {
       method: 'PATCH',
       body: JSON.stringify({ audio: pref?.audio ?? null, subtitle: pref?.subtitle ?? null }),
+    });
+  },
+
+  // La teinte des mains du visiteur (1 à 6). La réponse dit ce qui est enregistré.
+  async setHandTone(tone: HandTone): Promise<{ hand_tone: HandTone }> {
+    return request('/api/me/hands', {
+      method: 'PATCH',
+      body: JSON.stringify({ tone }),
     });
   },
 };

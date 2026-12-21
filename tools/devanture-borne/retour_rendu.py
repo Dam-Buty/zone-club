@@ -12,6 +12,10 @@ PASSES=1 : les passes cache_/blanc_ de chaque image dans <dossier>/passes/ (voir
 PC — blender -b main/retour-anim-pc.blend … avec TRAJET=<retour/pc/trajet.json> (retour_pc_trajet.py) : le même geste
 sur la borne du PC ; l'appareil suit le trajet (il ne tourne jamais), l'image prend sa taille, et Blender ne rend que
 la borne et la main sur fond transparent — le mur de la photo et la pluie viennent d'approche_compo.py (ANIM=retour/pc).
+
+TEINTE=N (1 à 6) : la main prend la texture de couleur de cette teinte (main/textures/teintes/hand_Co_tN.jpeg, faites
+par main/teintes.py). Sans TEINTE rien ne change : la scène garde sa texture, celle de la teinte du film de novembre
+(main/teintes.json, « film_actuel »).
 """
 import json
 import os
@@ -32,10 +36,33 @@ tex = [n for n in bpy.data.materials['afficheur'].node_tree.nodes if n.type == '
 repos = tex.image
 recue = bpy.data.images.load(str(Path(bpy.path.abspath(repos.filepath)).parent / 'afficheur-recue.png'), check_existing=True)
 recue.colorspace_settings.name = repos.colorspace_settings.name
+if os.environ.get('TEINTE'):
+    _teinte = int(os.environ['TEINTE'])
+    _couleur = Path(__file__).resolve().parent / 'main' / 'textures' / 'teintes' / f'hand_Co_t{_teinte}.jpeg'
+    assert _couleur.exists(), f'teinte {_teinte} : {_couleur} est introuvable (main/teintes.py)'
+    _peaux = [im for im in bpy.data.images if im.name.startswith('hand_Co.jpeg')]
+    assert _peaux, 'aucune image hand_Co.jpeg dans la scène : la main a-t-elle changé de texture ?'
+    for _im in _peaux:
+        _im.filepath = str(_couleur)
+        _im.reload()
+    print('TEINTE', _teinte, [_im.name for _im in _peaux], flush=True)
+# La diffusion sous la peau, à l'échelle de main/teintes.json (voir sa note) : la scène porte encore celle de novembre.
+_echelle = json.loads((Path(__file__).resolve().parent / 'main' / 'teintes.json').read_text())['peau']['diffusion_echelle_m']
+for _mat in bpy.data.objects['main_peau'].data.materials:
+    for _n in _mat.node_tree.nodes:
+        if _n.type == 'BSDF_PRINCIPLED':
+            _n.inputs['Subsurface Scale'].default_value = _echelle
+print('PEAU diffusion', _echelle, 'm', flush=True)
 # Cycles sur la carte graphique, comme borne.py : un fichier ouvert en tâche de fond prend les préférences de
 # l'utilisateur, qui peuvent le laisser au processeur (le film du téléphone du 26/11 : 102 s par image au lieu de ~25).
 _prefs = bpy.context.preferences.addons['cycles'].preferences
 _prefs.compute_device_type = 'METAL'
+# Le lancer de rayons matériel de Metal (MetalRT) change un peu l'image (le verre de l'auvent du clavier, entre autres),
+# et les deux films de novembre n'ont pas été rendus avec le même réglage : celui du téléphone sans (MacBook), celui du
+# PC avec (Mac mini M6, où « AUTO » l'active). Chacun garde le sien, pour que des images refaites raccordent avec les
+# images gardées. Mesuré le 20/12/2026 contre les images de novembre, en points à plus de 8 niveaux : téléphone, image
+# 70 — 2 sans MetalRT, 2 324 avec ; PC, image 60 — 0 avec, 312 sans.
+_prefs.metalrt = 'ON' if os.environ.get('TRAJET') else 'OFF'
 _prefs.get_devices()
 for _d in _prefs.devices:
     _d.use = _d.type == 'METAL'

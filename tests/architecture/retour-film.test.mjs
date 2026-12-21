@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const ROOT = process.cwd();
 const lis = () => JSON.parse(readFileSync(path.join(ROOT, 'src/data/kiosk-retour.json'), 'utf8'));
@@ -21,35 +22,66 @@ function tailleWebp(buf) {
   return [buf.readUInt16LE(26) & 0x3fff, buf.readUInt16LE(28) & 0x3fff];
 }
 
-test('RETOUR FILMÉ: une vidéo de 6 s en 720 × 1290, avec son, en H.264 d\'au plus 2 800 000 octets', () => {
-  const { film } = lis();
-  assert.equal(film.src, '/kiosk-retour.mp4');
-  assert.deepEqual([film.largeur, film.hauteur, film.dureeMs], [720, 1290, 5958]);
-  const buf = readFileSync(path.join(ROOT, 'public', film.src));
-  assert.deepEqual(lisMp4(buf), { w: 720, h: 1290 });
-  assert.equal(buf.length, film.octets);
-  assert.ok(buf.length <= 2_800_000, `${buf.length} octets`);
-  assert.ok(buf.indexOf('moov') > 0 && buf.indexOf('moov') < buf.indexOf('mdat'), 'lisible dès le début du téléchargement');
-  assert.ok(buf.includes('soun'), 'la vidéo a sa piste son (validée à l\'écoute par Rusmir le 27/11/2026)');
-  assert.ok(!buf.includes('av01'), 'le fichier commun est en H.264');
+// La donnée est rangée par teinte de la main (spec mains-teinte, § 6.4) : `films` { teinte: film }, un film par teinte livrée.
+const teintes = (d) => Object.keys(d.films);
+const nom = (pc, n, av1) => `/kiosk-retour${pc ? '-pc' : ''}-t${n}${av1 ? '.av1' : ''}.mp4`;
+
+test('RETOUR FILMÉ: les six teintes de la main sont livrées, sur téléphone comme sur PC', () => {
+  const d = lis();
+  assert.deepEqual(teintes(d), ['1', '2', '3', '4', '5', '6']);
+  assert.deepEqual(teintes(d.pc), ['1', '2', '3', '4', '5', '6']);
 });
 
-test('RETOUR FILMÉ: la même vidéo en AV1, plus légère, avec son', () => {
-  const { film } = lis(), a = film.av1;
-  assert.equal(a.src, '/kiosk-retour.av1.mp4');
-  assert.match(a.codecs, /^av01\.0\.\d\dM\.08$/);
-  const buf = readFileSync(path.join(ROOT, 'public', a.src));
-  assert.equal(buf.length, a.octets);
-  assert.deepEqual(lisMp4(buf), { w: 720, h: 1290 });
-  assert.ok(buf.includes('av01') && buf.includes('soun'), 'piste AV1 et piste son');
-  assert.ok(a.octets < 0.8 * film.octets, `${a.octets} octets (H.264 : ${film.octets})`);
+test('RETOUR FILMÉ: aucun film n\'est la copie d\'un autre (une teinte, un film)', () => {
+  const d = lis();
+  const empreinte = (src) => createHash('sha1').update(readFileSync(path.join(ROOT, 'public', src))).digest('hex');
+  for (const films of [d.films, d.pc.films]) {
+    const vus = new Map();
+    for (const t of Object.keys(films)) {
+      for (const src of [films[t].src, films[t].av1.src]) {
+        const e = empreinte(src);
+        assert.ok(!vus.has(e), `${src} est la copie de ${vus.get(e)}`);
+        vus.set(e, src);
+      }
+    }
+  }
+});
+
+test('RETOUR FILMÉ: pour chaque teinte, une vidéo de 6 s en 720 × 1290, avec son, en H.264 d\'au plus 2 800 000 octets', () => {
+  const d = lis();
+  for (const t of teintes(d)) {
+    const film = d.films[t];
+    assert.equal(film.src, nom(false, t, false));
+    assert.deepEqual([film.largeur, film.hauteur, film.dureeMs], [720, 1290, 5958]);
+    const buf = readFileSync(path.join(ROOT, 'public', film.src));
+    assert.deepEqual(lisMp4(buf), { w: 720, h: 1290 });
+    assert.equal(buf.length, film.octets);
+    assert.ok(buf.length <= 2_800_000, `${buf.length} octets`);
+    assert.ok(buf.indexOf('moov') > 0 && buf.indexOf('moov') < buf.indexOf('mdat'), 'lisible dès le début du téléchargement');
+    assert.ok(buf.includes('soun'), 'la vidéo a sa piste son (validée à l\'écoute par Rusmir le 27/11/2026)');
+    assert.ok(!buf.includes('av01'), 'le fichier commun est en H.264');
+  }
+});
+
+test('RETOUR FILMÉ: pour chaque teinte, la même vidéo en AV1, plus légère, avec son', () => {
+  const d = lis();
+  for (const t of teintes(d)) {
+    const film = d.films[t], a = film.av1;
+    assert.equal(a.src, nom(false, t, true));
+    assert.match(a.codecs, /^av01\.0\.\d\dM\.08$/);
+    const buf = readFileSync(path.join(ROOT, 'public', a.src));
+    assert.equal(buf.length, a.octets);
+    assert.deepEqual(lisMp4(buf), { w: 720, h: 1290 });
+    assert.ok(buf.includes('av01') && buf.includes('soun'), 'piste AV1 et piste son');
+    assert.ok(a.octets < 0.8 * film.octets, `${a.octets} octets (H.264 : ${film.octets})`);
+  }
 });
 
 test('RETOUR FILMÉ: le suivi couvre les 143 images, K7 couchée de bout en bout, tranche effacée une fois avalée', () => {
   const d = lis();
   const s = JSON.parse(readFileSync(path.join(ROOT, 'public', d.suivi), 'utf8'));
   assert.deepEqual([s.images, s.ips, s.pas.length], [143, 24, 143]);
-  assert.equal(Math.round((s.images * 1000) / s.ips), d.film.dureeMs);
+  for (const t of teintes(d)) assert.equal(Math.round((s.images * 1000) / s.ips), d.films[t].dureeMs);
   assert.ok(s.pas.every((p) => p.c === 1), 'la K7 est couchée tout le film');
   assert.ok(s.debout.a < s.debout.de, 'aucune cellule « debout »');
   // Lumière reprise du film de location : les tranches du site sont cuites une seule fois, à sa lumière.
@@ -71,33 +103,36 @@ test('RETOUR FILMÉ: la borne le joue après la réponse du serveur, puis ouvre 
   assert.ok(retour.indexOf('playFilm(filmId)') < retour.indexOf('returnDoneText('), 'le message vient après le film');
   assert.ok(retour.includes('onAsk?.(filmId)') && retour.includes('ask?.(candidate.filmId)'), 'téléchargé dès la question, des deux côtés');
   const vue = source('src/components/kiosk/KioskView.tsx');
-  assert.ok(vue.includes('useReturnFilm({ variant: isPc ? PC_RETURN : MOBILE_RETURN'), 'la variante de l\'appareil, comme la distribution');
+  assert.ok(vue.includes('useReturnFilm({ variant: returnVariant') && vue.includes('returnVariantFor(retourData, handTone, isPc)'), 'la variante de l\'appareil et de la teinte du visiteur');
   assert.ok(vue.includes('film={returnFilm.film}') && vue.includes('sheets={returnFilm.sheets}'), 'le calque reçoit la vidéo et les planches de la variante');
   assert.ok(vue.includes('ref={returnFilm.layerRef}') && vue.includes('rented={returnRented}'), 'son calque, avec la tranche du film rendu');
   assert.ok(vue.includes("action === 'skip-film') skipShowing()"), 'le geste retour passe aussi ce film');
 });
 
-test('RETOUR FILMÉ SUR PC: la borne dans la rue, 1920 × 1020, mêmes durée et son, en H.264 (≤ 3 500 000 octets) et en AV1', () => {
+test('RETOUR FILMÉ SUR PC: pour chaque teinte, la borne dans la rue, 1920 × 1020, mêmes durée et son, en H.264 (≤ 3 500 000 octets) et en AV1', () => {
   const { pc } = lis();
   assert.ok(pc, 'la variante du PC est livrée (tools/devanture-borne/retour_pc.sh)');
-  assert.equal(pc.film.src, '/kiosk-retour-pc.mp4');
-  assert.deepEqual([pc.film.largeur, pc.film.hauteur, pc.film.dureeMs], [1920, 1020, 5958]);
-  const buf = readFileSync(path.join(ROOT, 'public', pc.film.src));
-  assert.deepEqual(lisMp4(buf), { w: 1920, h: 1020 });
-  assert.equal(buf.length, pc.film.octets);
-  assert.ok(buf.length <= 3_500_000, `${buf.length} octets`);
-  assert.ok(buf.indexOf('moov') > 0 && buf.indexOf('moov') < buf.indexOf('mdat'), 'lisible dès le début du téléchargement');
-  assert.ok(buf.includes('soun') && !buf.includes('av01'), 'H.264 avec sa piste son');
-  const a = pc.film.av1, av1 = readFileSync(path.join(ROOT, 'public', a.src));
-  assert.equal(a.src, '/kiosk-retour-pc.av1.mp4');
-  assert.match(a.codecs, /^av01\.0\.\d\dM\.08$/);
-  assert.equal(av1.length, a.octets);
-  assert.deepEqual(lisMp4(av1), { w: 1920, h: 1020 });
-  assert.ok(av1.includes('av01') && av1.includes('soun'), 'piste AV1 et piste son');
-  assert.ok(a.octets <= 2_200_000 && a.octets < 0.8 * pc.film.octets, `${a.octets} octets (H.264 : ${pc.film.octets})`);
-  // Même format que le film de location du PC : la borne cale les deux sur le même cadre (filmRatioRef).
   const loc = JSON.parse(source('src/data/kiosk-distribution.json')).pc.film;
-  assert.deepEqual([pc.film.largeur, pc.film.hauteur], [loc.largeur, loc.hauteur]);
+  for (const t of teintes(pc)) {
+    const film = pc.films[t];
+    assert.equal(film.src, nom(true, t, false));
+    assert.deepEqual([film.largeur, film.hauteur, film.dureeMs], [1920, 1020, 5958]);
+    const buf = readFileSync(path.join(ROOT, 'public', film.src));
+    assert.deepEqual(lisMp4(buf), { w: 1920, h: 1020 });
+    assert.equal(buf.length, film.octets);
+    assert.ok(buf.length <= 3_500_000, `${buf.length} octets`);
+    assert.ok(buf.indexOf('moov') > 0 && buf.indexOf('moov') < buf.indexOf('mdat'), 'lisible dès le début du téléchargement');
+    assert.ok(buf.includes('soun') && !buf.includes('av01'), 'H.264 avec sa piste son');
+    const a = film.av1, av1 = readFileSync(path.join(ROOT, 'public', a.src));
+    assert.equal(a.src, nom(true, t, true));
+    assert.match(a.codecs, /^av01\.0\.\d\dM\.08$/);
+    assert.equal(av1.length, a.octets);
+    assert.deepEqual(lisMp4(av1), { w: 1920, h: 1020 });
+    assert.ok(av1.includes('av01') && av1.includes('soun'), 'piste AV1 et piste son');
+    assert.ok(a.octets <= 2_200_000 && a.octets < 0.8 * film.octets, `${a.octets} octets (H.264 : ${film.octets})`);
+    // Même format que le film de location du PC : la borne cale les deux sur le même cadre (filmRatioRef).
+    assert.deepEqual([film.largeur, film.hauteur], [loc.largeur, loc.hauteur]);
+  }
 });
 
 test('RETOUR FILMÉ SUR PC: le film part du décor de la page et y revient, la tranche suit la K7 de la main à la fente', () => {
