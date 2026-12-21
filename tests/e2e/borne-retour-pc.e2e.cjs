@@ -15,8 +15,8 @@ const DONNEES = JSON.parse(fs.readFileSync(path.join(RACINE, 'src/data/kiosk-ret
 const SUIVI = JSON.parse(fs.readFileSync(path.join(RACINE, 'public', DONNEES.suivi), 'utf8'));
 const TITRE = process.env.E2E_FILM || 'Get Out';
 const TITRE2 = process.env.E2E_FILM2 || 'Shutter Island';
-// La seule teinte qui a son film pour l'instant (src/data/kiosk-retour.json).
-const TEINTE = 5;
+// La teinte choisie dans « Vos mains » (E2E_TEINTE, 1 à 6) : 2 par défaut, une autre que la texture d'origine (5).
+const TEINTE = Number(process.env.E2E_TEINTE || 2);
 const FILM = DONNEES.films[String(TEINTE)];
 const FENETRE = { width: 1440, height: 900 };
 // Zones de la fenêtre hors de l'écran de la borne (fractions) : la vitrine et le montant de gauche, le montant de
@@ -123,7 +123,7 @@ const raccord = (film, decor, quoi) => {
   await demande(TITRE);
   dit((await mains.count()) === 1 && (await rendre.count()) === 0, '(a) compte sans teinte : « Vos mains » s\'ouvre avant la question');
   dit((await page.locator('[class*="kNotice"] button[aria-label^="Teinte "]').count()) === 6, '(a) six mains au choix');
-  await page.locator(`[class*="kNotice"] button[aria-label="Teinte ${TEINTE} sur 6"]`).click();
+  await page.locator(`[class*="kNotice"] button[aria-label^="Teinte ${TEINTE} sur 6"]`).click();
   await rendre.waitFor();
   dit(teinteDuCompte() === String(TEINTE), `(a) la teinte ${TEINTE} est enregistrée sur le compte`);
   await page.waitForFunction(() => { const v = document.querySelectorAll('[class*="KioskDistributionFilm_film__"] video')[1]; return v && v.src.startsWith('blob:') && v.readyState >= 3; }, null, { timeout: 20000 });

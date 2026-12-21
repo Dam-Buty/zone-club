@@ -14,8 +14,8 @@ const CAP = path.join(__dirname, 'captures');
 fs.mkdirSync(CAP, { recursive: true });
 const SUIVI = JSON.parse(fs.readFileSync(path.join(RACINE, 'public/kiosk-retour-suivi.json'), 'utf8'));
 const FILMS = ['Get Out', 'Shutter Island', 'Imitation Game', 'Her'];
-// La seule teinte qui a son film pour l'instant (src/data/kiosk-retour.json).
-const TEINTE = 5;
+// La teinte choisie dans « Vos mains » (E2E_TEINTE, 1 à 6) : 2 par défaut, une autre que la texture d'origine (5).
+const TEINTE = Number(process.env.E2E_TEINTE || 2);
 let ok = 0, ko = 0;
 const dit = (bon, texte) => { if (bon) ok += 1; else ko += 1; console.log(`${bon ? 'OK   ' : 'ÉCHEC'} ${texte}`); };
 const arr = (v) => Math.round(v * 100) / 100;
@@ -69,7 +69,7 @@ const demandeRetour = async (page, titre, { choisir = true } = {}) => {
   page.questionAvantMains = page.mains && (await bouton.count()) > 0;
   if (page.mains && choisir) {
     page.six = await page.locator('[class*="kNotice"] button[aria-label^="Teinte "]').count();
-    await page.locator(`[class*="kNotice"] button[aria-label="Teinte ${TEINTE} sur 6"]`).tap();
+    await page.locator(`[class*="kNotice"] button[aria-label^="Teinte ${TEINTE} sur 6"]`).tap();
   }
   if (!page.mains || choisir) await bouton.waitFor();
   else return null;
