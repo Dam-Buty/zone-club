@@ -28,6 +28,10 @@ def filtre(largeur, hauteur):
 def _son(son, duree_s, debit_son):
     if son is None:
         return ['-an']
+    if Path(son).suffix == '.m4a':
+        # Un son déjà encodé (la piste d'un film publié) est recopié tel quel : les films d'un même geste, un par
+        # teinte de la main, ont alors exactement la même bande-son.
+        return ['-c:a', 'copy', '-t', str(duree_s)]
     return ['-c:a', 'aac', '-b:a', debit_son, '-t', str(duree_s)]
 
 

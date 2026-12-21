@@ -1,6 +1,10 @@
 {
   "film_actuel": 5,
   "note": "Cibles L*a*b* (D65) de la couleur de base, par teinte et par zone. La teinte 5 est la texture d'origine (dos : L* 44,2 a* 16,0 b* 20,7, ITA −15,7° ; paume : L* 53,9 a* 13,8 b* 18,4 — mesurés le 20/12/2026). Classes ITA° de Kinyanjui et al. 2019, table 1 (lue à la source) : > 55° très claire, 41-55° claire, 28-41° intermédiaire, 10-28° hâlée, ≤ 10° foncée ; la coupure à −30° entre les deux plus foncées vient de sources secondaires (Del Bino), non lue à la source. Le dos se fixe par son ITA et un b* choisi (L* = 50 + b* × tan ITA) ; la paume d'après Phan et al. 2022 (table 1, lue à la source) : presque aussi claire que l'avant-bras sur peau claire, bien plus claire sur peau foncée (+15,8 L* chez le sujet le plus foncé). Les a* et b* sont des choix, à juger sur l'image. Voir textures/teintes/SOURCES.md.",
+  "peau": {
+    "diffusion_echelle_m": 0.005,
+    "note": "Échelle de la diffusion sous la peau (Subsurface Scale, en mètres ; le rayon du matériau est 1 / 0,35 / 0,2 pour rouge / vert / bleu). La scène de novembre porte 0,02 : 20 mm pour le rouge, l'épaisseur d'une main — la lumière la traversait et l'ombre rougeoyait de la même façon pour toutes les teintes (20/12/2026). Les scripts de rendu posent cette valeur-ci sur la peau, les fichiers .blend ne sont pas réenregistrés."
+  },
   "zones": {
     "lissage_iterations": 25,
     "ongle_px": [

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const ROOT = process.cwd();
 const lis = () => JSON.parse(readFileSync(path.join(ROOT, 'src/data/kiosk-retour.json'), 'utf8'));
@@ -25,10 +26,25 @@ function tailleWebp(buf) {
 const teintes = (d) => Object.keys(d.films);
 const nom = (pc, n, av1) => `/kiosk-retour${pc ? '-pc' : ''}-t${n}${av1 ? '.av1' : ''}.mp4`;
 
-test('RETOUR FILMÉ: au moins une teinte livrée, sur téléphone comme sur PC, et seulement des teintes de 1 à 6', () => {
+test('RETOUR FILMÉ: les six teintes de la main sont livrées, sur téléphone comme sur PC', () => {
   const d = lis();
-  assert.ok(teintes(d).length >= 1 && teintes(d.pc).length >= 1);
-  for (const t of [...teintes(d), ...teintes(d.pc)]) assert.ok(['1', '2', '3', '4', '5', '6'].includes(t), `teinte ${t}`);
+  assert.deepEqual(teintes(d), ['1', '2', '3', '4', '5', '6']);
+  assert.deepEqual(teintes(d.pc), ['1', '2', '3', '4', '5', '6']);
+});
+
+test('RETOUR FILMÉ: aucun film n\'est la copie d\'un autre (une teinte, un film)', () => {
+  const d = lis();
+  const empreinte = (src) => createHash('sha1').update(readFileSync(path.join(ROOT, 'public', src))).digest('hex');
+  for (const films of [d.films, d.pc.films]) {
+    const vus = new Map();
+    for (const t of Object.keys(films)) {
+      for (const src of [films[t].src, films[t].av1.src]) {
+        const e = empreinte(src);
+        assert.ok(!vus.has(e), `${src} est la copie de ${vus.get(e)}`);
+        vus.set(e, src);
+      }
+    }
+  }
 });
 
 test('RETOUR FILMÉ: pour chaque teinte, une vidéo de 6 s en 720 × 1290, avec son, en H.264 d\'au plus 2 800 000 octets', () => {

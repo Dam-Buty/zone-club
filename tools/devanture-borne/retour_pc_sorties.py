@@ -4,8 +4,13 @@ Après le film du PC (retour_pc_trajet.py ; retour_rendu.py TRAJET=… sur main/
 mur et approche_compo.py avec ANIM=retour/pc), son relevé et ses passes (retour_rendu.py SUIVI=1, PASSES=1 dans
 travail-bureau/retour/) et ses planches (DEVANTURE=bureau FILM=retour distribution_planches.py). Encode le film en
 1920 × 1020 avec la bande-son du film du téléphone (mêmes instants : c'est le même geste), en H.264 et en AV1, et écrit
-public/kiosk-retour-pc.mp4, -pc.av1.mp4, -pc-suivi.json, -pc-caches.webp, -pc-ombres.webp et la clé « pc » de
-src/data/kiosk-retour.json (le reste du fichier, écrit par retour_sorties.py, est gardé).
+public/kiosk-retour-pc-tN.mp4 et -pc-tN.av1.mp4 ; src/data/kiosk-retour.json est réécrit par retour_donnees.py, son seul
+écrivain, d'après les films présents dans public/.
+
+TEINTE=N (1 à 6, obligatoire) : le film de cette teinte de la main (retour_teintes.sh), images assemblées dans
+travail-bureau/retour/pc-tN/. Le suivi et les planches (public/kiosk-retour-pc-{suivi.json,caches.webp,ombres.webp})
+sont communs aux six teintes : recopiés de travail-bureau/retour/site/ à chaque passage.
+SON=<fichier> : une autre bande-son ; un .m4a (la piste d'un film publié) est recopié sans être réencodé.
 
 Garde-fou du raccord (Rusmir, 27/11/2026 : « on doit faire attention à la transition entre vidéo et l'éclairage de la
 scène […] on cherche l'harmonie ») : la page montre le DÉCOR (public/kiosk/decor-pc.webp, première image du film de
@@ -13,7 +18,11 @@ location, sans pluie) avant et après le film. La première et la dernière imag
 ici, zone par zone ; un écart de lumière arrête la fabrique.
 """
 import json
+import os
 import shutil
+import subprocess
+import sys
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -29,9 +38,11 @@ DUREE_MS = round(IMAGES_FILM / IPS * 1000)         # 5958 ms, comme le film du t
 PLAFOND, PLAFOND_AV1 = 3_500_000, 2_200_000        # octets
 DEBIT_VIDEO = '4500k'
 RACINE = ICI.parents[1]
-PC = D / 'retour' / 'pc'
+TEINTE = int(os.environ['TEINTE'])
+assert 1 <= TEINTE <= 6, TEINTE
+PC = D / 'retour' / f'pc-t{TEINTE}'                 # les images assemblées de cette teinte
 IMAGES = PC / 'film_%04d.png'
-SON = ICI / 'travail' / 'sons' / 'bande-son-retour.wav'
+SON = Path(os.environ['SON']) if os.environ.get('SON') else ICI / 'travail' / 'sons' / 'bande-son-retour.wav'
 SORTIE, SORTIE_AV1 = PC / 'film-retour.mp4', PC / 'film-retour.av1.mp4'
 SITE = D / 'retour' / 'site'
 DECOR = D / 'distribution' / 'pc' / 'decor_0000.png'
@@ -67,16 +78,9 @@ if octets > PLAFOND:
     raise SystemExit(f'vidéo de retour du PC : {octets} octets pour un plafond de {PLAFOND} — baisser DEBIT_VIDEO')
 if av1['octets'] > PLAFOND_AV1:
     raise SystemExit(f'vidéo de retour du PC en AV1 : {av1["octets"]} octets pour un plafond de {PLAFOND_AV1}')
-shutil.copyfile(SORTIE, RACINE / 'public' / 'kiosk-retour-pc.mp4')
-shutil.copyfile(SORTIE_AV1, RACINE / 'public' / 'kiosk-retour-pc.av1.mp4')
+shutil.copyfile(SORTIE, RACINE / 'public' / f'kiosk-retour-pc-t{TEINTE}.mp4')
+shutil.copyfile(SORTIE_AV1, RACINE / 'public' / f'kiosk-retour-pc-t{TEINTE}.av1.mp4')
 for source, cible in (('suivi.json', 'kiosk-retour-pc-suivi.json'), ('caches.webp', 'kiosk-retour-pc-caches.webp'), ('ombres.webp', 'kiosk-retour-pc-ombres.webp')):
     shutil.copyfile(SITE / source, RACINE / 'public' / cible)
-fichier = RACINE / 'src' / 'data' / 'kiosk-retour.json'
-donnees = json.loads(fichier.read_text())
-donnees['pc'] = {
-    'film': {'src': '/kiosk-retour-pc.mp4', 'largeur': LARGEUR, 'hauteur': HAUTEUR, 'dureeMs': DUREE_MS, 'octets': octets,
-             'av1': {'src': '/kiosk-retour-pc.av1.mp4', **av1}},
-    'suivi': '/kiosk-retour-pc-suivi.json', 'caches': '/kiosk-retour-pc-caches.webp', 'ombres': '/kiosk-retour-pc-ombres.webp',
-}
-fichier.write_text(json.dumps(donnees, indent=2) + '\n')
-print(f'kiosk-retour-pc.mp4 et .av1.mp4 : {films["journal"]} | clé « pc » de src/data/kiosk-retour.json')
+print(f'kiosk-retour-pc-t{TEINTE}.mp4 et .av1.mp4 : {films["journal"]}')
+subprocess.run([sys.executable, str(ICI / 'retour_donnees.py')], check=True)

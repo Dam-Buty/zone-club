@@ -11,6 +11,7 @@ exposition +0,15) : chaque teinte se lit à sa vraie valeur. Assemblage : main/t
 Vues : « planche » (la main entière, le dos de trois quarts), « dos » et « paume » (au plus près, la distance du film
 de retour), « choix » (fond transparent, pour le panneau de la borne).
 """
+import json
 import sys
 from pathlib import Path
 
@@ -32,6 +33,16 @@ sc.render.engine = 'CYCLES'
 sc.cycles.device = 'GPU'
 sc.cycles.samples = ECH
 sc.cycles.use_denoising = True
+
+# La même peau que dans le film : l'échelle de la diffusion sous la peau vient de main/teintes.json.
+_echelle = json.loads((Path(__file__).resolve().parent / 'teintes.json').read_text())['peau']['diffusion_echelle_m']
+for _o in sc.objects:
+    if _o.type == 'MESH':
+        for _m in _o.data.materials:
+            for _n in (_m.node_tree.nodes if _m and _m.node_tree else []):
+                if _n.type == 'BSDF_PRINCIPLED' and any(l.from_node.type == 'TEX_IMAGE' and l.from_node.image and l.from_node.image.name.startswith('hand_Co') for l in _n.inputs['Base Color'].links):
+                    _n.inputs['Subsurface Scale'].default_value = _echelle
+                    print('PEAU diffusion', _o.name, _echelle, 'm', flush=True)
 
 C = mathutils.Vector((0.062, -0.101, 0.066))           # le centre de la main (boîte englobante de main_peau)
 cam, cle, contre = (bpy.data.objects[n] for n in ('cam_teintes', 'cle_teintes', 'contre_teintes'))

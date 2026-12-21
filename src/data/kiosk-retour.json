@@ -1,15 +1,75 @@
 {
   "films": {
+    "1": {
+      "src": "/kiosk-retour-t1.mp4",
+      "largeur": 720,
+      "hauteur": 1290,
+      "dureeMs": 5958,
+      "octets": 1782228,
+      "av1": {
+        "src": "/kiosk-retour-t1.av1.mp4",
+        "codecs": "av01.0.05M.08",
+        "octets": 768631
+      }
+    },
+    "2": {
+      "src": "/kiosk-retour-t2.mp4",
+      "largeur": 720,
+      "hauteur": 1290,
+      "dureeMs": 5958,
+      "octets": 1783072,
+      "av1": {
+        "src": "/kiosk-retour-t2.av1.mp4",
+        "codecs": "av01.0.05M.08",
+        "octets": 765670
+      }
+    },
+    "3": {
+      "src": "/kiosk-retour-t3.mp4",
+      "largeur": 720,
+      "hauteur": 1290,
+      "dureeMs": 5958,
+      "octets": 1782914,
+      "av1": {
+        "src": "/kiosk-retour-t3.av1.mp4",
+        "codecs": "av01.0.05M.08",
+        "octets": 764507
+      }
+    },
+    "4": {
+      "src": "/kiosk-retour-t4.mp4",
+      "largeur": 720,
+      "hauteur": 1290,
+      "dureeMs": 5958,
+      "octets": 1780803,
+      "av1": {
+        "src": "/kiosk-retour-t4.av1.mp4",
+        "codecs": "av01.0.05M.08",
+        "octets": 762133
+      }
+    },
     "5": {
       "src": "/kiosk-retour-t5.mp4",
       "largeur": 720,
       "hauteur": 1290,
       "dureeMs": 5958,
-      "octets": 1781961,
+      "octets": 1783101,
       "av1": {
         "src": "/kiosk-retour-t5.av1.mp4",
         "codecs": "av01.0.05M.08",
-        "octets": 807262
+        "octets": 758639
+      }
+    },
+    "6": {
+      "src": "/kiosk-retour-t6.mp4",
+      "largeur": 720,
+      "hauteur": 1290,
+      "dureeMs": 5958,
+      "octets": 1782298,
+      "av1": {
+        "src": "/kiosk-retour-t6.av1.mp4",
+        "codecs": "av01.0.05M.08",
+        "octets": 751546
       }
     }
   },
@@ -18,16 +78,76 @@
   "ombres": "/kiosk-retour-ombres.webp",
   "pc": {
     "films": {
+      "1": {
+        "src": "/kiosk-retour-pc-t1.mp4",
+        "largeur": 1920,
+        "hauteur": 1020,
+        "dureeMs": 5958,
+        "octets": 3394270,
+        "av1": {
+          "src": "/kiosk-retour-pc-t1.av1.mp4",
+          "codecs": "av01.0.08M.08",
+          "octets": 1948082
+        }
+      },
+      "2": {
+        "src": "/kiosk-retour-pc-t2.mp4",
+        "largeur": 1920,
+        "hauteur": 1020,
+        "dureeMs": 5958,
+        "octets": 3393514,
+        "av1": {
+          "src": "/kiosk-retour-pc-t2.av1.mp4",
+          "codecs": "av01.0.08M.08",
+          "octets": 1942688
+        }
+      },
+      "3": {
+        "src": "/kiosk-retour-pc-t3.mp4",
+        "largeur": 1920,
+        "hauteur": 1020,
+        "dureeMs": 5958,
+        "octets": 3396739,
+        "av1": {
+          "src": "/kiosk-retour-pc-t3.av1.mp4",
+          "codecs": "av01.0.08M.08",
+          "octets": 1946477
+        }
+      },
+      "4": {
+        "src": "/kiosk-retour-pc-t4.mp4",
+        "largeur": 1920,
+        "hauteur": 1020,
+        "dureeMs": 5958,
+        "octets": 3393460,
+        "av1": {
+          "src": "/kiosk-retour-pc-t4.av1.mp4",
+          "codecs": "av01.0.08M.08",
+          "octets": 1946076
+        }
+      },
       "5": {
         "src": "/kiosk-retour-pc-t5.mp4",
         "largeur": 1920,
         "hauteur": 1020,
         "dureeMs": 5958,
-        "octets": 3391836,
+        "octets": 3395681,
         "av1": {
           "src": "/kiosk-retour-pc-t5.av1.mp4",
           "codecs": "av01.0.08M.08",
-          "octets": 1904128
+          "octets": 1941343
+        }
+      },
+      "6": {
+        "src": "/kiosk-retour-pc-t6.mp4",
+        "largeur": 1920,
+        "hauteur": 1020,
+        "dureeMs": 5958,
+        "octets": 3392049,
+        "av1": {
+          "src": "/kiosk-retour-pc-t6.av1.mp4",
+          "codecs": "av01.0.08M.08",
+          "octets": 1934799
         }
       }
     },
