@@ -14,6 +14,7 @@ deux services Node autonomes.
 - **Framework** : Next.js 16 App Router + React 19.2, `output: 'standalone'` — build en `--webpack` (cf. `next.config.ts`)
 - **3D** : Three.js 0.187 via React Three Fiber — WebGPU + TSL à l'intérieur, WebGL nu à l'extérieur
 - **État** : Zustand 5 avec persistance localStorage
+- **Langage** : TypeScript 7 (TypeScript 6 pour ESLint seulement, voir « Conventions »)
 - **Styles** : Tailwind CSS v4 + CSS Modules
 - **DB** : SQLite via `better-sqlite3` (server-side only), migrations idempotentes au boot
 - **Auth** : cookies signés `cookie-signature` (pas de JWT) + CSRF par vérification d'origine (`proxy.ts`)
@@ -120,6 +121,7 @@ src/
 cinema-stream/               # Service Node autonome — chaîne HLS 24/7
 zone-discord-bot/            # Service Node autonome — présence Discord
 scripts/                     # seed, migrate, configure-radarr, cinema-cam*, entrypoint…
+tools/eslint-ts6/            # typescript-eslint et son TypeScript 6 (le reste du dépôt est en TypeScript 7)
 tools/devanture-borne/       # Fabrique des images de la devanture mobile (Python + Blender) — voir « Extérieur »
 tests/                       # node --test — architecture, domain, cache, media, performance, helpers (faux SDK du Cast)
 ```
@@ -1470,7 +1472,12 @@ et la proposition de rembobinage, `cast-subtitles` les pistes de sous-titres ; l
 ### TypeScript
 - Strict mode, types explicites pour les props
 - `extend(THREE as any)` pour la compat R3F / WebGPU
-- `baseUrl: "."` requis avec `paths` dans tsconfig
+- **TypeScript 7** partout (site, `cinema-stream`, `zone-discord-bot`) ; `next build` vérifie les types avec lui. Pas de `baseUrl`
+  (option retirée) : les `paths` de tsconfig s'écrivent en relatif (`./…`)
+- **ESLint garde TypeScript 6**, à l'écart dans `tools/eslint-ts6/` (workspace npm) : typescript-eslint a besoin de l'API JavaScript
+  du compilateur, que la 7 n'a plus. `eslint.config.js` l'importe par `eslint-ts6` ; un test qui transpile, par
+  `eslint-ts6/typescript`. `tests/architecture/typescript-7.test.mjs` vérifie que chacun voit la bonne version (npm remonte
+  volontiers `ts-api-utils` à la racine : le remettre sous `tools/eslint-ts6/node_modules/` dans `package-lock.json`)
 - `src/types/three-webgpu.d.ts` : déclarations custom pour `three/webgpu`, `three/tsl`, addons
 
 ### R3F

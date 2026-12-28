@@ -2,7 +2,8 @@ import js from '@eslint/js'
 import globals from 'globals'
 import next from '@next/eslint-plugin-next'
 import reactHooks from 'eslint-plugin-react-hooks'
-import tseslint from 'typescript-eslint'
+// typescript-eslint, avec son propre TypeScript 6 (voir tools/eslint-ts6/index.js).
+import tseslint from 'eslint-ts6'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([

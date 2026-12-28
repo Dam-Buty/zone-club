@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "workspaces": [
+    "tools/eslint-ts6"
+  ],
   "scripts": {
     "dev": "next dev",
     "dev:mobile": "next dev --hostname 0.0.0.0 --port 3001",
@@ -82,8 +85,13 @@
     "@webgpu/types": "^0.1.69",
     "eslint": "^10.11.0",
     "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-ts6": "file:tools/eslint-ts6",
     "globals": "^17.12.0",
-    "typescript": "~5.9.3",
-    "typescript-eslint": "^8.46.4"
+    "typescript": "~7.1.2"
+  },
+  "overrides": {
+    "ts-api-utils": {
+      "typescript": "~6.0.3"
+    }
   }
 }

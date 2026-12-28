@@ -1,0 +1,15 @@
+{
+  "name": "eslint-ts6",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "typescript-eslint et le TypeScript 6 dont il a besoin, à l'écart du TypeScript 7 du projet (voir index.js)",
+  "exports": {
+    ".": "./index.js",
+    "./typescript": "./typescript.js"
+  },
+  "dependencies": {
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.46.4"
+  }
+}
