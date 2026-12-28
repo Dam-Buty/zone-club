@@ -689,7 +689,7 @@ test('VERSION PRÉFÉRÉE: la borne tient la liste ouverte et le geste retour la
 // comme une fonction. L'arbre rendu se lit, et ses gestionnaires d'appui se déclenchent, sans navigateur.
 async function loadVersionList() {
   const require = createRequire(import.meta.url);
-  const ts = require('typescript');
+  const { default: ts } = await import('eslint-ts6/typescript');
   globalThis.React = require('react');
   const { outputText } = ts.transpileModule(readText(VERSION_LIST), {
     compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
